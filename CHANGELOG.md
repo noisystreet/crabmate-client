@@ -45,6 +45,8 @@ On release: move `[Unreleased]` entries into a new version section and tag (e.g.
 
 ### Changed
 
+- **Markdown block splitting moves out of the renderer: the splitter emits blocks, not HTML.**
+
 - **SSE frame splitting moves into the shared client-api, so both shells share one state machine.**
 
 - **TUI's `UiState` slices move into `state/`; the 11 `#[path]` modules are gone.**

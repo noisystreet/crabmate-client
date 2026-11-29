@@ -25,7 +25,7 @@ frontend/src/app/settings                     lines=7285   scope=recursive  # �
 frontend/src/app/workspace                    lines=2055   scope=recursive  # 工作区域（panel/ + clone_modal/ + 各弹窗）；搬入时只改路径不改逻辑（PR-3）
 frontend/src/app/shell                        lines=6738   scope=recursive  # Shell 域（status/ + rail/ + side_column/ + bootstrap/ctx/init/wire_phases）；只搬不改逻辑（PR-4）
 frontend/src/app/ide                          lines=2652   scope=recursive  # IDE 域（编辑器列 + menu_bar/ + settings_page/）；只搬不改逻辑（PR-5）
-frontend/src/app/chat                         lines=25683  scope=recursive  # 全仓最大域；第二层划分待做（composer_stream 的 delta / timeline / callbacks）；+2 是 PR-4 路径改写后 rustfmt 换行；+70 = #616 的 A（执行中改走共享渲染器）/ C（剥机器状态行）+ 两条用例，已扣除删掉的 `to_single_line` 副本
+frontend/src/app/chat                         lines=25442  scope=recursive  # 全仓最大域；第二层划分待做（composer_stream 的 delta / timeline / callbacks）；+2 是 PR-4 路径改写后 rustfmt 换行；+70 = #616 的 A（执行中改走共享渲染器）/ C（剥机器状态行）+ 两条用例，已扣除删掉的 `to_single_line` 副本；-241 = #600 把块切分规则搬到 frontend/src/markdown/blocks.rs（切分与 HTML 生成解耦，单测断言块序列而非 HTML）
 frontend/src/app/app_shell_effects            lines=2008   scope=recursive  # shell 阶段效应，与 app_shell_wire_phases 同生命周期
 frontend/src/app/app_signals                  lines=1783   scope=recursive  # 信号定义；lane_set / owner-dispose 高风险区，不参与首轮搬家
 frontend/src/app/sidebar_nav                  lines=1321   scope=recursive  # 与根级 nav_rail* / side_column* 合并进 shell 域（PR-4）
@@ -35,5 +35,6 @@ crates/crabmate-tui/src/tui_mode              lines=58916  scope=recursive  # TU
 crates/crabmate-client-api/src                lines=15126  scope=recursive  # TUI 与 Web 共用的纯逻辑；新增规则先看能否复用既有函数；+137 = session_ensure（首轮补齐会话行的共享判定，#618）；+212 = sse_frame（S6e / #599：SSE 帧切分下沉，SseFrameKind + SseBlock + next_sse_block / next_sse_block_raw + chunk 边界用例）；+100 = 行终止符三态（CRLF / LF / CR）+ 尾部孤立 \r 的 lookahead（CRLF 跨 chunk 判界）与其用例，修 #624 遗留的「只认 \n\n」
 frontend/src/api                              lines=8468   scope=recursive  # HTTP / SSE / 存储作用域；-16 = SseFrameKind 与切块改为委托 client-api（S6e / #599）
 frontend/src/i18n                             lines=6108   scope=recursive  # 文案表，已按域分文件
+frontend/src/markdown                         lines=1624   scope=recursive  # 气泡 Markdown → 安全 HTML 的前置纯逻辑（autolink / sanitize / code_block / stream_inline / blocks）；#600 起块切分规则落这里，不得回潮到 app/chat
 crates/crabmate-tui/src/serve                 lines=6100   scope=recursive  # 远程 serve 客户端，与 tui_mode 平级；+188 = EnsureListed 写入（幂等补行、无变化不 PUT）与单测（#618）；+1 = drain_sse_buffer 切块改委托 client-api（S6e / #599）
 crates/crabmate-tool-card/src                 lines=3100   scope=recursive  # 工具卡 compact / detail，与 Server 契约同源；+12 = 导出 `COMPACT_MAX_CHARS` / `compact_one_line` 供两态共用（#616 的 D）

@@ -4,6 +4,7 @@
 
 use std::sync::Arc;
 
+use crate::markdown::blocks::{BlockSplitter, SealedBlock, fence_marker_str, parse_fence_line};
 use crate::markdown::{plaintext_to_safe_html, stream_inline_safe_html, to_safe_html};
 
 /// 活跃块是否为未闭合围栏缓冲（须 `textContent`，禁止行内 HTML）。
@@ -44,39 +45,6 @@ pub fn open_active_block_class(text: &str, markdown_render: bool) -> &'static st
     }
 }
 
-/// CommonMark 围栏：行首最多 3 空格 + 至少 3 个 `` ` `` 或 `~`。
-fn parse_fence_line(line: &str) -> Option<(u8, usize, &str)> {
-    let t = line.trim_start();
-    let indent = line.len() - t.len();
-    if indent > 3 {
-        return None;
-    }
-    let bytes = t.as_bytes();
-    if bytes.len() < 3 {
-        return None;
-    }
-    let ch = bytes[0];
-    if ch != b'`' && ch != b'~' {
-        return None;
-    }
-    let mut run = 0usize;
-    while run < bytes.len() && bytes[run] == ch {
-        run += 1;
-    }
-    if run < 3 {
-        return None;
-    }
-    let info = t[run..].trim();
-    if ch == b'`' && info.contains('`') {
-        return None;
-    }
-    Some((ch, run, info))
-}
-
-fn fence_marker_str(ch: u8, run: usize) -> String {
-    (ch as char).to_string().repeat(run.max(3))
-}
-
 fn blank_line_html() -> String {
     "<div class=\"chat-tui-line chat-tui-line--blank\"><br /></div>".to_string()
 }
@@ -114,106 +82,6 @@ fn fence_html(ch: u8, run: usize, lang: &str, body: &str, markdown_render: bool)
         plaintext_to_safe_html(&fenced)
     };
     format!("<div class=\"chat-tui-line chat-tui-line--fence msg-md-prose\">{html}</div>")
-}
-
-fn open_fence_plain_text(ch: u8, run: usize, lang: &str, body: &str, open_tail: &str) -> String {
-    let mark = fence_marker_str(ch, run);
-    let mut plain = String::new();
-    plain.push_str(&mark);
-    plain.push_str(lang);
-    plain.push('\n');
-    plain.push_str(body);
-    plain.push_str(open_tail);
-    plain
-}
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum BlockKind {
-    Paragraph,
-    Table,
-    List,
-    Blockquote,
-}
-
-fn is_table_line(line: &str) -> bool {
-    // 启发式：行首 `|` 视为表行（「a | b」散文不会命中；`| note` 仍会进 Table）。
-    line.trim_start().starts_with('|')
-}
-
-fn is_list_line(line: &str) -> bool {
-    let t = line.trim_start();
-    if t.starts_with("- ") || t.starts_with("* ") || t.starts_with("+ ") {
-        return true;
-    }
-    let mut chars = t.chars().peekable();
-    let mut saw_digit = false;
-    while let Some(&c) = chars.peek() {
-        if c.is_ascii_digit() {
-            saw_digit = true;
-            chars.next();
-            continue;
-        }
-        break;
-    }
-    if !saw_digit {
-        return false;
-    }
-    match chars.next() {
-        Some('.') | Some(')') => chars.next() == Some(' '),
-        _ => false,
-    }
-}
-
-fn is_atx_heading_line(line: &str) -> bool {
-    let t = line.trim_start();
-    let n = t.chars().take_while(|c| *c == '#').count();
-    (1..=6).contains(&n) && t.as_bytes().get(n) == Some(&b' ')
-}
-
-fn is_thematic_break_line(line: &str) -> bool {
-    let t = line.trim();
-    if t.len() < 3 {
-        return false;
-    }
-    let marker = t.as_bytes()[0];
-    // 95 = b'_'；避免 byte char `b'_'`（lizard 会把后续函数 nloc 并进本函数）。
-    if marker != b'-' && marker != b'*' && marker != 95 {
-        return false;
-    }
-    for byte in t.bytes() {
-        if byte != marker && byte != b' ' {
-            return false;
-        }
-    }
-    true
-}
-
-fn is_block_continuation(line: &str) -> bool {
-    // 用 "\t" 而非 '\t'：后者会让 lizard 误判后续函数 nloc（fn-nloc ratchet）。
-    line.starts_with("    ") || line.starts_with("\t")
-}
-
-fn is_blockquote_line(line: &str) -> bool {
-    line.trim_start().starts_with('>')
-}
-
-fn classify_block_line(line: &str) -> BlockKind {
-    if is_blockquote_line(line) {
-        BlockKind::Blockquote
-    } else if is_table_line(line) {
-        BlockKind::Table
-    } else if is_list_line(line) {
-        BlockKind::List
-    } else {
-        BlockKind::Paragraph
-    }
-}
-
-fn push_pending_line(pending: &mut String, line: &str) {
-    if !pending.is_empty() {
-        pending.push('\n');
-    }
-    pending.push_str(line);
 }
 
 /// 思维链折叠块（`<details>`）渲染数据：`open` 默认展开，`summary_html` 携带 i18n 标签，`body_html` 为已转义思考正文。
@@ -324,182 +192,73 @@ pub enum TuiBodyPatch {
     },
 }
 
-#[derive(Clone, Debug, PartialEq, Eq)]
-enum FenceMode {
-    Off,
-    Open {
-        ch: u8,
-        run: usize,
-        lang: String,
-        body: String,
-    },
-}
-
-/// 该行是否与上一条属于同一可续块（同类型，或列表/段落的续行）。
-fn same_block_continuation(prev: BlockKind, kind: BlockKind, line: &str) -> bool {
-    prev == kind
-        || (prev == BlockKind::List && is_block_continuation(line))
-        || (prev == BlockKind::Paragraph && is_block_continuation(line))
-}
-
-/// ATX 标题或分隔线（整行直接闭合输出）。
-fn is_atx_heading_or_thematic_line(line: &str) -> bool {
-    is_atx_heading_line(line) || is_thematic_break_line(line)
-}
-
+/// 切分状态机 + 已冻结块的 HTML。判定在 [`BlockSplitter`]，这里只负责把块渲染成 HTML。
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(super) struct BlockAbsorbState {
+    splitter: BlockSplitter,
+    /// 已冻结块 HTML（`Arc` 让相邻两帧共享同一份块字符串）。
     pub(super) closed: Vec<Arc<String>>,
-    pending: String,
-    pending_kind: Option<BlockKind>,
-    fence: FenceMode,
     markdown_render: bool,
+    /// 复用缓冲：每行产出的块先落这里，避免每行分配一次 `Vec`。
+    ///
+    /// **不变量**：只在 `absorb_complete_line` / `seal_for_finalize` 内部非空，返回前必被 drain ——
+    /// 该字段参与 `PartialEq`（`TuiBodyParseCache` 用它比较状态），残留内容会让两份等价状态不等。
+    scratch: Vec<SealedBlock>,
 }
 
 impl BlockAbsorbState {
     pub(super) fn new(markdown_render: bool) -> Self {
         Self {
+            splitter: BlockSplitter::default(),
             closed: Vec::new(),
-            pending: String::new(),
-            pending_kind: None,
-            fence: FenceMode::Off,
             markdown_render,
+            scratch: Vec::new(),
         }
     }
 
-    fn flush_pending(&mut self) {
-        if self.pending.is_empty() {
-            self.pending_kind = None;
+    /// 把 `scratch` 里已切好的块渲染成 HTML 追加到 `closed`。
+    fn render_scratch_into_closed(&mut self) {
+        if self.scratch.is_empty() {
             return;
         }
-        self.closed.push(Arc::new(closed_md_html(
-            &self.pending,
-            self.markdown_render,
-        )));
-        self.pending.clear();
-        self.pending_kind = None;
+        let markdown_render = self.markdown_render;
+        for block in self.scratch.drain(..) {
+            self.closed
+                .push(Arc::new(render_sealed(&block, markdown_render)));
+        }
     }
 
-    fn close_open_fence(&mut self) {
-        if let FenceMode::Open {
-            ch,
-            run,
-            lang,
-            body,
-        } = std::mem::replace(&mut self.fence, FenceMode::Off)
-        {
-            self.closed.push(Arc::new(fence_html(
-                ch,
-                run,
-                &lang,
-                &body,
-                self.markdown_render,
-            )));
-        }
+    pub(super) fn absorb_complete_line(&mut self, line: &str) {
+        self.splitter.absorb_line(line, &mut self.scratch);
+        self.render_scratch_into_closed();
     }
 
     /// 消息结束：把 pending / 未闭合围栏全部冻进 closed。
     pub(super) fn seal_for_finalize(&mut self) {
-        self.flush_pending();
-        self.close_open_fence();
+        self.splitter.seal(&mut self.scratch);
+        self.render_scratch_into_closed();
     }
 
-    fn open_fence_plain(&self, open_tail: &str) -> Option<String> {
-        match &self.fence {
-            FenceMode::Off => None,
-            FenceMode::Open {
-                ch,
-                run,
-                lang,
-                body,
-            } => Some(open_fence_plain_text(*ch, *run, lang, body, open_tail)),
-        }
-    }
-
-    fn try_absorb_fence(&mut self, line: &str) -> bool {
-        if matches!(&self.fence, FenceMode::Open { .. }) {
-            let closing = match &self.fence {
-                FenceMode::Open { ch, run, .. } => parse_fence_line(line)
-                    .is_some_and(|(c, r, info)| c == *ch && r >= *run && info.is_empty()),
-                FenceMode::Off => false,
-            };
-            if closing {
-                self.close_open_fence();
-            } else if let FenceMode::Open { body, .. } = &mut self.fence {
-                body.push_str(line);
-                body.push('\n');
-            }
-            return true;
-        }
-        let Some((ch, run, info)) = parse_fence_line(line) else {
-            return false;
-        };
-        self.flush_pending();
-        self.fence = FenceMode::Open {
-            ch,
-            run,
-            lang: info.to_string(),
-            body: String::new(),
-        };
-        true
-    }
-
-    pub(super) fn absorb_complete_line(&mut self, line: &str) {
-        if self.try_absorb_fence(line) {
-            return;
-        }
-        if line.trim().is_empty() {
-            self.flush_pending();
-            self.closed.push(Arc::new(blank_line_html()));
-            return;
-        }
-        if is_atx_heading_or_thematic_line(line) {
-            self.flush_pending();
-            self.closed
-                .push(Arc::new(closed_md_html(line, self.markdown_render)));
-            return;
-        }
-        let kind = classify_block_line(line);
-        match self.pending_kind {
-            None => {
-                push_pending_line(&mut self.pending, line);
-                self.pending_kind = Some(kind);
-            }
-            Some(prev) if same_block_continuation(prev, kind, line) => {
-                push_pending_line(&mut self.pending, line);
-            }
-            Some(_) => {
-                self.flush_pending();
-                push_pending_line(&mut self.pending, line);
-                self.pending_kind = Some(kind);
-            }
-        }
+    /// 活跃末块的源文本；判定全在 [`BlockSplitter`]，这里只做转发。
+    pub(super) fn open_plain(&self, open_line: Option<&str>) -> Option<String> {
+        self.splitter.open_plain(open_line)
     }
 }
 
-pub(super) fn open_plain_for_state(
-    state: &BlockAbsorbState,
-    open_line: Option<&str>,
-) -> Option<String> {
-    match open_line {
-        Some(open) => {
-            if let Some(plain) = state.open_fence_plain(open) {
-                Some(plain)
-            } else {
-                let mut open_buf = state.pending.clone();
-                push_pending_line(&mut open_buf, open);
-                Some(open_buf)
-            }
-        }
-        None => {
-            if let Some(plain) = state.open_fence_plain("") {
-                Some(plain)
-            } else if !state.pending.is_empty() {
-                Some(state.pending.clone())
-            } else {
-                None
-            }
-        }
+/// 切分产出的块 → HTML（「规则」落脚到「标记」的唯一一处）。
+///
+/// 保持自由函数而不是方法：`render_scratch_into_closed` 在 `self.scratch.drain(..)`
+/// 期间同时借用 `self.closed`（字段级分离借用），改成 `&mut self` 方法会立刻借用冲突。
+fn render_sealed(block: &SealedBlock, markdown_render: bool) -> String {
+    match block {
+        SealedBlock::Blank => blank_line_html(),
+        SealedBlock::Markdown(src) => closed_md_html(src, markdown_render),
+        SealedBlock::Fence {
+            ch,
+            run,
+            lang,
+            body,
+        } => fence_html(*ch, *run, lang, body, markdown_render),
     }
 }
 
@@ -540,7 +299,7 @@ pub fn parse_tui_body_chunks_with(
             None
         }
         // 完整行已到、尚无空行收束：留在 open，避免提前冻结导致后续同段续写时 ReplaceAll。
-        other => open_plain_for_state(&state, other),
+        other => state.open_plain(other),
     };
 
     TuiBodyChunks {

@@ -1,6 +1,6 @@
 //! 流式正文的增量解析：只吸收新增行，已冻结块不重跑 Markdown（pulldown-cmark + ammonia）。
 
-use super::tui_line_markdown::{BlockAbsorbState, TuiBodyChunks, open_plain_for_state};
+use super::tui_line_markdown::{BlockAbsorbState, TuiBodyChunks};
 
 /// 流式正文的**增量解析缓存**：记住已吸收到行边界的前缀与块状态。
 ///
@@ -101,7 +101,7 @@ pub(crate) fn parse_tui_body_chunks_incremental(
     TuiBodyChunks {
         think: None,
         closed: cache.state.closed.clone(),
-        open_plain: open_plain_for_state(&cache.state, open_line),
+        open_plain: cache.state.open_plain(open_line),
         markdown_render: cache.markdown_render,
     }
 }
