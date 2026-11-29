@@ -452,6 +452,9 @@ pub struct UiState {
     pub ws_root_pending: bool,
     /// 根目录最近一次拉取失败文案（侧栏占位提示；成功后清空）。
     pub ws_root_err: Option<String>,
+    /// 根目录拉取的截止时刻（`None` = 没有在途）。worker 可能既不成功也不失败 ——
+    /// panic / 线程死 / 通道断时由 `event_loop` 合成「被中断」平账，否则永远「加载中」。
+    pub ws_root_deadline: Option<std::time::Instant>,
     /// 目录相对路径 → 已加载子条目缓存（`""` = 根）。
     pub ws_dir_cache: HashMap<String, Vec<WorkspaceDirEntry>>,
     /// 工作区代数：每次**重置**树（首次/切换工作区）自增。

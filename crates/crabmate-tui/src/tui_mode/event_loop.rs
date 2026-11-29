@@ -31,7 +31,7 @@ use super::lane_list::spinner_turning;
 use super::render::{self, SIDEBAR_MIN_WIDTH};
 use super::shell::MOUSE_ON;
 use super::spinner;
-use super::state::Focus;
+use super::state::{Focus, LineKind};
 use super::{LaneApp, TuiApp};
 
 /// 事件循环模式（`CM_TUI_LOOP`）。
@@ -80,23 +80,26 @@ const MIN_FRAME_INTERVAL: Duration = Duration::from_millis(2);
 ///
 /// `spinner_left`：`Some(剩余)` = 生成中（按动画帧唤醒）；`None` = 静止（用兜底）。
 /// `refresh_left`：还有多久该补发一次「回合结束后的会话刷新」（`None` = 没有待发）。
+/// `ws_deadline_left`：根目录拉取还剩多久到兜底期限（`None` = 没有在途）。
 ///
-/// 刷新 deadline 必须作为一个等待源参与：它若短于兜底，而回合结束后界面正处在
-/// 静止态，下一轮就要等到 `IDLE_FALLBACK`（1s）才醒 —— 新会话会在左栏迟迟不出现
-/// （issue #349）。
+/// 后两个 deadline 必须作为等待源参与：它们若短于兜底，而界面正处静止态，下一轮就要
+/// 等到 `IDLE_FALLBACK`（1s）才醒 —— 新会话会在左栏迟迟不出现（issue #349），
+/// 「加载中」也要多挂一秒才换成「未加载」。
 pub(super) fn next_wait(
     spinner_left: Option<Duration>,
     refresh_left: Option<Duration>,
+    ws_deadline_left: Option<Duration>,
 ) -> Duration {
     let idle = match spinner_left {
         Some(left) => left.max(MIN_TICK),
         None => IDLE_FALLBACK,
     };
-    match refresh_left {
-        // 与动画帧同一口径：不足一帧也等满一帧，别把 `recv_timeout(0)` 变成忙转。
+    // 与动画帧同一口径：不足一帧也等满一帧，别把 `recv_timeout(0)` 变成忙转。
+    let cap = |idle: Duration, left: Option<Duration>| match left {
         Some(left) => idle.min(left.max(MIN_TICK)),
         None => idle,
-    }
+    };
+    cap(cap(idle, refresh_left), ws_deadline_left)
 }
 
 /// 兜底醒来的那一帧是否可以整帧跳过。
@@ -204,6 +207,8 @@ impl TuiApp<'_> {
             if self.exit_requested() {
                 return Ok(());
             }
+            // 根目录兜底期限：worker 无声无息死掉时在这里平账（见 `check_ws_deadlines`）。
+            self.check_ws_deadlines();
             // 回合结束后的会话刷新在这里收敛：各 lane 只置意图位，按窗口合并再发
             // （issue #349）。先发请求、再画当前状态。
             self.flush_session_refresh(Instant::now());
@@ -255,6 +260,34 @@ impl TuiApp<'_> {
             .min()
     }
 
+    /// 各 lane 里最近的根目录兜底期限剩余；没有在途就是 `None`。
+    ///
+    /// 与 [`Self::next_spinner_tick`] 同一口径扫**全部** lane：只看当前那条的话，
+    /// 后台 lane 的根请求超期了也没人叫醒循环。
+    fn next_ws_deadline(&self) -> Option<Duration> {
+        let now = Instant::now();
+        self.lanes
+            .iter()
+            .filter_map(|lane| lane.st.ws_root_deadline)
+            .map(|at| at.saturating_duration_since(now))
+            .min()
+    }
+
+    /// 每轮扫一遍根目录兜底期限，超期的 lane 就地平账。
+    ///
+    /// 防的是「结果永远不会来」：worker panic / 线程死 / 通道断。`run_cancellable` 只
+    /// 覆盖「我们自己取消」那一条，剩下这些没有任何事件可等 —— 没有这道看护，侧栏会
+    /// 永久停在「加载中」，`r` 键也被去重逻辑一起挡住，只能重启进程。
+    ///
+    /// **只平账，不自动重发**：重发会把「serve 慢」放大成请求风暴，而且重试的成功 / 失败
+    /// 又回到同一个竞态。放行交给用户按 `r`。
+    fn check_ws_deadlines(&mut self) {
+        let now = Instant::now();
+        for lane in self.lanes.iter_mut() {
+            lane.check_ws_root_deadline(now);
+        }
+    }
+
     /// 收集本轮输入，返回「本轮是否收到过消息」。
     ///
     /// `interval`：非阻塞 drain（改造前语义），节流交给 [`Self::run_loop`] 的 sleep。
@@ -272,7 +305,9 @@ impl TuiApp<'_> {
         let left = self.next_spinner_tick();
         // 会话刷新的窗口剩余同样是唤醒源（见 `next_wait`）。
         let refresh_left = self.session_refresh.until_due(Instant::now());
-        let got = self.rx.recv_timeout(next_wait(left, refresh_left));
+        // 根目录兜底期限同理：到点要醒过来平账，不能等到 1s 兜底。
+        let ws_left = self.next_ws_deadline();
+        let got = self.rx.recv_timeout(next_wait(left, refresh_left, ws_left));
         match got {
             Ok(msg) => self.on_msg(msg),
             // 超时醒来只为画动画帧 / 兜底查尺寸，本轮没有消息。
@@ -321,6 +356,20 @@ impl LaneApp<'_> {
     /// 而它的三个调用点里有两个就在本文件。
     pub(super) fn turn_elapsed(&self) -> Duration {
         self.turn_started.map_or(Duration::ZERO, |at| at.elapsed())
+    }
+
+    /// 根目录请求超期没回包：平账，并说明可以重试。
+    ///
+    /// 这里直接调 `ws_root_failed` 而**不**复用 `on_interrupt(WsRoot)`：平账动作同一个，
+    /// 但侧栏要写「超时未回包」而不是「请求已中断」—— 超时（worker 无声死掉）与用户
+    /// 主动取消是两件事，共用一句文案会把排查引向错的方向。
+    fn check_ws_root_deadline(&mut self, now: Instant) {
+        if !self.st.ws_root_expired(now) {
+            return;
+        }
+        self.st.ws_root_failed("超时未回包");
+        self.st
+            .push_line(LineKind::System, "刷新工作区目录超时没回包（按 r 可重试）");
     }
 
     /// 画一帧：拉尺寸 → 排版 → draw → 重放背景 → flush。
@@ -432,36 +481,61 @@ mod tests {
     #[test]
     fn wait_animates_while_generating() {
         let left = Duration::from_millis(80);
-        assert_eq!(next_wait(Some(left), None), left, "生成中按动画帧唤醒");
+        assert_eq!(
+            next_wait(Some(left), None, None),
+            left,
+            "生成中按动画帧唤醒"
+        );
     }
 
     #[test]
     fn wait_clamps_zero_to_min_tick() {
         // 已过期不能算成 0，否则 `recv_timeout(0)` 变成忙转。
-        assert_eq!(next_wait(Some(Duration::ZERO), None), MIN_TICK);
+        assert_eq!(next_wait(Some(Duration::ZERO), None, None), MIN_TICK);
     }
 
     #[test]
     fn wait_idle_falls_back() {
-        assert_eq!(next_wait(None, None), IDLE_FALLBACK);
+        assert_eq!(next_wait(None, None, None), IDLE_FALLBACK);
     }
 
     #[test]
     fn wait_is_capped_by_a_pending_session_refresh() {
         // 窗口剩余比兜底短就得按它醒，否则新会话要等到 1s 兜底才进左栏。
         assert_eq!(
-            next_wait(None, Some(Duration::from_millis(30))),
+            next_wait(None, Some(Duration::from_millis(30)), None),
             Duration::from_millis(30)
         );
         // 已经到点 / 比一帧还短：按最短帧醒，本轮就能发出去，但不忙转。
-        assert_eq!(next_wait(None, Some(Duration::ZERO)), MIN_TICK);
+        assert_eq!(next_wait(None, Some(Duration::ZERO), None), MIN_TICK);
         // 动画帧更急时听动画帧的。
         assert_eq!(
             next_wait(
                 Some(Duration::from_millis(8)),
-                Some(Duration::from_millis(90))
+                Some(Duration::from_millis(90)),
+                None
             ),
             MIN_TICK
+        );
+    }
+
+    /// 根目录兜底期限同样是一个等待源：到点就必须醒过来平账。
+    #[test]
+    fn wait_is_capped_by_the_workspace_deadline() {
+        assert_eq!(
+            next_wait(None, None, Some(Duration::from_millis(120))),
+            Duration::from_millis(120)
+        );
+        // 已到点：按最短帧醒，但不忙转。
+        assert_eq!(next_wait(None, None, Some(Duration::ZERO)), MIN_TICK);
+        // 两个 deadline 取更急的那个。
+        assert_eq!(
+            next_wait(
+                None,
+                Some(Duration::from_millis(90)),
+                Some(Duration::from_millis(20))
+            ),
+            Duration::from_millis(20)
         );
     }
 

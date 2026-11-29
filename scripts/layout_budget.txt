@@ -31,7 +31,7 @@ frontend/src/app/app_signals                  lines=1783   scope=recursive  # �
 frontend/src/app/sidebar_nav                  lines=1321   scope=recursive  # 与根级 nav_rail* / side_column* 合并进 shell 域（PR-4）
 
 # --- 其它根：按需登记（不套守恒）---
-crates/crabmate-tui/src/tui_mode              lines=58674  scope=recursive  # TUI 状态与渲染；state/ 已收口 10 个域分片、无 #[path] 旁路（+2 = detail_state 注释指明行为测试在 tools/tests.rs）；全仓最大单块；+535 = 回合事件的会话归属（lane_route）+ 会话停泊槽（parked）与视图级字段的保留，运行中切会话所需；+157 = 首轮补行接线与失败回填标题（session_listing + 3 条接线测试，#618）；+420 = 非回合 job 被打断时的终局事件（InterruptKey 必填参数 + interrupt 平账表 + dispatch 拆到 worker_dispatch.rs，worker.rs 让出 196 行仍在 920 内）+ 3 条 interrupt_tests 端到端用例
+crates/crabmate-tui/src/tui_mode              lines=58916  scope=recursive  # TUI 状态与渲染；state/ 已收口 10 个域分片、无 #[path] 旁路（+2 = detail_state 注释指明行为测试在 tools/tests.rs）；全仓最大单块；+535 = 回合事件的会话归属（lane_route）+ 会话停泊槽（parked）与视图级字段的保留，运行中切会话所需；+157 = 首轮补行接线与失败回填标题（session_listing + 3 条接线测试，#618）；+420 = 非回合 job 被打断时的终局事件（InterruptKey 必填参数 + interrupt 平账表 + dispatch 拆到 worker_dispatch.rs，worker.rs 让出 196 行仍在 920 内）+ 3 条 interrupt_tests 端到端用例；+176 = 根结果代际门控（RefreshWorkspace / UiEvent::Workspace 带 generation + ws_root_is_current）+ 兜底期限（ws_root_deadline 由 event_loop 看护，防 worker 无声死掉）；+66 = 旧代中断不平账、旧代根结果被丢弃两条回归用例（review 后补）
 crates/crabmate-client-api/src                lines=14814  scope=recursive  # TUI 与 Web 共用的纯逻辑；新增规则先看能否复用既有函数；+137 = session_ensure（首轮补齐会话行的共享判定，#618）
 frontend/src/api                              lines=8484   scope=recursive  # HTTP / SSE / 存储作用域
 frontend/src/i18n                             lines=6108   scope=recursive  # 文案表，已按域分文件

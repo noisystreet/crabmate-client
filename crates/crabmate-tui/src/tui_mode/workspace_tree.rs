@@ -4,10 +4,18 @@
 //! `state.rs` 单文件行数（fn-nloc 门禁 ≤ 920）与函数复杂度。
 
 use std::collections::{HashMap, HashSet};
+use std::time::{Duration, Instant};
 
 use crate::serve::{WorkspaceDirData, WorkspaceDirEntry, WorkspaceProjectsData};
 
 use super::state::UiState;
+
+/// 根目录拉取的兜底期限。
+///
+/// 在 `REQUEST_TIMEOUT`（30 s/请求）之上再留余量：正常慢请求要能跑完，只有「回包
+/// 永远不会来」（worker panic / 线程死 / 通道断）才该被它兜住。到期**不自动重发** ——
+/// 那会把「serve 慢」放大成请求风暴，而重试又回到同一个竞态；放行交给用户按 `r`。
+pub const WS_ROOT_DEADLINE: Duration = Duration::from_secs(45);
 
 // 路径片段运算与 Web 共用（`crabmate-client-api::workspace_rel`）；
 // 本模块只保留终端侧树状态（缓存扁平化、光标、展开/折叠）。
@@ -173,6 +181,7 @@ impl UiState {
     pub fn ws_begin_root_fetch(&mut self) {
         self.ws_root_pending = true;
         self.ws_root_err = None;
+        self.ws_root_deadline = Some(Instant::now() + WS_ROOT_DEADLINE);
     }
 
     /// 手动刷新前占位：已有根请求在途时返回 false（避免连按 `r` 排队多个根请求）。
@@ -183,9 +192,22 @@ impl UiState {
         if self.ws_root_pending {
             return false;
         }
-        self.ws_root_pending = true;
-        self.ws_root_err = None;
+        self.ws_begin_root_fetch();
         true
+    }
+
+    /// 这条根结果是不是**当前这一代**的。
+    ///
+    /// 切工作区会让 [`Self::ws_generation`] 自增；切根**之前**发出的那次根请求带回来
+    /// 的是旧代数，写进去就会把新根的路径与条目覆盖掉（子目录结果早就有这道门控，
+    /// 根结果此前没有）。
+    pub fn ws_root_is_current(&self, generation: u64) -> bool {
+        generation == self.ws_generation
+    }
+
+    /// 根目录拉取是否已过兜底期限（`now` 由调用方注入，单测才能不睡 45 秒）。
+    pub fn ws_root_expired(&self, now: Instant) -> bool {
+        self.ws_root_deadline.is_some_and(|at| now >= at)
     }
 
     /// 根目录列表成功到达：整体替换树并刷新右栏标题的工作区名。
@@ -194,6 +216,7 @@ impl UiState {
         self.workspace_path = (!p.is_empty()).then(|| p.to_string());
         self.ws_ready = true;
         self.ws_root_pending = false;
+        self.ws_root_deadline = None;
         self.ws_root_err = None;
         self.ws_expanded.clear();
         self.ws_loading.clear();
@@ -235,7 +258,12 @@ impl UiState {
         self.workspace_path = (!p.is_empty()).then(|| p.to_string());
         self.ws_ready = true;
         self.ws_root_pending = false;
+        self.ws_root_deadline = None;
         self.ws_root_err = None;
+        // **刻意不自增 `ws_generation`**：`keep` 刷新换的是同一棵根的内容，紧随其后的
+        // `fetch_ws_dir(rel)` 用的就是当前代。这里若「为了对称」补一行自增，那些子目录
+        // 请求会立刻过期（回包被门控丢弃），树就永远停在「…」占位。
+        // 根路径真的变了时走上面的 `ws_root_replace`，那条路径自增。
         // 根列表换成新的；子目录旧值留着继续渲染，等重拉结果按 rel 覆盖。
         self.ws_dir_cache.insert(String::new(), data.entries);
         // 子列表全部视为过期：已展开的由下面的 refetch 立刻重拉，折叠的下次展开时补拉
@@ -287,6 +315,7 @@ impl UiState {
     /// 可实际上已经没有人在拉了，用户连「可以按 r 重试」都读不到。
     pub fn ws_root_failed(&mut self, err: &str) -> bool {
         self.ws_root_pending = false;
+        self.ws_root_deadline = None;
         let fresh = !self.ws_ready;
         if fresh {
             self.ws_root_err = Some(err.to_string());
@@ -318,6 +347,7 @@ impl UiState {
         self.workspace_path = None;
         self.ws_ready = false;
         self.ws_root_pending = false;
+        self.ws_root_deadline = None;
         self.ws_root_err = None;
         self.ws_dir_cache.clear();
         self.ws_dir_stale.clear();

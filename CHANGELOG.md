@@ -29,6 +29,10 @@ On release: move `[Unreleased]` entries into a new version section and tag (e.g.
 
 ### Fixed
 
+- **A stale workspace root reply no longer overwrites a newly switched workspace.**
+
+- **A hung workspace fetch settles after a deadline instead of blocking the sidebar.**
+
 - **An interrupted TUI job no longer leaves the workspace sidebar stuck on loading.**
 
 - **The TUI lists a fresh workspace's first session instead of leaving the sidebar empty.**

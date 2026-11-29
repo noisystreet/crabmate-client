@@ -179,9 +179,13 @@ pub(super) enum UiEvent {
     WorkspacePath(Option<String>),
     /// 工作区根目录列表（`GET /workspace`）：路径给右栏标题，entries 给目录树。
     /// `keep` 区分用户手动刷新（保留展开态）与首次/切换工作区（重置）。
+    ///
+    /// `generation` 与 [`UiEvent::WorkspaceDir`] 同一口径：不符即说明中途切过工作区，
+    /// 这条结果属于旧根，必须丢弃 —— 否则旧根的路径与条目会覆盖刚切过去的新根。
     Workspace {
         result: Result<WorkspaceDirData, String>,
         keep: bool,
+        generation: u64,
     },
     /// 已展开子目录的列表（`GET /workspace?path=`）结果。
     WorkspaceDir {
@@ -316,8 +320,13 @@ pub(super) enum WorkerJob {
     /// 删除行（删除时会连服务端对话一起清，见 `apply_web_session_op`）。
     SessionIndex(SessionIndexOp),
     /// 拉取根目录列表；`keep` 为 true 时保留展开态与光标（用户手动刷新）。
+    ///
+    /// `generation` 是**发起时**的 [`super::state::UiState::ws_generation`]：根结果也可能
+    /// 晚到（切根前发出的那次），带回来才能被 `ws_root_is_current` 丢掉 —— 否则旧根的
+    /// 路径与条目会覆盖刚切过去的新根。
     RefreshWorkspace {
         keep: bool,
+        generation: u64,
     },
     /// 展开目录 → 拉取该目录子列表。
     WorkspaceDir {
@@ -712,7 +721,7 @@ mod tests {
             &rt,
             &cancel,
             "假拉取",
-            InterruptKey::WsRoot,
+            InterruptKey::WsRoot { generation: 0 },
             std::future::pending::<()>(),
             &out,
         );
@@ -739,7 +748,10 @@ mod tests {
             .expect("中断必须补一条终局事件")
         {
             Inbound::FromLane(LaneId(1), UiEvent::Interrupted { key }) => {
-                assert_eq!(key, InterruptKey::WsRoot, "终局事件的 key 要能指回那条 job");
+                assert!(
+                    matches!(key, InterruptKey::WsRoot { .. }),
+                    "终局事件的 key 要能指回那条 job"
+                );
             }
             _ => panic!("中断之后没有 UiEvent::Interrupted"),
         }
