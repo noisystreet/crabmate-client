@@ -444,10 +444,46 @@ override，随**下一条**消息进 `permission_level`，`off` 清除；**不�
 
 **回归**：8 个测试随迁（client-api 289 → 297），前端 `wasm32` clippy 干净；`app/mod.rs` 的模块别名未动，`crate::app::turn_lifecycle::…` 与 `crate::app::chat::turn_lifecycle::…` 两条既有路径都继续成立，8 处消费点零改动。
 
+### 4.20 块级 Markdown 切分（#600 已落地；结论：**不共享**）
+
+原设想是把 Web 侧 `app/chat/tui_line_markdown.rs` 的「块切分 / 补丁计划 / 增量缓存 key」
+下沉共享层供 TUI 复用。复核后**只做解耦、不做下沉**（PR #629）：
+
+| 项 | 结论 |
+|----|------|
+| 块切分规则 | 从 HTML 生成中摘出，落 `frontend/src/markdown/blocks.rs`：`BlockSplitter` → `SealedBlock`（`Blank` / `Markdown(src)` / `Fence{ch,run,lang,body}`）；HTML 仍由 `tui_line_markdown.rs::render_sealed` 生成 |
+| `plan_tui_body_patch` | **不搬**：语义是「闭合块 HTML 前缀相等 → append，否则 ReplaceAll」，纯 DOM patch 概念 |
+| `TuiBodyParseCache` | **不搬**：Web 流式专有（前缀校验 + 行边界推进），TUI 逐帧全量重绘，没有增量需求 |
+| 下沉 `crabmate-client-api` | **不做**：无第二个消费者（本表与 §5 同一条判决） |
+
+三条理由：
+
+1. **补丁计划没有第二个消费者**。TUI 是逐帧全量重绘（`assistant_styled` → `Vec<(Style, char)>` →
+   ratatui buffer），既不 patch 也没有「冻结块」。
+2. **两端围栏语义是故意不同，不是重复实现**：
+
+   | 端 | 规则 | 出处 |
+   |----|------|------|
+   | Web | 严格 CommonMark：同字符 + `run >= 起始` + info 空才闭合 | `markdown/blocks.rs::parse_fence_line` |
+   | TUI | 任何围栏开关行都翻转，不比较字符与长度 | `tui_mode/md.rs::is_fence_switch`（`md_fence.rs` 头注释写死「与渲染层同规则」） |
+
+   强行统一会让「屏幕上是一块、复制出去是另一块」复发——正是本仓在主里已修过的那类缺陷。
+3. **无共享消费者的下沉会变成「没人读的真相源」**——§4.6 删掉 `slash` 常量表时立的判决。
+
+**代价对照**：改造前「切分规则」只能通过 HTML 片段断言（30 条用例全是字符串包含），规则还与
+`closed_md_html(..)` 交织在同一函数里；改造后块序列可独立断言（`blocks.rs` 12 条用例，host target 跑），
+而 `TuiBodyChunks.closed: Vec<Arc<String>>` 形状未变，`tui_body_dom` / `tui_stream_dom_sync` 零改动。
+
+**已知接受的差异**：`flush_pending` 改用 `mem::take`（原 `clear` 保留容量）、标题/分隔线分支多一次
+`to_string()`；流式每帧只吸收 0–2 行，量级可忽略。
+
+**如果将来真要合并两套 renderer**，那是产品决定（视觉差异归一），应另开 issue，不要挂在 #600 下。
+
 ## 5. 明确不共享
 
 | 类别 | 原因 | 代表 |
 |------|------|------|
+| 块级 Markdown 切分 / patch 计划 | 无第二消费者；两端围栏语义故意不同（见 §4.20） | `frontend/src/markdown/blocks.rs` |
 | Tauri 导航 / Origin 白名单 | WebView 安全模型 | `connect` `navigation.rs` / `allowed_origin.rs` |
 | 壳 CORS 探测 | 仅包内 UI | `probe_shell_cors`、`SHELL_WEBVIEW_*` |
 | Desktop 生命周期 | 托盘、单实例 | `desktop-tauri` |
