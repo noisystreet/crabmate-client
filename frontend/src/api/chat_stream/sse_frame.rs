@@ -16,26 +16,9 @@ fn default_parser() -> &'static dyn SseParser {
     &V2Parser
 }
 
-/// SSE 单帧分类：用于区分「任意有效负载」与「正文 delta」的空闲检测。
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(super) enum SseFrameKind {
-    Ignored,
-    Control,
-    TextDelta,
-    StreamEnded,
-}
-
-impl SseFrameKind {
-    #[must_use]
-    pub(super) fn counts_as_meaningful(self) -> bool {
-        !matches!(self, Self::Ignored)
-    }
-
-    #[must_use]
-    pub(super) fn counts_as_text_delta(self) -> bool {
-        matches!(self, Self::TextDelta)
-    }
-}
+/// SSE 单帧分类与切块：定义在 `crabmate-client-api::sse_frame`（S6e / #599），
+/// 与 TUI 共用同一份实现与边界测试（跨 chunk 半行 / 一次多事件 / `id:` 续传）。
+pub(super) use crabmate_client_api::sse_frame::{SseFrameKind, next_sse_block_raw};
 
 /// `process_sse_buffer` / `flush_sse_tail` 累计进度。
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -80,12 +63,11 @@ pub(super) fn process_sse_buffer_step(
     cbs: &ChatStreamCallbacks,
     loc: Locale,
 ) -> Result<Option<SseFrameKind>, String> {
-    let Some(pos) = buffer.find("\n\n") else {
+    let Some(block) = next_sse_block_raw(buffer) else {
         return Ok(None);
     };
-    // 就地移除已消费前缀，避免对剩余缓冲再整段分配拷贝一次。
-    let block = buffer[..pos].to_string();
-    buffer.drain(..pos + 2);
+    // 用 `_raw`：id / data 由 `handle_sse_block` 解析（它还要回调
+    // `on_last_sse_event_id`），这里只借共享层的切块，不为一份用不上的 `SseBlock` 多扫一遍。
     handle_sse_block(&block, last_event_id, saw_stream_ended, cbs, loc).map(Some)
 }
 
@@ -97,6 +79,8 @@ pub(super) fn flush_sse_tail(
     loc: Locale,
 ) -> Result<SseBufferProgress, String> {
     // 勿对尾部缓冲 `trim`：流式正文可能单独落在仅含空格/`data: ` 尾部的帧里，trim 会吞掉词间空格。
+    // 尾部只有一块且很小，保持「先处理后清空」的原语义：换成先 take 再处理，会在
+    // `handle_sse_block` 返回 `Err` 时把残余丢掉（两端的错误路径假设不一样）。
     let mut progress = SseBufferProgress::default();
     if !buffer.is_empty() {
         let kind = handle_sse_block(buffer.as_str(), last_event_id, saw_stream_ended, cbs, loc)?;

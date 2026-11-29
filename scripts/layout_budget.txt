@@ -32,8 +32,8 @@ frontend/src/app/sidebar_nav                  lines=1321   scope=recursive  # �
 
 # --- 其它根：按需登记（不套守恒）---
 crates/crabmate-tui/src/tui_mode              lines=58916  scope=recursive  # TUI 状态与渲染；state/ 已收口 10 个域分片、无 #[path] 旁路（+2 = detail_state 注释指明行为测试在 tools/tests.rs）；全仓最大单块；+535 = 回合事件的会话归属（lane_route）+ 会话停泊槽（parked）与视图级字段的保留，运行中切会话所需；+157 = 首轮补行接线与失败回填标题（session_listing + 3 条接线测试，#618）；+420 = 非回合 job 被打断时的终局事件（InterruptKey 必填参数 + interrupt 平账表 + dispatch 拆到 worker_dispatch.rs，worker.rs 让出 196 行仍在 920 内）+ 3 条 interrupt_tests 端到端用例；+176 = 根结果代际门控（RefreshWorkspace / UiEvent::Workspace 带 generation + ws_root_is_current）+ 兜底期限（ws_root_deadline 由 event_loop 看护，防 worker 无声死掉）；+66 = 旧代中断不平账、旧代根结果被丢弃两条回归用例（review 后补）
-crates/crabmate-client-api/src                lines=14814  scope=recursive  # TUI 与 Web 共用的纯逻辑；新增规则先看能否复用既有函数；+137 = session_ensure（首轮补齐会话行的共享判定，#618）
-frontend/src/api                              lines=8484   scope=recursive  # HTTP / SSE / 存储作用域
+crates/crabmate-client-api/src                lines=15026  scope=recursive  # TUI 与 Web 共用的纯逻辑；新增规则先看能否复用既有函数；+137 = session_ensure（首轮补齐会话行的共享判定，#618）；+212 = sse_frame（S6e / #599：SSE 帧切分下沉，SseFrameKind + SseBlock + next_sse_block / next_sse_block_raw + chunk 边界用例）
+frontend/src/api                              lines=8468   scope=recursive  # HTTP / SSE / 存储作用域；-16 = SseFrameKind 与切块改为委托 client-api（S6e / #599）
 frontend/src/i18n                             lines=6108   scope=recursive  # 文案表，已按域分文件
-crates/crabmate-tui/src/serve                 lines=6099   scope=recursive  # 远程 serve 客户端，与 tui_mode 平级；+188 = EnsureListed 写入（幂等补行、无变化不 PUT）与单测（#618）
+crates/crabmate-tui/src/serve                 lines=6100   scope=recursive  # 远程 serve 客户端，与 tui_mode 平级；+188 = EnsureListed 写入（幂等补行、无变化不 PUT）与单测（#618）；+1 = drain_sse_buffer 切块改委托 client-api（S6e / #599）
 crates/crabmate-tool-card/src                 lines=3100   scope=recursive  # 工具卡 compact / detail，与 Server 契约同源；+12 = 导出 `COMPACT_MAX_CHARS` / `compact_one_line` 供两态共用（#616 的 D）
