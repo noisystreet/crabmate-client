@@ -20,7 +20,8 @@ use crate::serve::{
     CommandApprovalData, ServeClient, StreamResume, TermError,
 };
 use anyhow::{Context, Result, bail};
-use clap::{Parser, Subcommand};
+use clap::parser::ValueSource;
+use clap::{CommandFactory, FromArgMatches, Parser, Subcommand};
 use crabmate_client_api::secrets::SecretSlot;
 use crabmate_client_api::session_mode::is_known_mode;
 use crabmate_client_api::slash_heads::Head;
@@ -146,6 +147,16 @@ enum Commands {
         /// 看清控制面到底说了什么，再 `/lane attach <name>` 连上。
         #[arg(long = "from-ctl")]
         from_ctl: bool,
+        /// 启动时连控制面里**指定名字**的实例（免去手抄 `--api-base`）。
+        ///
+        /// **可重复**：按给出顺序尝试，第一条成功的作主连接，其余作为额外 lane；
+        /// 某条取不到地址只报一句并跳过（全部失败才进未连接界面）。名字写错时会把
+        /// 控制面现有的名字列出来；没就绪 / 声明已关闭不阻塞启动（要等就起来后
+        /// `/lane attach <name>`）。
+        ///
+        /// 与 `--connect` 不冲突：`--lane` 只认控制面声明过的实例，`--connect` 连手打地址。
+        #[arg(long = "lane", value_name = "NAME")]
+        lane: Vec<String>,
     },
     /// Probe terminal pixel-graphics support (kitty / sixel / iTerm2 / half-block); no network.
     ///
@@ -252,8 +263,25 @@ async fn main() -> ExitCode {
     }
 }
 
+/// `--api-base` 是不是**命令行**给的（而不是只有 `CRABMATE_API_BASE`）。
+///
+/// 这个区别决定 `--lane` / `--from-ctl` 能不能压过它：命令行是用户此刻的意图，
+/// 环境变量只是这台机器的默认配置 —— 否则「设了 `CRABMATE_API_BASE` 的机器上
+/// `--lane` 永远不生效」，而设了它的人往往根本想不起来还有这个变量。
+///
+/// `--api-base` 是 `global = true`，用户写在子命令前、后都合法，所以两处都要看。
+fn api_base_came_from_cli(matches: &clap::ArgMatches) -> bool {
+    let from_cli =
+        |m: &clap::ArgMatches| m.value_source("api_base") == Some(ValueSource::CommandLine);
+    from_cli(matches) || matches.subcommand_matches("tui").is_some_and(from_cli)
+}
+
 async fn run() -> Result<()> {
-    let cli = Cli::parse();
+    // `Cli::parse()` 只给出值，不给出「这个值是哪来的」；而 `--api-base` 的**来源**
+    // 决定它能否压过 `--lane`，所以这里走 `get_matches` 再手工转回结构体。
+    let matches = Cli::command().get_matches();
+    let api_base_from_cli = api_base_came_from_cli(&matches);
+    let cli = Cli::from_arg_matches(&matches).unwrap_or_else(|e| e.exit());
     // `caps` 只读环境变量：必须在 `build_client`（要求 `--api-base`）之前返回，
     // 否则一个纯诊断命令还得先有人告诉它服务端地址。
     if matches!(&cli.command, Commands::Caps) {
@@ -269,25 +297,29 @@ async fn run() -> Result<()> {
     let bearer_source =
         shell_keyring::bearer_source(cli.bearer.as_deref(), Some(bearer.as_deref().unwrap_or("")));
     // `tui` 允许**没有主连接**（起来后在未连接界面里 `/lane attach|attach-url`）；
-    // 其余子命令仍然必须有 `--api-base`，缺了就在这里失败。子命令那三项在这里取出来，
-    // 是为了让 `startup::resolve_startup_api_base` 不必知道整个 `Cli`。
-    let (is_tui, from_ctl, ctl_socket_arg) = match &cli.command {
+    // 其余子命令仍然必须有 `--api-base`，缺了就在这里失败。子命令那四项在这里取出来，
+    // 是为了让 `startup::resolve_startup_links` 不必知道整个 `Cli`。
+    let no_lanes: &[String] = &[];
+    let (is_tui, from_ctl, lanes, ctl_socket_arg) = match &cli.command {
         Commands::Tui {
             from_ctl,
+            lane,
             ctl_socket,
             ..
-        } => (true, *from_ctl, ctl_socket.as_deref()),
-        _ => (false, false, None),
+        } => (true, *from_ctl, lane.as_slice(), ctl_socket.as_deref()),
+        _ => (false, false, no_lanes, None),
     };
-    let api_base = startup::resolve_startup_api_base(
+    let links = startup::resolve_startup_links(
         cli.api_base.as_deref(),
+        api_base_from_cli,
         is_tui,
         from_ctl,
+        lanes,
         ctl_socket_arg,
     )?;
-    let client = match api_base {
+    let client = match links.primary_url() {
         Some(base) => Some(startup::build_client(
-            &base,
+            base,
             bearer.as_deref(),
             bearer_source,
         )?),
@@ -353,6 +385,7 @@ async fn run() -> Result<()> {
                 TuiWiring {
                     connect: &connect,
                     ctl_socket: ctl_socket.as_deref(),
+                    links: &links,
                 },
             )
             .await

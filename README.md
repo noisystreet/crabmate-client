@@ -117,11 +117,20 @@ make tui
 ./crates/crabmate-tui/target/debug/crabmate-tui --api-base http://127.0.0.1:8080 repl   # interactive REPL
 ./crates/crabmate-tui/target/debug/crabmate-tui --api-base http://127.0.0.1:8080 tui    # full-screen TUI
 ./crates/crabmate-tui/target/debug/crabmate-tui tui --from-ctl                          # no URL: first connectable ctl instance
+./crates/crabmate-tui/target/debug/crabmate-tui tui --lane work                         # no URL: that named ctl instance
+./crates/crabmate-tui/target/debug/crabmate-tui tui --lane work --lane api              # repeatable: several declared instances
 ./crates/crabmate-tui/target/debug/crabmate-tui caps   # terminal pixel-graphics / colour depth probe (needs no server)
 ```
 
 `tui` is the only subcommand that starts **without** a connection: `crabmate-tui tui` (no `--api-base`) opens an **unconnected screen** — `/lane` lists the instances a `crabmatectl supervise --socket` control plane declares, `/lane attach <name>` connects one, and `/lane attach-url <name>=<url>` dials an address directly (no declaration and **no control plane** needed, so any serve — a VPS, a throwaway one — works). `--from-ctl` does the lookup for you at startup: it uses the first instance the control plane reports as `ready` as the primary lane, and falls into the same unconnected screen
-when nothing is ready yet. `chat` / `repl` / `connect` still require `--api-base`.
+when nothing is ready yet. `--lane <name>` runs the same lookup but picks the instance **by name** instead of taking the first
+ready one, and a name the control plane does not declare comes back with the names it does have — which is the whole point
+of not remembering a URL. Repeat it to connect several declared instances: the first one that resolves becomes the primary
+lane and the rest are extra lanes, and a name that fails only costs one line of warning. Names must be unique — they share
+one namespace with `--connect` and with the instance name `--api-base` resolves to — so a duplicate aborts startup instead
+of silently dropping one. `--lane` / `--from-ctl` outrank
+`CRABMATE_API_BASE` (an environment default is not a choice), while an explicit `--api-base` still wins. Neither blocks
+startup: once it is ready, `/lane attach <name>` connects. `chat` / `repl` / `connect` still require `--api-base`.
 
 A bearer-mode `serve` without a server-side model `API_KEY` returns `LLM_API_KEY_REQUIRED`; pass a client-owned key with `--llm-api-key` (or `CM_API_KEY` / `CM_MODEL` / `CM_API_BASE`). Missing `--bearer` / `--llm-api-key` falls back to the Desktop shell's saved secrets in the same OS keyring (read-only; `--no-keyring` disables it). The Web Bearer is looked up in the Desktop main window's per-window slot first, then in the pre-per-window slot.
 

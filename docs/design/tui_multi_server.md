@@ -214,7 +214,7 @@ URL 有**三种来源**，三者并存而不是互相替代：
 | 来源 | 入口 | 需要控制面 | 能连未声明的 serve |
 |------|------|------------|--------------------|
 | 命令行 | `--api-base` / `--connect name=url` | 否 | 是 |
-| 声明 | `--from-ctl` / `/lane attach <name>` | 是 | 否 |
+| 声明 | `--lane <name>`（可重复）/ `--from-ctl` / `/lane attach <name>` | 是 | 否 |
 | 手打 | `/lane attach-url <name>=<url>`（别名 `/connect`） | 否 | 是 |
 
 `--connect name=url` 只能在启动时装配。进程跑起来之后再加一条有两条路：**声明**那条走控制面（`crabmatectl supervise --socket`），**手打地址**那条完全不经 ctl —— 声明的唯一写入者必须是 ctl（客户端直接写 `instances.toml` 会与 `--watch` 构成同一文件的两个写入者，而让客户端自己 spawn `crabmatectl` 等于把进程管理搬进 TUI），但「连一个已经在跑的地址」不需要写任何声明，所以它不该被那道约束挡住：VPS 上那台、临时起的那台、别人的 serve 都只有这条路。两条路在 `attach_lane` 汇合，同 URL / 同名去重、`MAX_LANES` 上限与失败提示因此只实现一次。
@@ -261,7 +261,20 @@ URL 有**三种来源**，三者并存而不是互相替代：
 
 - **输入行自持，不塞进 `UiState`**：普通界面的输入框、焦点、审批浮层、状态栏全住在某条 `LaneApp` 的 `UiState` 里 —— 没有 lane 就没有输入框，用户要敲的 `/lane attach` 无处可敲。把 `UiState` 塞进外壳则要给每条 lane 的代码都加一个「这条其实没连上」的分支，与 `pending_lane` 不进 `lanes` 是同一个理由。
 - **只认「通向一条连接」的命令**：`/lane`（列表）/ `/lane attach` / `/lane attach-url`（`/connect` 同义）/ `/ctl` / `/help` / `/quit`；`/lane new|status|restart|close|open` 与 `/model` 一类一律答「先连上一条连接」并给出可照抄的那条命令 —— `new` 的工作区兜底要当前 lane，其余管理的本来就是「已在用的实例」。空态下敲出的所有结果都落在这块屏的历史行里（上限 200 行，取末尾）。被拒绝的命令**说清为什么**，不静默 no-op：静默会让人以为命令写错了。
-- **`--from-ctl` 失败不退出**：控制面里一条都没有 `ready`（或 ctl 连不上）时进这块屏而不是报错退出去 —— 这里 `/lane` 能把每条实例的观测态与 `last_error` 摆出来，比一句「没有可连实例」有用。判据只有 `crabmate-client-api::ctl::can_connect`（`observed == ready`）加非空 `base_url`，与 `/lane attach` 同一套（`serve::ctl::first_ready_base_url`）。
+- **`--lane` / `--from-ctl` 失败不退出**：控制面里一条都没有 `ready`（或 ctl 连不上）时进这块屏而不是报错退出去 —— 这里 `/lane` 能把每条实例的观测态与 `last_error` 摆出来，比一句「没有可连实例」有用。
+  `--lane <名字>` 是同一段查询的**按名字**版本：判读复用 `crabmate-client-api::ctl::lane_readiness`
+  （`enabled = false` 先于 `observed`，与 `/lane attach` 同一套），名字写错时把控制面**现有的名字列出来**
+  —— 那正是这个参数不用记 URL 的全部价值。**可重复**：按顺序逐条判读，第一条成功的作主连接、其余作额外 lane，
+  某条取不到只跳过它（否则 `--lane a --lane b` 里 `a` 写错会把 `b` 也拖下水），全部失败才落回这块屏。
+  名字必须唯一：与 `--connect`、与 `--api-base` 反查出的实例名共用**一个**命名空间，重复在**启动时直接报错** ——
+  与运行期 `attach_lane`「同名就切过去」不同：启动期没有「已经连着的那条」，去重只能挑一条丢，而丢哪条取决于
+  命令行顺序，用户无法从命令行读出来。
+  `--from-ctl` 的判据仍是 `can_connect`（`observed == ready`）加非空 `base_url`（`serve::ctl::first_ready_base_url`）。
+  `--lane` 与 `--from-ctl` 同时给出时以 `--lane` 为准并打一句提示，
+  **不**回退到「第一条就绪」——回退会让「连的是哪一条」取决于控制面此刻的排列顺序。
+  `--api-base` 与它们的关系取决于**来源**（`main.rs` 用 `ArgMatches::value_source` 判，不是猜）：命令行显式给的压过
+  ctl 查询，只来自 `CRABMATE_API_BASE` 的**让位** —— 环境变量是这台机器的默认配置，不是这次的选择；env 赢会让
+  「设了该变量的机器上 `--lane` 永远不生效」，而设了它的人往往想不起来还有这个变量。
 - **没有控制面也能进这块屏**：`/lane attach-url` 本来就不经 ctl，所以空态的入口判据里**没有**「ctl 必须存在」这一条（早先的版本有，等于把单机、没装 `crabmatectl` 的机器挡在门外，而它恰恰是唯一能让「不设置 `--api-base` 也能启动」成立的那条路）。没有 ctl 时 `/lane` / `/ctl` 照常答「控制面未启用」，`/lane attach-url` 可用 —— 那块屏只在**需要一条连接**的地方才要求 ctl。
 - **地址形态在装配处拦一道**：`ServeClient::new` 不校验 `api_base`，而 `normalize_api_base` 对非 `http(s)://` 前缀返回空串 —— 不拦就会造出一条 `api_base = ""` 的「已连接」lane，之后每个请求才以「API base must be an absolute http(s) URL」失败。手打地址最容易漏 scheme，所以 `attach_lane` 先用同一份归一化判一遍，报错里点名「是不是漏了 `http://`」。
 
