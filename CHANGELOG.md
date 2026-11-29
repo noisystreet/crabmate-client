@@ -13,6 +13,10 @@ On release: move `[Unreleased]` entries into a new version section and tag (e.g.
 
 ### Added
 
+- **TUI `--lane` is repeatable: one command connects several `crabmatectl` instances.**
+
+- **TUI rejects duplicate lane names at startup instead of silently dropping one.**
+
 - **A gate budgets a domain's total lines and freezes `app/`'s flat files.**
 
 - **A gate keeps `frontend/src/domain` free of DOM, signals, clock and ids.**
