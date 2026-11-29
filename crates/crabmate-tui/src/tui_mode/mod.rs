@@ -40,6 +40,7 @@ mod hotkeys;
 mod inbound;
 mod info_cmd;
 mod input_keys;
+mod interrupt;
 mod lane_cmd;
 mod lane_list;
 mod layout;
@@ -875,7 +876,7 @@ impl LaneApp<'_> {
             UiEvent::SavedPrefs(result) => self.on_settings_saved_prefs(result),
             UiEvent::SavedStore(result) => self.on_settings_saved_store(result),
             UiEvent::SavedMcp(result) => self.on_settings_saved_mcp(result),
-            UiEvent::SaveInterrupted => self.on_settings_save_interrupted(),
+            UiEvent::Interrupted { key } => self.on_interrupt(key),
             UiEvent::ConfigReloaded(result) => self.on_config_reloaded(result),
         }
     }

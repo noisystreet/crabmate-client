@@ -222,6 +222,10 @@ impl LaneApp<'_> {
         self.index.new_session_pending = false;
         // skill 目录是按工作区（`.crabmate/skills`）解析的：换根后旧候选不该继续出现在菜单里。
         self.st.clear_skills();
+        // 旧根的树、展开态、子目录缓存与在途请求一起作废（`ws_generation` 自增，晚到的
+        // 旧结果会被丢弃）。少了这一步，新根回来之前右栏画的是**上一个项目**的目录，
+        // 而那段窗口里点开的也都是旧根的文件 —— 读起来就是「切换没生效」。
+        self.st.ws_reset_after_switch();
         self.st.ws_begin_root_fetch();
         self.refresh_workspace(false);
         self.refresh_sessions();

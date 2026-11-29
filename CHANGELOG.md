@@ -29,6 +29,8 @@ On release: move `[Unreleased]` entries into a new version section and tag (e.g.
 
 ### Fixed
 
+- **An interrupted TUI job no longer leaves the workspace sidebar stuck on loading.**
+
 - **The TUI lists a fresh workspace's first session instead of leaving the sidebar empty.**
 
 ### Changed
