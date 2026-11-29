@@ -5,6 +5,7 @@
 //! 降低模型常见围栏误写导致的整段被吃进代码块等问题。
 
 mod autolink;
+pub(crate) mod blocks;
 mod code_block;
 mod sanitize;
 mod stream_inline;
