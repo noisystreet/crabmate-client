@@ -39,6 +39,8 @@ On release: move `[Unreleased]` entries into a new version section and tag (e.g.
 
 ### Changed
 
+- **SSE frame splitting moves into the shared client-api, so both shells share one state machine.**
+
 - **TUI's `UiState` slices move into `state/`; the 11 `#[path]` modules are gone.**
 
 - **Shell UI files move into `app/shell/`; the flat `app/` root shrinks 54 → 21.**

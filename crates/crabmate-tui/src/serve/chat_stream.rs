@@ -3,9 +3,8 @@
 use std::io::{self, Write};
 use std::time::Duration;
 
-use crabmate::cm_sse_protocol::{
-    SSE_PROTOCOL_VERSION, is_sse_done_sentinel, join_sse_data_lines, parse_sse_event_id,
-};
+use crabmate::cm_sse_protocol::{SSE_PROTOCOL_VERSION, is_sse_done_sentinel};
+use crabmate_client_api::sse_frame::next_sse_block;
 use crabmate_client_api::{
     ChatStreamCoreFields, build_chat_stream_core_body, insert_trimmed_str,
     llm_context_tokens_for_chat_body, paths, temperature_for_chat_body,
@@ -510,9 +509,13 @@ async fn flush_sse_tail(
     sink: &mut dyn StreamSink,
     approval: &mut dyn ApprovalGate,
 ) -> Result<(), TermError> {
+    // 全空白直接跳过 —— 这一层语义两端不同（Web 交给 `handle_sse_block` 判
+    // `data.is_empty()`），所以共享层只给 `SseBlock::is_blank` 判定，动作留在这里。
     if buffer.trim().is_empty() {
         return Ok(());
     }
+    // 补一个分隔符把残余变成完整块，再交给共享切块 —— 与「直接把残余当一块处理」等价，
+    // 但省掉一份 id / data / 空白 的重复处理（Web 侧在本地做同一件事）。
     if !buffer.ends_with("\n\n") {
         buffer.push_str("\n\n");
     }
@@ -527,17 +530,15 @@ async fn drain_sse_buffer(
     sink: &mut dyn StreamSink,
     approval: &mut dyn ApprovalGate,
 ) -> Result<(), TermError> {
-    while let Some(idx) = buffer.find("\n\n") {
-        // 先取出本帧，再就地移除已消费前缀；避免对剩余缓冲整段重建（O(n²)）。
-        let block = buffer[..idx].to_string();
-        buffer.drain(..idx + 2);
-        if block.trim().is_empty() {
+    // 切块委托共享层（与 Web 同一份实现）：跨 chunk 半行 / 多事件 / `id:` 续传只在这里维护。
+    while let Some(block) = next_sse_block(buffer) {
+        if block.is_blank() {
             continue;
         }
-        if let Some(id) = parse_sse_event_id(&block) {
+        if let Some(id) = block.id {
             outcome.last_event_id = id;
         }
-        let Some(data) = join_sse_data_lines(&block) else {
+        let Some(data) = block.data else {
             continue;
         };
         handle_sse_data(client, opts, &data, sink, approval).await?;
