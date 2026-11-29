@@ -509,3 +509,58 @@ fn root_refresh_marks_collapsed_dirs_stale() {
     s.ws_toggle_dir(); // 折叠
     assert_eq!(s.ws_toggle_dir(), None, "已经新鲜了，不再重拉");
 }
+
+/// 切工作区：旧根的树、展开态与缓存必须一起作废，且代数自增（晚到的旧结果才会被丢弃）。
+#[test]
+fn ws_reset_after_switch_drops_the_old_root_and_bumps_the_generation() {
+    let mut s = UiState::new();
+    s.ws_root_replace(data("/p", vec![ent("a", true), ent("b.txt", false)]));
+    s.ws_toggle_dir();
+    s.ws_dir_ok("a", data("/p/a", vec![ent("a1.txt", false)]));
+    let gen_before = s.ws_generation;
+    assert!(s.ws_ready && !s.ws_rows.is_empty());
+
+    s.ws_reset_after_switch();
+
+    assert!(!s.ws_ready, "新根回来之前不许声称就绪");
+    assert!(s.ws_rows.is_empty(), "旧根的树不能留着冒充新根");
+    assert!(
+        s.ws_dir_cache.is_empty(),
+        "旧子列表按 rel 命中新根的同名目录，就是一棵不存在的树"
+    );
+    assert!(s.ws_expanded.is_empty());
+    assert!(
+        s.workspace_path.is_none(),
+        "标题回到「未获取」比继续显示旧名字诚实"
+    );
+    assert!(
+        s.ws_generation > gen_before,
+        "代数不自增，切根前发出的子目录请求晚到就会写进新根缓存"
+    );
+}
+
+/// 从没成功加载过时的失败 / 中断：原因必须落到侧栏，且 `pending` 必须放掉。
+#[test]
+fn ws_root_failed_always_reports_when_nothing_was_loaded() {
+    let mut s = UiState::new();
+    s.ws_begin_root_fetch();
+    assert!(s.ws_root_pending);
+    assert!(s.ws_root_failed("请求已中断"), "没成功过就必须显错");
+    assert!(
+        !s.ws_root_pending,
+        "不放掉 pending，r 键会被去重逻辑永久吞掉（旧 bug 的自锁点）"
+    );
+    assert_eq!(s.ws_root_err.as_deref(), Some("请求已中断"));
+}
+
+/// 中断落在子目录拉取：在途标记整批放掉，「…」占位随之消失（再展开会重拉）。
+#[test]
+fn ws_abort_dir_fetches_clears_loading_placeholders() {
+    let mut s = UiState::new();
+    s.ws_root_replace(data("/p", vec![ent("a", true)]));
+    s.ws_toggle_dir();
+    assert!(s.ws_rows.iter().any(|r| r.loading), "展开后应先有「…」占位");
+    s.ws_abort_dir_fetches();
+    assert!(s.ws_loading.is_empty());
+    assert!(!s.ws_rows.iter().any(|r| r.loading));
+}

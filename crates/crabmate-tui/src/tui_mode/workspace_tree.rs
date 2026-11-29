@@ -167,16 +167,24 @@ impl UiState {
     }
 
     /// 记录根目录列表已入队（进入工作区视图前的去重标记）。
+    ///
+    /// 顺手清掉上一轮的失败文案：新一轮已经发出，再挂着「（读取失败：…）」就是在说
+    /// 一件已经过去的事，而「按 r 重试」的整个窗口里用户都看不到「正在重试」。
     pub fn ws_begin_root_fetch(&mut self) {
         self.ws_root_pending = true;
+        self.ws_root_err = None;
     }
 
     /// 手动刷新前占位：已有根请求在途时返回 false（避免连按 `r` 排队多个根请求）。
+    ///
+    /// 与 [`Self::ws_begin_root_fetch`] 同理清错误文案：否则「失败 → 按 r」之后画面
+    /// 停在旧错误上，读起来就是「按了没反应」。
     pub fn ws_begin_refresh(&mut self) -> bool {
         if self.ws_root_pending {
             return false;
         }
         self.ws_root_pending = true;
+        self.ws_root_err = None;
         true
     }
 
@@ -271,14 +279,79 @@ impl UiState {
         }
     }
 
-    /// 根目录列表失败：保留旧数据，记录占位错误；返回是否需要提示（由事件循环发系统行）。
+    /// 根目录列表失败 / 被打断：保留已加载的树，记录占位错误；返回是否需要提示。
+    ///
+    /// 判据只看 `ws_ready`（「这个根的树有没有成功加载过」），**不再看缓存是否为空**：
+    /// 切工作区之后旧缓存已经作废（见 [`Self::ws_reset_after_switch`]），而「没成功过」
+    /// 就必须把原因写进侧栏 —— 否则 `ws_ready == false` 会让侧栏一直显示「（加载中…）」，
+    /// 可实际上已经没有人在拉了，用户连「可以按 r 重试」都读不到。
     pub fn ws_root_failed(&mut self, err: &str) -> bool {
         self.ws_root_pending = false;
-        let fresh = !self.ws_ready && self.ws_dir_cache.is_empty();
+        let fresh = !self.ws_ready;
         if fresh {
             self.ws_root_err = Some(err.to_string());
+            // 没有可信内容：别让上一次的半截行继续冒充这个根的树。
+            self.ws_rows.clear();
+            self.ws_dir_cache.clear();
+            self.ws_dir_stale.clear();
+            self.ws_loading.clear();
+            self.ws_expanded.clear();
+            self.ws_cursor = 0;
+            self.ws_pending_cursor = None;
         }
         fresh
+    }
+
+    /// 切换工作区成功后：把树降到「未知」，并作废旧代数。
+    ///
+    /// 与 [`Self::ws_root_replace`] 的区别是**没有数据** —— 这里只有「旧根的一切都不再
+    /// 成立」。三件事缺一就会各自出问题：
+    ///
+    /// - 不清 `ws_ready`：新根回来之前右栏显示的是**上一个项目**的目录，用户读到的是
+    ///   「切换没生效」，这段窗口里展开/打开到的还都是旧根的文件；
+    /// - 不清缓存与展开态：旧根的子列表会按 `rel` 命中新根的同名目录，画出一棵不存在的树；
+    /// - 不自增 `ws_generation`：切根前发出的子目录请求晚到，会把这些结果写进新根缓存。
+    ///
+    /// `workspace_path` 也一并清掉：新根到达前标题显示「（未获取）」比继续显示旧名字诚实
+    /// —— 这个实例的当前根此刻确实未知。
+    pub fn ws_reset_after_switch(&mut self) {
+        self.workspace_path = None;
+        self.ws_ready = false;
+        self.ws_root_pending = false;
+        self.ws_root_err = None;
+        self.ws_dir_cache.clear();
+        self.ws_dir_stale.clear();
+        self.ws_expanded.clear();
+        self.ws_loading.clear();
+        self.ws_rows.clear();
+        self.ws_cursor = 0;
+        self.ws_pending_cursor = None;
+        self.ws_generation = self.ws_generation.wrapping_add(1);
+    }
+
+    /// 子目录拉取被中断：放掉在途标记，并收起**没有缓存**的那些目录。
+    ///
+    /// 只清 `ws_loading` 是不够的：「…」占位由「已展开 + 缓存缺失」决定（见
+    /// [`build_ws_rows`]），在途标记清掉之后占位还在 —— 那正好又是「永远在加载」的样子。
+    /// 有缓存的目录（`r` 刷新触发的重拉）保持展开：旧值还能看，不该被一次中断顺手收掉。
+    ///
+    /// 这里是**清整批**而不是「只清那一个 rel」：[`JobCancel`] 只打断当前在跑的 job，
+    /// 排队中的目录请求仍会执行、回来时照常写缓存（`ws_dir_ok` 自己会移出 `ws_loading`），
+    /// 所以整批清是安全的，且不必为「哪个 job 被中断」额外记账。
+    pub fn ws_abort_dir_fetches(&mut self) {
+        if self.ws_loading.is_empty() {
+            return;
+        }
+        let rels: Vec<String> = self.ws_loading.drain().collect();
+        let uncached: Vec<String> = rels
+            .into_iter()
+            .filter(|rel| !self.ws_dir_cache.contains_key(rel))
+            .collect();
+        for rel in uncached {
+            self.ws_expanded.remove(&rel);
+        }
+        self.ws_refresh_rows();
+        self.ws_clamp_cursor();
     }
 
     /// 打开目录：写入展开集、按需标记加载中并刷新可见行；返回是否需要拉取子列表。

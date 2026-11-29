@@ -12,6 +12,10 @@ mod worker_cancel;
 // 全屏 sink（流事件 → UI 事件）也单独成文件：本模块贴着 920 行上限。
 #[path = "worker_sink.rs"]
 mod worker_sink;
+// job 分派表（`WorkerJob` → 执行器 + 每个 job 的中断终局键）也单独成文件：
+// 本模块贴着 920 行上限，而那张表随 job 数量线性增长。
+#[path = "worker_dispatch.rs"]
+mod worker_dispatch;
 
 use self::worker_sink::UiSink;
 
@@ -35,19 +39,14 @@ use crate::serve::{
     WorkspaceProjectsData, WorkspaceSetError, run_chat_stream_sink,
 };
 
-use self::worker_cancel::{run_cancellable, run_save_job};
+use self::worker_dispatch::dispatch;
+// `pub(super)`：`interrupt.rs` 与 `worker_cancel.rs` 都靠 `super::InterruptKey` 取它。
+pub(super) use self::worker_dispatch::InterruptKey;
 use super::approve::{APPROVAL_WAIT, ApprovalPrompt, OverlayApprovalGate};
 use super::inbound::Inbound;
 use super::serve_defaults::ServeDefaults;
 use super::settings::{LlmSave, McpSave, PersistedSettings, PrefsSave};
 use super::slash_menu::SkillsPayload;
-use super::worker_jobs::{
-    job_config_reload, job_conv_branch, job_conversation_history, job_export_conversation,
-    job_load_user_settings, job_refresh_sessions, job_refresh_status, job_refresh_usage,
-    job_refresh_workspace_root, job_save_llm, job_save_mcp, job_save_prefs, job_save_store,
-    job_session_index, job_skills, job_workspace_dir, job_workspace_query, job_workspace_set,
-    job_write_permission, job_ws_projects, job_ws_switch_project,
-};
 
 /// 一条实例的 ctl 报告载荷（[`UiEvent::CtlReport`] 的内容）。
 ///
@@ -245,11 +244,17 @@ pub(super) enum UiEvent {
     SavedStore(Result<bool, String>),
     /// MCP 标量保存结果：`Ok` 回传已应用动作（面板据此清 staged、持久层同步）。
     SavedMcp(Result<McpSave, String>),
-    /// 保存类 job 被取消（Ctrl+C / 退出）：`Saved*` 回包**不会再来**。
+    /// 一条 **非回合 job 被打断**（Ctrl+C / 退出 / `/lane cancel`）：它的结果事件
+    /// **不会再来**，`key` 指明该平掉哪一个在途标记。
     ///
-    /// 必须单独走一个事件，而不是靠 `System("已中断：…")` 那句提示：面板的在途标记
-    /// 得有人清，否则它停在「保存中」之后连 Esc 都关不掉（见 `SettingsPanel::cancel_all_saves`）。
-    SaveInterrupted,
+    /// 必须是独立事件，而不是靠 `System("已中断：…")` 那句提示：在途标记（侧栏的
+    /// `ws_root_pending`、设置面板的「保存中」…）没有人会去清，界面就永久停在
+    /// 「（加载中…）」/「保存中」—— 前者连 `r` 键都被去重逻辑挡住，只能重启。
+    ///
+    /// 由 [`super::worker::run_cancellable`] 统一发出，`key` 是它的必填参数。
+    Interrupted {
+        key: InterruptKey,
+    },
     /// skill 目录（`GET /skills`，供 `/` 补全菜单的 skill 候选）。
     Skills(Result<SkillsPayload, String>),
     /// 回合类事件 + **归属会话**（见 [`TurnSession`]）。
@@ -471,174 +476,6 @@ fn spawn_worker_inner(
     (job_tx, cancel, join)
 }
 
-/// 一个 job 的执行入口。
-///
-/// **回合走自己的通道**：[`StreamCancel`] 的两段语义（第 1 次取消要 `POST /chat/stream/
-/// {job}/cancel`、第 2 次强退）不能被 job 级令牌替代，否则 serve 侧那一轮会白跑到底。
-/// 其余 16 个 job 全部套 [`run_cancellable`] —— 新增 job 时在这里补一行即可获得可中断性，
-/// 不必记得在函数内部写 `select!`（issue #348 的整类缺陷靠这条收口）。
-fn dispatch(
-    rt: &tokio::runtime::Runtime,
-    client: &ServeClient,
-    out: &LaneTx,
-    cancel: &JobCancel,
-    job: WorkerJob,
-) {
-    match job {
-        WorkerJob::Turn(job) => run_turn_job(rt, client, *job, out),
-        WorkerJob::RefreshSessions => run_cancellable(
-            rt,
-            cancel,
-            "刷新会话列表",
-            job_refresh_sessions(client, out),
-            out,
-        ),
-        WorkerJob::ConversationHistory {
-            conversation_id,
-            before_index,
-        } => run_cancellable(
-            rt,
-            cancel,
-            "拉取会话历史",
-            job_conversation_history(client, &conversation_id, before_index, out),
-            out,
-        ),
-        WorkerJob::ConvBranch { conversation_id } => run_cancellable(
-            rt,
-            cancel,
-            "回到上一轮",
-            job_conv_branch(client, &conversation_id, out),
-            out,
-        ),
-        WorkerJob::RefreshUsage { conversation_id } => run_cancellable(
-            rt,
-            cancel,
-            "刷新上下文用量",
-            job_refresh_usage(client, &conversation_id, out),
-            out,
-        ),
-        WorkerJob::ExportConversation {
-            conversation_id,
-            format,
-            out_path,
-        } => run_cancellable(
-            rt,
-            cancel,
-            "导出会话",
-            job_export_conversation(client, &conversation_id, format, out_path, out),
-            out,
-        ),
-        WorkerJob::SessionIndex(op) => run_cancellable(
-            rt,
-            cancel,
-            "写会话索引",
-            job_session_index(client, op, out),
-            out,
-        ),
-        WorkerJob::RefreshWorkspace { keep } => run_cancellable(
-            rt,
-            cancel,
-            "刷新工作区目录",
-            job_refresh_workspace_root(client, out, keep),
-            out,
-        ),
-        WorkerJob::WorkspaceDir { rel, generation } => run_cancellable(
-            rt,
-            cancel,
-            "拉取子目录",
-            job_workspace_dir(client, &rel, generation, out),
-            out,
-        ),
-        WorkerJob::RefreshStatus { conversation_id } => run_cancellable(
-            rt,
-            cancel,
-            "刷新 serve 状态",
-            job_refresh_status(client, conversation_id.as_deref(), out),
-            out,
-        ),
-        WorkerJob::WsProjects => {
-            run_cancellable(rt, cancel, "拉取项目池", job_ws_projects(client, out), out)
-        }
-        WorkerJob::WsSwitchProject(name) => run_cancellable(
-            rt,
-            cancel,
-            "切换项目",
-            job_ws_switch_project(client, &name, out),
-            out,
-        ),
-        WorkerJob::WorkspaceQuery => run_cancellable(
-            rt,
-            cancel,
-            "查询工作区",
-            job_workspace_query(client, out),
-            out,
-        ),
-        WorkerJob::WorkspaceSet(path) => run_cancellable(
-            rt,
-            cancel,
-            "设置工作区",
-            job_workspace_set(client, &path, out),
-            out,
-        ),
-        WorkerJob::LoadUserSettings => run_cancellable(
-            rt,
-            cancel,
-            "拉取用户设置",
-            job_load_user_settings(client, out),
-            out,
-        ),
-        WorkerJob::SaveLlm(save) => run_save_job(
-            rt,
-            cancel,
-            "保存模型设置",
-            job_save_llm(client, save, out),
-            out,
-        ),
-        WorkerJob::SavePrefs(save) => run_save_job(
-            rt,
-            cancel,
-            "保存偏好设置",
-            job_save_prefs(client, save, out),
-            out,
-        ),
-        WorkerJob::SaveStore(sqlite) => run_save_job(
-            rt,
-            cancel,
-            "切换会话存储",
-            job_save_store(client, sqlite, out),
-            out,
-        ),
-        WorkerJob::SaveMcp(save) => run_save_job(
-            rt,
-            cancel,
-            "保存 MCP 设置",
-            job_save_mcp(client, save, out),
-            out,
-        ),
-        WorkerJob::Skills => {
-            run_cancellable(rt, cancel, "拉取 skill 目录", job_skills(client, out), out)
-        }
-        WorkerJob::ConfigReload => run_cancellable(
-            rt,
-            cancel,
-            "重载 serve 配置",
-            job_config_reload(client, out),
-            out,
-        ),
-        WorkerJob::WritePermission {
-            conversation_id,
-            level,
-            generation,
-        } => run_cancellable(
-            rt,
-            cancel,
-            "写权限等级",
-            job_write_permission(client, &conversation_id, &level, generation, out),
-            out,
-        ),
-    }
-}
-
 /// 每个**非回合** job 的取消令牌槽（issue #348）。
 ///
 /// 为什么不是 lane 级 `Cancel`、也不是循环代数：槽里只放「当前正在跑的那一个 job 的
@@ -774,6 +611,8 @@ mod tests {
     use std::time::{Duration, Instant};
 
     use super::super::test_support::test_client_at;
+    // dispatch 搬去 `worker_dispatch` 后，这两条取消用例仍直接验证 `run_cancellable`。
+    use super::worker_cancel::run_cancellable;
     use super::*;
     use crossterm::event::{MouseButton, MouseEventKind};
 
@@ -869,7 +708,14 @@ mod tests {
         });
 
         let started = Instant::now();
-        run_cancellable(&rt, &cancel, "假拉取", std::future::pending::<()>(), &out);
+        run_cancellable(
+            &rt,
+            &cancel,
+            "假拉取",
+            InterruptKey::WsRoot,
+            std::future::pending::<()>(),
+            &out,
+        );
         kick.join().expect("canceller");
         assert!(
             started.elapsed() < Duration::from_secs(1),
@@ -886,6 +732,17 @@ mod tests {
             }
             _ => panic!("应是带 LaneId 的 system 行"),
         }
+        // 第二条必须是**终局事件**：UI 的在途标记只有它能平账。少了它，
+        // 一次取消就把侧栏永久钉在「（加载中…）」（`ws_root_pending` 泄漏）。
+        match rx
+            .recv_timeout(Duration::from_secs(1))
+            .expect("中断必须补一条终局事件")
+        {
+            Inbound::FromLane(LaneId(1), UiEvent::Interrupted { key }) => {
+                assert_eq!(key, InterruptKey::WsRoot, "终局事件的 key 要能指回那条 job");
+            }
+            _ => panic!("中断之后没有 UiEvent::Interrupted"),
+        }
     }
 
     /// 空闲时取消是空操作：不能把下一个 job 一起带走。
@@ -898,7 +755,14 @@ mod tests {
         cancel.cancel();
 
         let mut ran = false;
-        run_cancellable(&rt, &cancel, "假拉取", async { ran = true }, &out);
+        run_cancellable(
+            &rt,
+            &cancel,
+            "假拉取",
+            InterruptKey::Sessions,
+            async { ran = true },
+            &out,
+        );
         assert!(ran, "下一个 job 必须照常跑完");
         assert!(rx.try_recv().is_err(), "不该发中断行");
     }

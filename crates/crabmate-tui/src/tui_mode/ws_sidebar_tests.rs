@@ -131,12 +131,21 @@ fn workspace_sidebar_rows_loading_error_empty() {
     let mut st = UiState::new();
     st.focus = Focus::Workspace;
     st.workspace_path = None;
+    // 没人在拉（`ws_root_pending == false`）时不能写「加载中」：那是一个永远不到的回包，
+    // 而且旧实现里 `r` 键也被去重逻辑挡着 —— 用户读到的是「一直在加载」的假象。
+    let rows = workspace_sidebar_rows(&st, 60);
+    assert!(rows[1].to_string().contains("未加载"), "{}", rows[1]);
+    assert!(rows[1].to_string().contains('r'), "要指出重试的键");
+    // 真在途才写「加载中」。
+    st.ws_root_pending = true;
     let rows = workspace_sidebar_rows(&st, 60);
     assert!(rows[1].to_string().contains("加载中"));
+    // 失败优先于两者：原因必须露出来，否则用户不知道该换路径还是该重试。
     st.ws_root_err = Some("连接断开".to_string());
     let rows = workspace_sidebar_rows(&st, 60);
     assert!(rows[1].to_string().contains("读取失败"));
     assert!(rows[1].to_string().contains("连接断开"));
+    st.ws_root_pending = false;
     st.ws_ready = true;
     let rows = workspace_sidebar_rows(&st, 60);
     assert!(rows[1].to_string().contains("空目录"));

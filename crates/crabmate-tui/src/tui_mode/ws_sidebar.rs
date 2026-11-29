@@ -122,7 +122,13 @@ fn workspace_sidebar_rows(st: &UiState, width: usize) -> Vec<Line<'static>> {
                 truncate_display(&format!("（读取失败：{e}）"), width),
                 pal.err,
             ),
-            None => (truncate_display("（加载中…）", width), pal.muted),
+            // 「在途」与「不在途」必须分开画。`ws_root_pending == false` 却还写着
+            // 「加载中」就是骗人 —— 那种状态下没有任何人在拉了，用户只能干等一个永远
+            // 不会到的回包（`r` 键在旧实现里也被去重逻辑挡着）。现在明说可以重试。
+            // 文案按窄屏留余：内宽只有 `SIDEBAR_WIDTH - 1 = 25` 列，写全「按 r 重试」
+            // 会被 `truncate_display` 吃掉右括号。
+            None if st.ws_root_pending => (truncate_display("（加载中…）", width), pal.muted),
+            None => (truncate_display("（未加载 · r 重试）", width), pal.muted),
         };
         push_sidebar_line(&mut rows, text, fg, highlight_first, pal);
         return rows;
