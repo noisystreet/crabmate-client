@@ -56,16 +56,55 @@ impl SseBlock {
     }
 }
 
-/// 切出缓冲里的**下一个**完整块（`\n\n` 分隔），**不解析** `id:` / `data:`。
+/// 行终止符的长度（CRLF = 2、LF = 1、CR = 1）；不是行终止符时返回 `None`。
+///
+/// SSE 的 EOL 定义见 WHATWG：`CRLF` / `LF` / `CR` 三者等价。按**字节**判断是安全的
+/// —— 三者的 UTF-8 编码都是单字节，且不可能出现在多字节字符的续字节里（续字节 ≥ 0x80）。
+///
+/// **缓冲区末尾的孤立 `\r` 返回 `None`**：它可能只是 CRLF 的前半（`\n` 还在下一块），
+/// 此时下结论会让 `\r\n\r\n` 跨 chunk 时按 3 字节判界、切点前移。延迟到下一块（或
+/// `flush`）再定，两端都有收尾兜底。
+fn eol_len(bytes: &[u8], i: usize) -> Option<usize> {
+    match bytes.get(i)? {
+        b'\r' if bytes.get(i + 1) == Some(&b'\n') => Some(2),
+        b'\r' if i + 1 >= bytes.len() => None,
+        b'\r' | b'\n' => Some(1),
+        _ => None,
+    }
+}
+
+/// 找第一个「空行」（两个相邻的行终止符），返回 `(块结束位置, 分隔符长度)`。
+///
+/// 支持 `\n\n` / `\r\n\r\n` / `\r\r` 以及它们的混合（如 `\r\n\n`）—— 只要两个 EOL 相邻
+/// 就是一个空行。此前只认 `\n\n`：上游若发 CRLF，事件块会一直攒在缓冲里，直到收尾时
+/// 整段当一个块，`join_sse_data_lines` 会把**所有**事件的数据行拼成一条。
+fn find_block_boundary(buffer: &str) -> Option<(usize, usize)> {
+    let bytes = buffer.as_bytes();
+    let mut i = 0;
+    while i < bytes.len() {
+        let Some(first) = eol_len(bytes, i) else {
+            i += 1;
+            continue;
+        };
+        let next = i + first;
+        if let Some(second) = eol_len(bytes, next) {
+            return Some((i, first + second));
+        }
+        i = next;
+    }
+    None
+}
+
+/// 切出缓冲里的**下一个**完整块（空行分隔），**不解析** `id:` / `data:`。
 ///
 /// 给「本来就要自己解析」的调用方用（Web 的 `handle_sse_block` 还要回调
 /// `on_last_sse_event_id`）：它们拿原文即可，不必为一份用不上的 `SseBlock` 多扫两遍。
 ///
 /// 就地移除已消费前缀（`drain`），避免对剩余缓冲整段重建。
 pub fn next_sse_block_raw(buffer: &mut String) -> Option<String> {
-    let pos = buffer.find("\n\n")?;
-    let raw = buffer[..pos].to_string();
-    buffer.drain(..pos + 2);
+    let (end, sep) = find_block_boundary(buffer)?;
+    let raw = buffer[..end].to_string();
+    buffer.drain(..end + sep);
     Some(raw)
 }
 
@@ -197,6 +236,67 @@ mod tests {
         let blocks = split_with(&["   \n\n".to_string()]);
         assert_eq!(blocks.len(), 1, "空白块也要产出，交给调用方决定");
         assert!(blocks[0].is_blank());
+    }
+
+    /// CRLF 分隔（`\r\n\r\n`）同样能切 —— 行解析那边 `str::lines()` 本来就吃 `\r`，
+    /// 此前缺的只有切块这一层：只认 `\n\n` 会让 CRLF 流攒成一整块。
+    #[test]
+    fn crlf_separators_are_recognised() {
+        let crlf = "id: 1\r\ndata: alpha\r\n\r\nid: 2\r\ndata: beta\r\n\r\n";
+        let blocks = split_with(&[crlf.to_string()]);
+        assert_eq!(blocks.len(), 2, "CRLF 空行也要切出两块");
+        assert_eq!(blocks[0].id, Some(1));
+        assert_eq!(
+            blocks[0].data.as_deref(),
+            Some("alpha"),
+            "行尾 \\r 要被去掉"
+        );
+        assert_eq!(blocks[1].id, Some(2));
+        assert_eq!(blocks[1].data.as_deref(), Some("beta"));
+    }
+
+    /// CRLF 被 chunk 边界切开时也要一致。
+    ///
+    /// `\r\n\r\n` 的最后一个 `\n` 还没到时，缓冲区末尾是孤立的 `\r` —— 它**不能**被当作
+    /// 完整 EOL，否则判界吃掉 3 字节（而不是 4），切点前移、下一块的 raw 以 `\n` 开头。
+    /// 这是 CRLF 支持最脆弱的一格，也是唯一需要「等下一块」的地方。
+    #[test]
+    fn a_crlf_separator_split_across_chunks_still_yields_the_same_blocks() {
+        const CRLF_STREAM: &str = "id: 1\r\ndata: alpha\r\n\r\nid: 2\r\ndata: beta\r\n\r\n";
+        let reference = split_with(&[CRLF_STREAM.to_string()]);
+        assert_eq!(reference.len(), 2);
+
+        // 逐字符切：`\r` 与 `\n` 必然分属两个 chunk。
+        let bytewise: Vec<String> = CRLF_STREAM.chars().map(|c| c.to_string()).collect();
+        assert_eq!(split_with(&bytewise), reference, "逐字符切 CRLF 流");
+
+        // 精确切在 `\r\n\r` 之后：最后一个 `\n` 单独成块，正是旧实现判错的形态。
+        let cut = CRLF_STREAM.find("\r\n\r\n").expect("样本应有 CRLF 分隔符") + 3;
+        let halves = [
+            CRLF_STREAM[..cut].to_string(),
+            CRLF_STREAM[cut..].to_string(),
+        ];
+        assert_eq!(split_with(&halves), reference, "切在 CRLF 分隔符中间");
+    }
+
+    /// 混合终止符（`\r\n` 后跟 `\n`）也算空行：只要两个 EOL 相邻。
+    #[test]
+    fn mixed_line_endings_still_separate_blocks() {
+        let mixed = "data: one\r\n\ndata: two\n\r\n";
+        let blocks = split_with(&[mixed.to_string()]);
+        assert_eq!(blocks.len(), 2);
+        assert_eq!(blocks[0].data.as_deref(), Some("one"));
+        assert_eq!(blocks[1].data.as_deref(), Some("two"));
+    }
+
+    /// 单独的 `\r` 也是行终止符（WHATWG 三种等价），`\r\r` 即空行。
+    #[test]
+    fn lone_cr_separators_are_recognised() {
+        let cr = "data: solo\r\rdata: next\r\r";
+        let blocks = split_with(&[cr.to_string()]);
+        assert_eq!(blocks.len(), 2);
+        assert_eq!(blocks[0].data.as_deref(), Some("solo"));
+        assert_eq!(blocks[1].data.as_deref(), Some("next"));
     }
 
     #[test]

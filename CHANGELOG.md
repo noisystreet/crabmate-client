@@ -29,6 +29,8 @@ On release: move `[Unreleased]` entries into a new version section and tag (e.g.
 
 ### Fixed
 
+- **SSE frame splitting accepts CRLF and lone-CR line endings, not just LF.**
+
 - **A stale workspace root reply no longer overwrites a newly switched workspace.**
 
 - **A hung workspace fetch settles after a deadline instead of blocking the sidebar.**
