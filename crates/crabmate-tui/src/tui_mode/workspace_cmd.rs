@@ -413,7 +413,7 @@ mod tests {
         // 顺序固定（worker 串行）：先根列表，再会话列表。
         assert!(matches!(
             job_rx.try_recv(),
-            Ok(WorkerJob::RefreshWorkspace { keep: false })
+            Ok(WorkerJob::RefreshWorkspace { keep: false, .. })
         ));
         assert!(matches!(job_rx.try_recv(), Ok(WorkerJob::RefreshSessions)));
         assert!(job_rx.try_recv().is_err(), "不应再排队其它任务");
@@ -498,7 +498,7 @@ mod tests {
         assert!(
             matches!(
                 job_rx.try_recv(),
-                Ok(WorkerJob::RefreshWorkspace { keep: false })
+                Ok(WorkerJob::RefreshWorkspace { keep: false, .. })
             ),
             "收尾只刷新，不发回收"
         );

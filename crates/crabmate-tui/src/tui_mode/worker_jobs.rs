@@ -167,11 +167,22 @@ pub(super) async fn job_export_conversation(
 }
 
 /// 工作区根目录列表（工作区路径 + 目录树数据）。
-pub(super) async fn job_refresh_workspace_root(client: &ServeClient, out: &LaneTx, keep: bool) {
+///
+/// `generation` 原样带回：UI 侧据此丢掉「切根之前发出、切根之后才到」的那份结果。
+pub(super) async fn job_refresh_workspace_root(
+    client: &ServeClient,
+    out: &LaneTx,
+    keep: bool,
+    generation: u64,
+) {
     let result = fetch_workspace_dir(client, None)
         .await
         .map_err(|e| e.to_string());
-    let _ = out.send(UiEvent::Workspace { result, keep });
+    let _ = out.send(UiEvent::Workspace {
+        result,
+        keep,
+        generation,
+    });
 }
 
 /// 展开目录的子列表。

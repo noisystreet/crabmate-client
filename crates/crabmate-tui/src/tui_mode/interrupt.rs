@@ -22,8 +22,13 @@ impl LaneApp<'_> {
             // 块而非单表达式：`ws_root_failed` 返回「是否需要提示」，这里不需要那个值
             // （错误文案已经落到侧栏），但**不能**让它成为 match 的值（`bool` 与其它分支
             // 的 `()` 不兼容）。
-            InterruptKey::WsRoot => {
-                self.st.ws_root_failed("请求已中断");
+            InterruptKey::WsRoot { generation } => {
+                // 代际不符 = 这次取消属于**切根之前**那次请求：它的在途标记早已被
+                // `ws_reset_after_switch` 清掉，此刻挂着的是新请求的 —— 顺手清掉就会
+                // 「新请求还在跑，界面却说已经没人在拉了」，并且让 `r` 被提前放行。
+                if self.st.ws_root_is_current(generation) {
+                    self.st.ws_root_failed("请求已中断");
+                }
             }
             // 子目录：这里**一次清整批**，不是「一个 key 一个在途项」。worker 串行，
             // `JobCancel` 只打断当前那个；排队中的目录请求仍会执行并在回来时写缓存，

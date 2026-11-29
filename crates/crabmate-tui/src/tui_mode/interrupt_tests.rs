@@ -36,7 +36,9 @@ fn ws_root_interrupt_releases_the_pending_flag_and_says_why() {
     app.st.ws_begin_root_fetch();
     assert!(app.st.ws_root_pending);
 
-    app.on_interrupt(InterruptKey::WsRoot);
+    app.on_interrupt(InterruptKey::WsRoot {
+        generation: app.st.ws_generation,
+    });
 
     assert!(
         !app.st.ws_root_pending,
@@ -95,4 +97,50 @@ fn an_interrupt_for_another_job_leaves_the_workspace_alone() {
         "会话刷新的中断不该动工作区的在途标记"
     );
     assert!(app.st.ws_root_err.is_none());
+}
+
+/// 旧代请求被取消时，不能清掉新请求的在途标记与期限。
+///
+/// 场景：R1 在途 → 切根（代数自增）+ R2 发出 → R1 被 `wind_down` 取消。取消事件
+/// 若不带代际就会把 R2 的标记一起清掉，界面提前显示「已经没人在拉了」。
+#[test]
+fn an_interrupt_from_a_stale_root_request_is_ignored() {
+    let client = test_client();
+    let mut prefs = test_prefs();
+    let (job_tx, _job_rx) = mpsc::channel();
+    let (ui_tx, ui_rx) = mpsc::channel();
+    let mut app = test_app(&client, &mut prefs, ui_rx, ui_tx, job_tx);
+
+    app.st.ws_begin_root_fetch();
+    let stale = app.st.ws_generation;
+
+    app.st.ws_reset_after_switch();
+    app.st.ws_begin_root_fetch();
+
+    app.on_interrupt(InterruptKey::WsRoot { generation: stale });
+
+    assert!(app.st.ws_root_pending, "新请求的在途标记不能被旧代取消清掉");
+    assert!(app.st.ws_root_deadline.is_some(), "期限也归新请求");
+    assert!(app.st.ws_root_err.is_none(), "不该给新请求落旧代的失败文案");
+}
+
+/// 旧代根结果晚到时丢弃，且**不清**新请求的在途标记。
+#[test]
+fn a_stale_root_reply_is_dropped_without_clearing_the_new_pending_flag() {
+    let client = test_client();
+    let mut prefs = test_prefs();
+    let (job_tx, _job_rx) = mpsc::channel();
+    let (ui_tx, ui_rx) = mpsc::channel();
+    let mut app = test_app(&client, &mut prefs, ui_rx, ui_tx, job_tx);
+
+    app.st.ws_begin_root_fetch();
+    let stale = app.st.ws_generation;
+    app.st.ws_reset_after_switch();
+    app.st.ws_begin_root_fetch();
+
+    app.on_workspace_root(Ok(dir("/old", vec![entry("a", false)])), false, stale);
+
+    assert!(!app.st.ws_ready, "旧根的树不该被写进来");
+    assert!(app.st.workspace_path.is_none(), "标题不该写成旧根");
+    assert!(app.st.ws_root_pending, "在途标记归新请求，不能被旧结果清掉");
 }

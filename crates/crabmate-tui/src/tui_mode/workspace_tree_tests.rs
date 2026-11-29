@@ -564,3 +564,39 @@ fn ws_abort_dir_fetches_clears_loading_placeholders() {
     assert!(s.ws_loading.is_empty());
     assert!(!s.ws_rows.iter().any(|r| r.loading));
 }
+
+/// 根结果的代际门控：切根**之前**发出的那次结果不能覆盖新根。
+#[test]
+fn ws_root_result_is_gated_by_generation() {
+    let mut s = UiState::new();
+    s.ws_root_replace(data("/old", vec![ent("a", false)]));
+    let stale = s.ws_generation;
+    // 切到另一个根：代数自增，旧代结果作废。
+    s.ws_reset_after_switch();
+    assert!(!s.ws_root_is_current(stale), "旧代结果必须被拒");
+    assert!(s.ws_root_is_current(s.ws_generation), "当前代要接受");
+}
+
+/// 兜底期限：发起时装上，成功 / 失败收尾时清掉。
+#[test]
+fn ws_root_deadline_is_armed_on_fetch_and_cleared_on_settle() {
+    use std::time::{Duration, Instant};
+
+    let mut s = UiState::new();
+    assert!(!s.ws_root_expired(Instant::now()), "没有在途就谈不上超期");
+
+    s.ws_begin_root_fetch();
+    assert!(s.ws_root_deadline.is_some(), "发起时必须装期限");
+    assert!(!s.ws_root_expired(Instant::now()), "刚发起不该立刻超期");
+    assert!(
+        s.ws_root_expired(Instant::now() + WS_ROOT_DEADLINE + Duration::from_secs(1)),
+        "越过期限就该由事件循环平账"
+    );
+
+    s.ws_root_replace(data("/p", vec![]));
+    assert!(s.ws_root_deadline.is_none(), "成功收尾要清掉");
+
+    s.ws_begin_root_fetch();
+    s.ws_root_failed("boom");
+    assert!(s.ws_root_deadline.is_none(), "失败收尾也要清掉");
+}

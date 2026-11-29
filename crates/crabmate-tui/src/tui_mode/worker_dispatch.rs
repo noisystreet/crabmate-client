@@ -46,7 +46,10 @@ pub(crate) enum InterruptKey {
     /// 会话索引写入（新建 / 绑定 / 删除）。
     SessionIndex,
     /// 工作区根目录列表 —— 泄漏这条就是「侧栏永远显示加载中」。
-    WsRoot,
+    ///
+    /// 携带发起时的代际：取消也可能落在**旧代**请求上（切根之前发出的那次），
+    /// 平账前必须比对 —— 否则会把新请求的在途标记提前清掉。
+    WsRoot { generation: u64 },
     /// 已展开子目录的列表。
     WsDir,
     /// `/status` + `/permission`。
@@ -136,12 +139,12 @@ pub(super) fn dispatch(
             job_session_index(client, op, out),
             out,
         ),
-        WorkerJob::RefreshWorkspace { keep } => run_cancellable(
+        WorkerJob::RefreshWorkspace { keep, generation } => run_cancellable(
             rt,
             cancel,
             "刷新工作区目录",
-            InterruptKey::WsRoot,
-            job_refresh_workspace_root(client, out, keep),
+            InterruptKey::WsRoot { generation },
+            job_refresh_workspace_root(client, out, keep, generation),
             out,
         ),
         WorkerJob::WorkspaceDir { rel, generation } => run_cancellable(
