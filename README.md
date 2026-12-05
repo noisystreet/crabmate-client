@@ -119,6 +119,7 @@ make tui
 ./crates/crabmate-tui/target/debug/crabmate-tui tui --from-ctl                          # no URL: first connectable ctl instance
 ./crates/crabmate-tui/target/debug/crabmate-tui tui --lane work                         # no URL: that named ctl instance
 ./crates/crabmate-tui/target/debug/crabmate-tui tui --lane work --lane api              # repeatable: several declared instances
+./crates/crabmate-tui/target/debug/crabmate-tui tui   # no URL: first profile in tui-connections.toml
 ./crates/crabmate-tui/target/debug/crabmate-tui caps   # terminal pixel-graphics / colour depth probe (needs no server)
 ```
 
@@ -131,6 +132,13 @@ one namespace with `--connect` and with the instance name `--api-base` resolves 
 of silently dropping one. `--lane` / `--from-ctl` outrank
 `CRABMATE_API_BASE` (an environment default is not a choice), while an explicit `--api-base` still wins. Neither blocks
 startup: once it is ready, `/lane attach <name>` connects. `chat` / `repl` / `connect` still require `--api-base`.
+
+Connection profiles can also live in `$XDG_CONFIG_HOME/crabmate/tui-connections.toml` (`CM_TUI_CONNECTIONS` overrides the
+path). Each `[[server]]` entry has `name`, `api_base`, and optional `model` / `llm_api_base`; a `bearer` key is rejected —
+credentials still come from `--bearer` / env / the OS keychain. With no explicit primary, the first profile becomes the primary
+lane and the rest are extra lanes; an explicit `--api-base` / `--lane` / `--from-ctl` keeps the primary and every profile
+becomes an extra lane. Lane names and serve URLs must be unique, and a malformed file aborts startup instead of silently
+dropping lanes.
 
 A bearer-mode `serve` without a server-side model `API_KEY` returns `LLM_API_KEY_REQUIRED`; pass a client-owned key with `--llm-api-key` (or `CM_API_KEY` / `CM_MODEL` / `CM_API_BASE`). Missing `--bearer` / `--llm-api-key` falls back to the Desktop shell's saved secrets in the same OS keyring (read-only; `--no-keyring` disables it). The Web Bearer is looked up in the Desktop main window's per-window slot first, then in the pre-per-window slot.
 

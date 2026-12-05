@@ -118,6 +118,7 @@ make tui
 ./crates/crabmate-tui/target/debug/crabmate-tui tui --from-ctl                          # 不给 URL：取 ctl 里第一条可连实例
 ./crates/crabmate-tui/target/debug/crabmate-tui tui --lane work                         # 不给 URL：连名叫 work 的那条实例
 ./crates/crabmate-tui/target/debug/crabmate-tui tui --lane work --lane api              # 可重复：一次连多条声明实例
+./crates/crabmate-tui/target/debug/crabmate-tui tui   # 不给 URL：取 tui-connections.toml 第一条 profile
 ./crates/crabmate-tui/target/debug/crabmate-tui caps   # 终端像素图 / 颜色深度探测（不需要 serve）
 ```
 
@@ -128,6 +129,12 @@ make tui
 共用一个命名空间），重复会**直接报错**而不是悄悄丢掉一条。`--lane` / `--from-ctl` 压过环境变量 `CRABMATE_API_BASE`
 （环境变量是这台机器的默认配置，不算这次的选择），命令行显式 `--api-base` 仍然优先。
 `chat` / `repl` / `connect` 仍然必须有 `--api-base`。
+
+连接清单也可以放在 `$XDG_CONFIG_HOME/crabmate/tui-connections.toml`（`CM_TUI_CONNECTIONS` 可覆盖路径）。每段
+`[[server]]` 写 `name`、`api_base`，可选 `model` / `llm_api_base`；文件里出现 `bearer` 会直接报错——凭据仍只走
+`--bearer` / 环境变量 / 系统钥匙串。没有显式主连接时，文件第一条作主连接、其余作额外 lane；显式
+`--api-base` / `--lane` / `--from-ctl` 仍作主连接，所有 profile 变额外 lane。lane 名字与 serve 地址都必须唯一；
+文件语法或校验错误会直接拒绝启动，而不是悄悄少连几台。
 
 bearer 鉴权但服务端未设模型 `API_KEY` 的 serve 会返回 `LLM_API_KEY_REQUIRED`；可用 `--llm-api-key` 自带模型密钥（或 `CM_API_KEY` / `CM_MODEL` / `CM_API_BASE`）。`--bearer` / `--llm-api-key` 缺省时会 **read-only 回退读取桌面壳已保存在同一系统钥匙串里的密钥**（`--no-keyring` 可关闭回退）。其中 Web Bearer 先读桌面主窗口的分槽条目（多窗口按窗口分槽），再退回旧版的不分槽条目。
 
