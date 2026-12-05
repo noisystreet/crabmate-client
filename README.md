@@ -163,6 +163,11 @@ Wide terminals (≥120 columns) have **no bottom status bar**: the run indicator
 The session column on the left is mouse-driven too: one click selects that session and switches to it (the same path as `Enter`, so a running turn still refuses the switch and an unbound row still says why), a click on the column title or the bottom hint row only takes focus, and the wheel deliberately leaves the list alone — it keeps scrolling the transcript, because the list's window follows the selected row, so scrolling there could only mean "move the selection", which would switch sessions. The right-hand workspace tree is also mouse-driven: click a directory row to expand or collapse it,
 click a file row to select it (Enter still inserts its path), scroll the wheel over it to move the cursor once the tree has focus (over the transcript the wheel scrolls the chat), and click outside the tree to put focus back in the composer. Mouse capture is on by default; set `CM_TUI_MOUSE=off` to keep the terminal's native drag-select copy instead.
 
+On a **GNOME Wayland** session `xfce4-terminal` runs under **XWayland** by default, and a full-screen TUI started there
+shows **no fcitx5 candidate window**. opencode reproduces it the same way, so it is not this client; kitty and GNOME
+Terminal (both Wayland-native) are unaffected, and so is `GDK_BACKEND=wayland xfce4-terminal`. This is a terminal-side
+XWayland/IME limitation — use a Wayland-native terminal, or force xfce4-terminal onto Wayland.
+
 ## Personal cloud (remote API-only)
 
 Expose only `api.…` → Caddy → loopback `serve` (no `--with-web`); the shell uses packaged UI against `https://api.…/` + Bearer. Steps: [`docs/design/personal_cloud_runbook.md`](docs/design/personal_cloud_runbook.md). VPS/systemd/Caddy: Server [`个人VPS部署指南.md`](https://github.com/noisystreet/CrabMate/blob/main/docs/个人VPS部署指南.md).
