@@ -33,9 +33,10 @@ fn relative_path() -> PathBuf {
 /// TOML 顶层结构：每段 `[[server]]` 一条 profile。
 ///
 /// `#[serde(default)]`：文件存在但还没写条目（或只有注释）时视同空清单，而不是「读不懂」。
-/// 未知字段（例如误写的 `bearer`）serde 默认忽略 —— 密钥必须由 [`reject_bearer`] 提前
-/// 拦下，否则会被静默当注释处理，用户却以为它生效了。
+/// `deny_unknown_fields` 兜住拼写错误：`[[servers]]` 或字段名拼错若被静默忽略，
+/// 用户会以为配置生效了，接线后则表现为整批 lane 静默消失 / 模型钉点失效。
 #[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
 struct StoredFile {
     #[serde(default)]
     server: Vec<ServerProfileDraft>,
@@ -111,18 +112,28 @@ fn parse(text: &str) -> Result<Vec<ServerProfile>> {
 ///
 /// 不静默忽略：用户写了 `bearer = "..."` 就是相信它生效了；实际它既不会被读取，还已经
 /// 明文躺在磁盘上。宁可启动失败，也要把「密钥只走 `--bearer` / env / 钥匙串」说清楚。
+///
+/// 递归扫描整份 TOML，而不只看 `[[server]]` 条目：写在根表或别的表里的 bearer 同样是
+/// 「用户以为生效、实际被忽略」的密钥落盘。
 fn reject_bearer(value: &toml::Value) -> Result<()> {
-    let Some(entries) = value.get("server").and_then(toml::Value::as_array) else {
-        return Ok(());
-    };
-    for (index, entry) in entries.iter().enumerate() {
-        if entry.get("bearer").is_some() {
-            bail!(
-                "第 {} 条 [[server]] 出现 `bearer`：密钥只走 `--bearer` / \
-                 `CM_WEB_API_BEARER_TOKEN` / 本机钥匙串，禁止写入该文件",
-                index + 1
-            );
+    match value {
+        toml::Value::Table(table) => {
+            if table.contains_key("bearer") {
+                bail!(
+                    "连接清单出现 `bearer`：密钥只走 `--bearer` / \
+                     `CM_WEB_API_BEARER_TOKEN` / 本机钥匙串，禁止写入该文件"
+                );
+            }
+            for child in table.values() {
+                reject_bearer(child)?;
+            }
         }
+        toml::Value::Array(items) => {
+            for item in items {
+                reject_bearer(item)?;
+            }
+        }
+        _ => {}
     }
     Ok(())
 }
@@ -174,6 +185,33 @@ bearer = "secret"
         assert!(err.contains("bearer"), "{err}");
         assert!(
             err.contains("钥匙串") || err.contains("CM_WEB_API_BEARER_TOKEN"),
+            "{err}"
+        );
+    }
+
+    #[test]
+    fn rejects_a_bearer_key_outside_the_server_entries() {
+        let text = r#"
+bearer = "secret"
+
+[[server]]
+name = "proj-a"
+api_base = "http://127.0.0.1:8081"
+"#;
+        let err = format!("{:#}", parse(text).expect_err("根级 bearer 也必须拒绝"));
+        assert!(err.contains("bearer"), "{err}");
+    }
+
+    #[test]
+    fn rejects_unknown_section_and_field_names() {
+        let section = "[[servers]]\nname = \"a\"\napi_base = \"http://h:1\"\n";
+        let err = format!("{:#}", parse(section).expect_err("[[servers]] 拼错应报错"));
+        assert!(err.contains("server") || err.contains("unknown"), "{err}");
+
+        let field = "[[server]]\nname = \"a\"\napi_base = \"http://h:1\"\nunknown_key = \"x\"\n";
+        let err = format!("{:#}", parse(field).expect_err("未知字段应报错"));
+        assert!(
+            err.contains("unknown_key") || err.contains("unknown"),
             "{err}"
         );
     }
