@@ -33,6 +33,7 @@ pub mod permission;
 pub mod prompt_tokens;
 pub mod secrets;
 pub mod serve_identity;
+pub mod server_profile;
 pub mod session_ensure;
 pub mod session_mode;
 pub mod session_model;
@@ -102,6 +103,9 @@ pub use prompt_tokens::{
 pub use secrets::{
     DESKTOP_MAIN_WINDOW_LABEL, KEYRING_SERVICE, SecretSlot, WEB_API_BEARER_KEYRING_ACCOUNT,
     scoped_bearer_account,
+};
+pub use server_profile::{
+    ServerProfile, ServerProfileDraft, ServerProfileError, build_server_profiles,
 };
 pub use session_ensure::{SessionEnsure, plan_session_ensure};
 pub use session_model::{
