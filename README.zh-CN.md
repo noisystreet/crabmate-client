@@ -157,6 +157,11 @@ sudo dpkg -i crates/crabmate-tui/target/debian/crabmate-tui_*.deb
 
 左侧会话列也支持鼠标：单击某行即选中并切换到该会话（与 `Enter` 同一条路径，所以回合进行中照样拒绝切换、未绑定的会话行仍会说明原因），点击列标题或底部提示行只切焦点，滚轮刻意不碰这个列表——它仍然滚对话区：列表窗口跟着选中行走，在那里滚动只能表现成「改选中」，而选中即切换。右侧工作区目录树也支持鼠标：点击目录行展开/收起，点击文件行只选中（插入路径仍用 Enter），树聚焦后在其上滚动滚轮可移动光标（在聊天区滚动滚轮则滚动对话），点击树外任意处把焦点收回输入框。鼠标捕获默认开启；设 `CM_TUI_MOUSE=off` 可关闭，改回纯键盘并保留终端原生拖选复制。
 
+在 **GNOME Wayland** 会话下，`xfce4-terminal` 默认走 **XWayland**，在其中启动全屏 TUI 时 **fcitx5 不显示候选框**；
+opencode 同样复现，因此不是本客户端的问题。kitty 与 GNOME Terminal（都是 Wayland 原生）不受影响，
+`GDK_BACKEND=wayland xfce4-terminal` 也正常。这是终端侧 XWayland 与输入法的限制：
+换用 Wayland 原生终端，或让 xfce4-terminal 走 Wayland。
+
 ## 个人云（远程纯 API）
 
 公网只暴露 `api.…` → Caddy → 本机 `serve`（不要 `--with-web`）；壳用包内 UI 连接 `https://api.…/` + Bearer。步骤与勾选见 [`docs/design/personal_cloud_runbook.md`](docs/design/personal_cloud_runbook.md)。VPS/systemd/Caddy 见 Server [`个人VPS部署指南.md`](https://github.com/noisystreet/CrabMate/blob/main/docs/个人VPS部署指南.md)。
