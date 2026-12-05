@@ -138,7 +138,8 @@ path). Each `[[server]]` entry has `name`, `api_base`, and optional `model` / `l
 credentials still come from `--bearer` / env / the OS keychain. With no explicit primary, the first profile becomes the primary
 lane and the rest are extra lanes; an explicit `--api-base` / `--lane` / `--from-ctl` keeps the primary and every profile
 becomes an extra lane. Lane names and serve URLs must be unique, and a malformed file aborts startup instead of silently
-dropping lanes.
+dropping lanes. Each profile's `/health` is probed concurrently at startup; an unreachable one only prints a warning and
+the others still start (`--no-probe` disables every probe).
 
 A bearer-mode `serve` without a server-side model `API_KEY` returns `LLM_API_KEY_REQUIRED`; pass a client-owned key with `--llm-api-key` (or `CM_API_KEY` / `CM_MODEL` / `CM_API_BASE`). Missing `--bearer` / `--llm-api-key` falls back to the Desktop shell's saved secrets in the same OS keyring (read-only; `--no-keyring` disables it). The Web Bearer is looked up in the Desktop main window's per-window slot first, then in the pre-per-window slot.
 

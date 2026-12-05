@@ -15,6 +15,8 @@ On release: move `[Unreleased]` entries into a new version section and tag (e.g.
 
 - **TUI starts lanes from `tui-connections.toml` and pins each lane's model / LLM base.**
 
+- **TUI probes each configured profile at startup; an unreachable one only warns.**
+
 - **TUI `--lane` is repeatable: one command connects several `crabmatectl` instances.**
 
 - **TUI rejects duplicate lane names at startup instead of silently dropping one.**

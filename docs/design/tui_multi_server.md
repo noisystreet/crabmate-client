@@ -1,7 +1,7 @@
 # TUI 多 serve 连接与多 agent 并行（多 lane）
 
-> **状态**：**W1 / W1b / W2 已落地**（`LaneApp` 抽取 `cc0c06f`、事件来源标签 `b73ed83`；每 lane 独立 worker 与独立 `overrides`、`--connect <name>=<url>` 多 serve 装配、左栏 lane 列表与切换 ——`Alt+←/→` 或点行，**单 lane 也显示**；lane 行带该 serve 当前的**工作区末段**，`POST /workspace` 的 409 `WORKSPACE_ALREADY_SET` 单独识别并提示「另起 lane」—— 见 §4.7）。**W3 部分落地**：多连接靠 `--connect` 与 `tui-connections.toml`（§4.5）；运行期**只读**查询控制面已落地（`--ctl-socket <path>` 或默认 `$XDG_RUNTIME_DIR/crabmate/ctl.sock`，`/ctl` 列出实例，**只有 `observed == ready` 算可连** —— 看 `state`
-> 会把死实例当活的）。运行期**加连接**也已落地（§4.8）：`/lane attach <name>` 连声明里**已就绪**的实例，`/lane new <name> [workspace] [profile=<name>]` 经控制面 `add` 写声明 → 轮询到 `observed == ready` → 直接连上，两者都不用重启进程。仍未做：启动逐 profile `/health` 探测（配置文件已落地，见 §4.5；余下见 [#353](https://github.com/noisystreet/crabmate-client/issues/353)）。`/lane close` / `/lane open`
+> **状态**：**W1 / W1b / W2 已落地**（`LaneApp` 抽取 `cc0c06f`、事件来源标签 `b73ed83`；每 lane 独立 worker 与独立 `overrides`、`--connect <name>=<url>` 多 serve 装配、左栏 lane 列表与切换 ——`Alt+←/→` 或点行，**单 lane 也显示**；lane 行带该 serve 当前的**工作区末段**，`POST /workspace` 的 409 `WORKSPACE_ALREADY_SET` 单独识别并提示「另起 lane」—— 见 §4.7）。**W3 已落地**：多连接靠 `--connect` 与 `tui-connections.toml`（§4.5）；运行期**只读**查询控制面已落地（`--ctl-socket <path>` 或默认 `$XDG_RUNTIME_DIR/crabmate/ctl.sock`，`/ctl` 列出实例，**只有 `observed == ready` 算可连** —— 看 `state`
+> 会把死实例当活的）。运行期**加连接**也已落地（§4.8）：`/lane attach <name>` 连声明里**已就绪**的实例，`/lane new <name> [workspace] [profile=<name>]` 经控制面 `add` 写声明 → 轮询到 `observed == ready` → 直接连上，两者都不用重启进程。启动逐 profile `/health` 探测也已落地（并发探测，失败只提示、不阻塞其它 lane；`--no-probe` 关闭）。`/lane close` / `/lane open`
 > **已落地**（§4.8：软摘一条声明走控制面 `disable` / `enable`）；硬 `remove` 不做（会连手写 `env` / `config` 一起删掉）。**W4 / W5 仍有缺口**：审批浮层随 `UiState` 下沉到每条 lane（不串台），后台 lane 弹审批会在当前 lane 留一行提示、`F4` 直接跳过去、`/lane cancel` 可取消它那一轮；仍无跨 lane 审批队列（§4.4 已论证：收拢会让 `answer` 通道画到别人的屏上）。左栏 lane 区的标题带容量与全局待审批计数（`连接 [n/8] ▲k`）已落地（[#354](https://github.com/noisystreet/crabmate-client/issues/354)：最初做成状态栏的独立 `lanes` 段，后按「同一条信息只画一处」并入左栏标题 —— 右下角既不是 `/lane attach`
 > 的落点，也不是 `F4` 跳转的目标）；lane 行的 `·●▲×` 状态点已落地。`MAX_LANES = 8` 已落地：启动超限直接报错，运行期 `/lane attach|new` 超限只在发起命令那条 lane 提示。tracking Issue [#327](https://github.com/noisystreet/crabmate-client/issues/327)。
 > **范围**：**§1–§8 仅覆盖 `crates/crabmate-tui` 的全屏 `tui` 模式**；**§9 是 Desktop 复用评估**（结论性分析，不含实施承诺）。**不改** Server 契约（SSE / 审批 / 错误码 / 工作区语义），**不覆盖** Android / Web。
@@ -175,6 +175,7 @@ api_base = "http://127.0.0.1:8082"
 - **接线规则（已落地）**：显式 `--api-base` ＞ `--lane` / `--from-ctl` ＞ 配置文件第一条；没有主连接时第一条 profile 提升为主连接，其余按文件顺序作额外 lane，`--lane` 余项与 `--connect` 仍排在其后。`model` / `llm_api_base` 只补 CLI 没给的字段（`--llm-model` / `--llm-api-base` 优先），落到该 lane 自己的 `SessionPrefs`（`llm_api_base` → `SessionPrefs.api_base`，不是 serve 地址）。
 - **拒绝**：lane 名字与归一化后的 `api_base` 都必须唯一（与 `lane_attach::decide_attach` 同口径）；文件里任意位置出现 `bearer`、未知键 / `[[servers]]` 拼错、非法地址都直接拒绝启动，不静默丢 lane。`--profile` 尚未实现；运行期加连接的入口仍是 `/lane attach|new`（见 §4.8）。
 - **无配置文件时**：回落现状（单一 `--api-base` 即 1 个 profile）。
+- **逐 profile 探测（已落地）**：启动时对每条 profile（含被提升的主连接）**并发** `/health`；某条不可达只打一行警告，其余 lane 照常进入界面，`--no-probe` 一并关闭。`--connect` / `--lane` 的额外 lane 不在此列。
 - **显式 `model` / `llm_api_base` 的价值**：`prefs.json` / `llm_overrides.json` 在多个 serve 实例共享同一 data 根时仍会互相覆盖（事实 3），profile 里钉死这两个字段可把「执行参数漂移」从并行路径上摘掉。
 
 ### 4.6 UI 与交互
@@ -330,7 +331,7 @@ URL 有**三种来源**，三者并存而不是互相替代：
 各波次遵循仓库既有小步纪律：**一项用户可见行为一个 PR**，每波更新 `docs/design/client_capability_matrix.md` 的 TUI 行与 `remote_cli_tui.md` 的状态行。
 
 **实际进度（截至 `2026-10`，以此为准）**：W1 / W1b / W2 已落地，且 W2 顺带把 W5 的「lane 列表 + 切换」做了（列表在下半、单 lane 也显示、`Alt+←/→` 与点击切视图）；lane 行随后补上了各自的工作区末段与 409 `WORKSPACE_ALREADY_SET` 的分支提示（§4.7，属 workspace binding 接入而非新波次）；
-W3 落地了两种装配方式 —— 启动时 `--connect name=url`、运行期 `/lane attach|new`（§4.8，经控制面 socket，不重启进程），配置文件 `tui-connections.toml` 也已落地（§4.5：主连接提升、逐 lane `model` / `llm_api_base`、名字 / 地址去重、`bearer` 与未知键拒绝），仍缺启动逐 profile `/health` 探测；W4 的跨 lane 审批队列按 §4.4 的结论不做（收拢会让某条 lane 的 `answer` 通道画到别人的屏上），W5 的 `lanes n/8` /
+W3 落地了两种装配方式 —— 启动时 `--connect name=url`、运行期 `/lane attach|new`（§4.8，经控制面 socket，不重启进程），配置文件 `tui-connections.toml` 也已落地（§4.5：主连接提升、逐 lane `model` / `llm_api_base`、名字 / 地址去重、`bearer` 与未知键拒绝），启动逐 profile `/health` 探测也已落地（并发、失败只提示、`--no-probe` 关闭）；W4 的跨 lane 审批队列按 §4.4 的结论不做（收拢会让某条 lane 的 `answer` 通道画到别人的屏上），W5 的 `lanes n/8` /
 全局待审批计数已落地（[#354](https://github.com/noisystreet/crabmate-client/issues/354)），`Alt+1..8` 直达与 `Ctrl+N` 也已落地（[#361](https://github.com/noisystreet/crabmate-client/issues/361)）；`MAX_LANES` 与「后台审批可发现性」（`F4`）已补齐。
 
 ---
