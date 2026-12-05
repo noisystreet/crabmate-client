@@ -16,7 +16,8 @@ use crate::connect_spec::parse_connect_spec;
 use crate::serve::{BearerSource, ConnectionConfig, ServeClient};
 use crate::tui_mode;
 use crate::tui_profiles::{
-    append_profile_lanes, probe_profile_lanes, profile_probe_targets, split_profile_lanes,
+    probe_profile_lanes, profile_lanes, profile_probe_targets, reject_duplicate_bases,
+    split_profile_lanes,
 };
 use crate::tui_wiring::TuiWiring;
 use crate::{ensure_tty, maybe_probe};
@@ -58,11 +59,12 @@ pub(crate) async fn run_tui_cmd(
         .transpose()?;
     let primary = client.or(profile_primary.as_ref());
     let primary_name = primary_lane_name(client.is_some(), links.primary_name(), &planned);
-    let extras = build_extra_lanes(connect, &links.extras, bearer)?;
     let crate::tui_profiles::ProfileLaneExtras {
-        extras,
+        mut extras,
         prefs: lane_prefs,
-    } = append_profile_lanes(extras, &planned, overrides, bearer)?;
+    } = profile_lanes(&planned, overrides, bearer)?;
+    // 已约定的固定顺序：profile（文件顺序）→ `--lane` 余项 → `--connect`。
+    extras.extend(build_extra_lanes(connect, &links.extras, bearer)?);
     // 控制面 socket：显式 `--ctl-socket` 优先、否则默认路径存在才启用。
     let ctl_arg = ctl_socket;
     let ctl_socket = crate::serve::resolve_socket_arg(ctl_arg);
@@ -201,6 +203,7 @@ pub(crate) fn assemble_lanes<'a>(
         lanes.push((name.clone(), c));
     }
     reject_duplicate_names(&lanes)?;
+    reject_duplicate_bases(&lanes)?;
     Ok(lanes)
 }
 
