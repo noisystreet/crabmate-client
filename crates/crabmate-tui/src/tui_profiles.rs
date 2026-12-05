@@ -1,23 +1,33 @@
-//! 连接清单 profile 到启动 lane 的映射（纯规划，无 IO）。
+//! 连接清单 profile 到启动 lane 的映射与启动探测编排。
 //!
-//! 单独成文件：`startup.rs` 已贴近 920 行/file 上限，而这里回答的只是「哪条 profile
-//! 当主连接、其余按什么顺序成为额外 lane、每条的 `model` / `llm_api_base` 从哪来」。
-//! IO（读 `tui-connections.toml`）在 [`crate::tui_connections`]，真正的 client 构造在
-//! [`crate::startup`]。
+//! 单独成文件：`startup.rs` 已贴近 920 行/file 上限，而这里回答的是「哪条 profile
+//! 当主连接、其余按什么顺序成为额外 lane、每条的 `model` / `llm_api_base` 从哪来，
+//! 以及进入界面前怎么并发探 `/health`」。TOML 读取在 [`crate::tui_connections`]，
+//! `ServeClient` 的构造函数在 [`crate::startup`]；本模块只编排，不直接读文件。
 //!
 //! 规则（issue #353）：
 //! - 已有命令行 / 控制面主连接时，profile 全部作为额外 lane；
 //! - 没有任何主连接时，**文件第一条**提升为主连接，其余按文件顺序追加；
+//! - 额外 lane 顺序为 profile → `--lane` 余项 → `--connect`；
 //! - 逐 lane 初值取「CLI 显式值 ＞ profile 值」：`--llm-model` 是本次运行的临时选择，
 //!   不该被文件里的钉点覆盖。
 
-use anyhow::Result;
+use std::time::Duration;
+
+use anyhow::{Result, bail};
 use crabmate_client_api::ServerProfile;
+use crabmate_client_api::serve_identity::same_api_base;
 use futures_util::future::join_all;
 
 use crate::SessionPrefs;
 use crate::serve::ServeClient;
 use crate::startup::{TuiBearer, build_named_client};
+
+/// 启动探测的单条上限。
+///
+/// `/health` 是轻量探活，不该按普通请求的 30s [`crate::serve`] 超时等：一条死地址
+/// 会把整个界面晚 30s 才画出来。超时本身也只告警，不影响其它 lane。
+const PROFILE_PROBE_TIMEOUT: Duration = Duration::from_secs(5);
 
 /// 一次启动里 profile 的角色划分。
 pub(crate) struct ProfileLanes<'a> {
@@ -75,13 +85,16 @@ pub(crate) struct ProfileLaneExtras {
     pub(crate) prefs: Vec<(String, SessionPrefs)>,
 }
 
-/// 把 profile 追加成额外 lane，并给出逐 lane 的启动初值（含被提升为主连接的那条）。
-pub(crate) fn append_profile_lanes(
-    mut extras: Vec<(String, ServeClient)>,
+/// 构造 profile 额外 lane（按文件顺序）与逐 lane 启动初值（含被提升的主连接）。
+///
+/// 返回值里的 `extras` **只有 profile**；调用方把 `--lane` 余项与 `--connect` 接在
+/// 它后面，保证已约定的顺序是「主连接 → profile → `--lane` → `--connect`」。
+pub(crate) fn profile_lanes(
     planned: &ProfileLanes<'_>,
     base: &SessionPrefs,
     bearer: TuiBearer<'_>,
 ) -> Result<ProfileLaneExtras> {
+    let mut extras = Vec::with_capacity(planned.extras.len());
     let mut prefs =
         Vec::with_capacity(planned.extras.len() + usize::from(planned.primary.is_some()));
     if let Some(profile) = planned.primary {
@@ -117,24 +130,54 @@ pub(crate) fn profile_probe_targets<'a>(
     targets
 }
 
-/// 逐 profile 探测 `/health`：某条不可达只提示，不阻塞其它 lane（issue #353）。
+/// 同一台 serve 不能因为名字不同就连两条。
+///
+/// 判据复用 `lane_attach::decide_attach` 的 `same_api_base`：大小写 / 尾斜杠不同也算同一台。
+/// 放过去的话，会对同一台 serve 各开一条 SSE、各读一份会话 —— 用户只看到「怎么重复了」。
+pub(crate) fn reject_duplicate_bases(lanes: &[(String, &ServeClient)]) -> Result<()> {
+    let mut seen: Vec<(&str, &str)> = Vec::with_capacity(lanes.len());
+    for (name, client) in lanes {
+        let api_base = client.config().api_base.as_str();
+        if api_base.is_empty() {
+            continue;
+        }
+        if let Some((existing, _)) = seen.iter().find(|(_, base)| same_api_base(base, api_base)) {
+            bail!(
+                "同一台 serve 被连了两次：`{existing}` 与 `{name}` 都指向 `{api_base}`。\
+                 每台 serve 只能出现一次（lane 名字也必须唯一），请去掉一条"
+            );
+        }
+        seen.push((name.as_str(), api_base));
+    }
+    Ok(())
+}
+
+/// 逐 profile 探测 `/health`：某条不可达 / 超时只提示，不阻塞其它 lane（issue #353）。
 ///
 /// 与主连接的 `startup::maybe_probe` 刻意不同：命令行主连接连不上时，这次启动确实没有
 /// 目标，直接失败更清楚；配置文件里的一条只是「清单里的一台」，不该拖垮整批。
+///
+/// 单条探测用 [`PROFILE_PROBE_TIMEOUT`]，而不是普通请求的 30s：并发之后最坏等待就是
+/// 这一条的上限，5s 足够探活，又不至于让一条死地址把界面拖住半分钟。
 pub(crate) async fn probe_profile_lanes(targets: &[(&str, &ServeClient)], no_probe: bool) {
     if no_probe || targets.is_empty() {
         return;
     }
-    // 并发探测：串行时 8 条 × 请求超时最坏要等几分钟才开始画第一帧。
-    let results = join_all(
-        targets
-            .iter()
-            .map(|(name, client)| async move { (*name, client.probe_health().await) }),
-    )
+    let results = join_all(targets.iter().map(|(name, client)| async move {
+        let outcome = tokio::time::timeout(PROFILE_PROBE_TIMEOUT, client.probe_health()).await;
+        (*name, outcome)
+    }))
     .await;
-    for (name, result) in results {
-        if let Err(err) = result {
-            eprintln!("[crabmate-tui] lane `{name}` 不可达：{err}；其余 lane 照常启动");
+    for (name, outcome) in results {
+        match outcome {
+            Ok(Ok(())) => {}
+            Ok(Err(err)) => {
+                eprintln!("[crabmate-tui] lane `{name}` 不可达：{err}；其余 lane 照常启动");
+            }
+            Err(_) => eprintln!(
+                "[crabmate-tui] lane `{name}` 探测超时（{}s）；其余 lane 照常启动",
+                PROFILE_PROBE_TIMEOUT.as_secs()
+            ),
         }
     }
 }
@@ -220,21 +263,17 @@ mod tests {
     }
 
     #[test]
-    fn appends_profile_lanes_after_the_cli_extras() {
+    fn profile_lanes_keep_file_order_and_only_cover_profiles() {
         let profiles = [
             profile("a", "http://127.0.0.1:1", None, None),
             profile("b", "http://127.0.0.1:2", None, None),
         ];
         let planned = split_profile_lanes(false, &profiles);
-        let cli = build_named_client("http://127.0.0.1:3", bearer()).expect("占位 client");
         let base = SessionPrefs::from_options(None, None, None);
-        let (extras, prefs) =
-            append_profile_lanes(vec![("cli".to_string(), cli)], &planned, &base, bearer())
-                .map(|plan| (plan.extras, plan.prefs))
-                .expect("profile lane 可构造");
-        let names: Vec<&str> = extras.iter().map(|(name, _)| name.as_str()).collect();
-        assert_eq!(names, ["cli", "b"]);
-        let pref_names: Vec<&str> = prefs.iter().map(|(name, _)| name.as_str()).collect();
+        let plan = profile_lanes(&planned, &base, bearer()).expect("profile lane 可构造");
+        let names: Vec<&str> = plan.extras.iter().map(|(name, _)| name.as_str()).collect();
+        assert_eq!(names, ["b"]);
+        let pref_names: Vec<&str> = plan.prefs.iter().map(|(name, _)| name.as_str()).collect();
         assert_eq!(pref_names, ["a", "b"]);
     }
 
@@ -252,5 +291,18 @@ mod tests {
         let targets = profile_probe_targets(&planned, Some(&primary), &extras);
         let names: Vec<&str> = targets.iter().map(|(name, _)| *name).collect();
         assert_eq!(names, ["a", "b"]);
+    }
+
+    #[test]
+    fn duplicate_serve_bases_are_rejected() {
+        let work = build_named_client("http://127.0.0.1:8/", bearer()).expect("client");
+        let api = build_named_client("http://127.0.0.1:8", bearer()).expect("client");
+        let lanes = vec![("work".to_string(), &work), ("api".to_string(), &api)];
+        let err = reject_duplicate_bases(&lanes)
+            .expect_err("同一台 serve 必须报错")
+            .to_string();
+        assert!(err.contains("同一台 serve"), "{err}");
+        assert!(err.contains("work"), "{err}");
+        assert!(err.contains("api"), "{err}");
     }
 }

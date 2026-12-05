@@ -175,7 +175,7 @@ api_base = "http://127.0.0.1:8082"
 - **接线规则（已落地）**：显式 `--api-base` ＞ `--lane` / `--from-ctl` ＞ 配置文件第一条；没有主连接时第一条 profile 提升为主连接，其余按文件顺序作额外 lane，`--lane` 余项与 `--connect` 仍排在其后。`model` / `llm_api_base` 只补 CLI 没给的字段（`--llm-model` / `--llm-api-base` 优先），落到该 lane 自己的 `SessionPrefs`（`llm_api_base` → `SessionPrefs.api_base`，不是 serve 地址）。
 - **拒绝**：lane 名字与归一化后的 `api_base` 都必须唯一（与 `lane_attach::decide_attach` 同口径）；文件里任意位置出现 `bearer`、未知键 / `[[servers]]` 拼错、非法地址都直接拒绝启动，不静默丢 lane。`--profile` 尚未实现；运行期加连接的入口仍是 `/lane attach|new`（见 §4.8）。
 - **无配置文件时**：回落现状（单一 `--api-base` 即 1 个 profile）。
-- **逐 profile 探测（已落地）**：启动时对每条 profile（含被提升的主连接）**并发** `/health`；某条不可达只打一行警告，其余 lane 照常进入界面，`--no-probe` 一并关闭。`--connect` / `--lane` 的额外 lane 不在此列。
+- **逐 profile 探测（已落地）**：启动时对每条 profile（含被提升的主连接）**并发** `/health`，单条上限 5s（短于普通请求的 30s，避免一条死地址拖住启动）；某条不可达只打一行警告，其余 lane 照常进入界面，`--no-probe` 一并关闭。`--connect` / `--lane` 的额外 lane 不在此列。
 - **显式 `model` / `llm_api_base` 的价值**：`prefs.json` / `llm_overrides.json` 在多个 serve 实例共享同一 data 根时仍会互相覆盖（事实 3），profile 里钉死这两个字段可把「执行参数漂移」从并行路径上摘掉。
 
 ### 4.6 UI 与交互

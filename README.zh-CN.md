@@ -134,8 +134,8 @@ make tui
 `[[server]]` 写 `name`、`api_base`，可选 `model` / `llm_api_base`；文件里出现 `bearer` 会直接报错——凭据仍只走
 `--bearer` / 环境变量 / 系统钥匙串。没有显式主连接时，文件第一条作主连接、其余作额外 lane；显式
 `--api-base` / `--lane` / `--from-ctl` 仍作主连接，所有 profile 变额外 lane。lane 名字与 serve 地址都必须唯一；
-文件语法或校验错误会直接拒绝启动，而不是悄悄少连几台。启动时会对每条 profile 并发探测 `/health`；某条不可达只打
-一行警告，其余 lane 照常进入界面（`--no-probe` 关闭所有探测）。
+文件语法或校验错误会直接拒绝启动，而不是悄悄少连几台。启动时会对每条 profile 并发探测 `/health`（单条上限 5s）；某条
+不可达只打一行警告，其余 lane 照常进入界面（`--no-probe` 关闭所有探测）。
 
 bearer 鉴权但服务端未设模型 `API_KEY` 的 serve 会返回 `LLM_API_KEY_REQUIRED`；可用 `--llm-api-key` 自带模型密钥（或 `CM_API_KEY` / `CM_MODEL` / `CM_API_BASE`）。`--bearer` / `--llm-api-key` 缺省时会 **read-only 回退读取桌面壳已保存在同一系统钥匙串里的密钥**（`--no-keyring` 可关闭回退）。其中 Web Bearer 先读桌面主窗口的分槽条目（多窗口按窗口分槽），再退回旧版的不分槽条目。
 
