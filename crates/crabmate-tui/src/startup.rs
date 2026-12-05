@@ -15,7 +15,9 @@ use crate::SessionPrefs;
 use crate::connect_spec::parse_connect_spec;
 use crate::serve::{BearerSource, ConnectionConfig, ServeClient};
 use crate::tui_mode;
-use crate::tui_profiles::{append_profile_lanes, split_profile_lanes};
+use crate::tui_profiles::{
+    append_profile_lanes, probe_profile_lanes, profile_probe_targets, split_profile_lanes,
+};
 use crate::tui_wiring::TuiWiring;
 use crate::{ensure_tty, maybe_probe};
 
@@ -75,10 +77,12 @@ pub(crate) async fn run_tui_cmd(
     // profile 提升上来的那条名字来自文件。
     let lanes = assemble_lanes(primary, primary_name.as_deref(), &extras, ctl_arg)?;
     // 没有主连接时无 `/health` 可探（未连接界面里的 attach 各自探自己的）。
-    // profile 的逐条探测在后续 PR 接入。
+    // 命令行主连接连不上仍然直接失败；profile 的逐条探测只提示，不阻塞其它 lane。
     if let Some(client) = client {
         maybe_probe(client, no_probe).await?;
     }
+    let probe_targets = profile_probe_targets(&planned, profile_primary.as_ref(), &extras);
+    probe_profile_lanes(&probe_targets, no_probe).await;
     tui_mode::run_tui(
         &lanes,
         (bearer.token, bearer.source),

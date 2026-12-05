@@ -13,6 +13,7 @@
 
 use anyhow::Result;
 use crabmate_client_api::ServerProfile;
+use futures_util::future::join_all;
 
 use crate::SessionPrefs;
 use crate::serve::ServeClient;
@@ -94,6 +95,48 @@ pub(crate) fn append_profile_lanes(
         prefs.push((profile.name.clone(), profile_prefs(base, profile)));
     }
     Ok(ProfileLaneExtras { extras, prefs })
+}
+
+/// 需要逐条探测 `/health` 的 profile lane（主连接那条 + 额外 lane），按启动顺序。
+///
+/// `--connect` / `--lane` 的额外 lane 不在此列：本波只承诺「逐 profile 探测」。
+pub(crate) fn profile_probe_targets<'a>(
+    planned: &ProfileLanes<'a>,
+    profile_primary: Option<&'a ServeClient>,
+    extras: &'a [(String, ServeClient)],
+) -> Vec<(&'a str, &'a ServeClient)> {
+    let mut targets = Vec::new();
+    if let (Some(profile), Some(client)) = (planned.primary, profile_primary) {
+        targets.push((profile.name.as_str(), client));
+    }
+    for profile in &planned.extras {
+        if let Some((_, client)) = extras.iter().find(|(name, _)| name == &profile.name) {
+            targets.push((profile.name.as_str(), client));
+        }
+    }
+    targets
+}
+
+/// 逐 profile 探测 `/health`：某条不可达只提示，不阻塞其它 lane（issue #353）。
+///
+/// 与主连接的 `startup::maybe_probe` 刻意不同：命令行主连接连不上时，这次启动确实没有
+/// 目标，直接失败更清楚；配置文件里的一条只是「清单里的一台」，不该拖垮整批。
+pub(crate) async fn probe_profile_lanes(targets: &[(&str, &ServeClient)], no_probe: bool) {
+    if no_probe || targets.is_empty() {
+        return;
+    }
+    // 并发探测：串行时 8 条 × 请求超时最坏要等几分钟才开始画第一帧。
+    let results = join_all(
+        targets
+            .iter()
+            .map(|(name, client)| async move { (*name, client.probe_health().await) }),
+    )
+    .await;
+    for (name, result) in results {
+        if let Err(err) = result {
+            eprintln!("[crabmate-tui] lane `{name}` 不可达：{err}；其余 lane 照常启动");
+        }
+    }
 }
 
 #[cfg(test)]
@@ -193,5 +236,21 @@ mod tests {
         assert_eq!(names, ["cli", "b"]);
         let pref_names: Vec<&str> = prefs.iter().map(|(name, _)| name.as_str()).collect();
         assert_eq!(pref_names, ["a", "b"]);
+    }
+
+    #[test]
+    fn probe_targets_cover_the_profile_primary_and_extras_only() {
+        let profiles = [
+            profile("a", "http://127.0.0.1:1", None, None),
+            profile("b", "http://127.0.0.1:2", None, None),
+        ];
+        let planned = split_profile_lanes(false, &profiles);
+        let primary = build_named_client("http://127.0.0.1:1", bearer()).expect("主连接 client");
+        let cli = build_named_client("http://127.0.0.1:3", bearer()).expect("占位 client");
+        let extra = build_named_client("http://127.0.0.1:2", bearer()).expect("额外 lane client");
+        let extras = vec![("cli".to_string(), cli), ("b".to_string(), extra)];
+        let targets = profile_probe_targets(&planned, Some(&primary), &extras);
+        let names: Vec<&str> = targets.iter().map(|(name, _)| *name).collect();
+        assert_eq!(names, ["a", "b"]);
     }
 }
