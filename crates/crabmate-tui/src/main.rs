@@ -7,6 +7,7 @@ mod serve;
 mod shell_keyring;
 mod slash;
 mod startup;
+mod tui_connections;
 mod tui_mode;
 mod tui_wiring;
 mod turn;
