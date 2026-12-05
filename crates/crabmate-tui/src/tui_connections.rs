@@ -9,9 +9,7 @@
 //! 负责路径、TOML、错误上下文，以及「密钥不许进文件」的拒绝。IO 只在这里，client-api
 //! 保持纯净。
 //!
-//! 接线（把 profile 变成启动 lane、逐条 `/health` 探测）在 #353 的后续 PR；本 PR 先落
-//! 加载层与用例，因此暂时允许未使用，接线后删掉下面这行。
-#![allow(dead_code)]
+//! 接线（把 profile 变成启动 lane、逐条 `/health` 探测）见 [`crate::tui_profiles`]。
 
 use std::ffi::OsStr;
 use std::fs;

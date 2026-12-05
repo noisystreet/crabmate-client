@@ -78,10 +78,14 @@ impl Drop for ScreenGuard {
 /// `bearer` 为 `(值, 来源)`：`/lane attach|new|attach-url` 造出来的新 lane 复用这一份。
 /// 它**必须**由调用方传入而不是从 `lanes_spec.first()` 反推 —— 空列表时那条路会把
 /// 命令行上显式给的 `--bearer` 悄悄丢掉。
+///
+/// `lane_prefs` 是逐 lane 的启动初值（来自连接清单的 `model` / `llm_api_base`）；只覆盖
+/// **装配**初值，运行期 `/model` 仍只改当前 lane。
 pub async fn run_tui(
     lanes_spec: &[(String, &ServeClient)],
     bearer: (&str, BearerSource),
     overrides: &SessionPrefs,
+    lane_prefs: &[(String, SessionPrefs)],
     yes: bool,
     no_keyring: bool,
     ctl_socket: Option<&std::path::Path>,
@@ -140,14 +144,16 @@ pub async fn run_tui(
     for (i, (label, client)) in lanes_spec.iter().enumerate() {
         let lane_id = LaneId(i as u32);
         let (job_tx, job_cancel) = spawn_worker(lane_id, (*client).clone(), tx.clone());
-        lanes.push(LaneApp::assemble(
+        let mut lane = LaneApp::assemble(
             lane_id,
             label.clone(),
             Cow::Borrowed(*client),
             &template,
             job_tx,
             job_cancel,
-        ));
+        );
+        apply_lane_prefs(&mut lane, label, lane_prefs);
+        lanes.push(lane);
     }
     let next_lane_id = lanes_spec.len() as u32;
     let mut app = TuiApp {
@@ -218,12 +224,24 @@ fn capacity_notice(current: usize) -> Option<String> {
 /// 已经跑起来的 TUI 不该因为多敲一次 `/lane new` 就整个消失）。
 ///
 /// 放 `shell` 而不是 `main`：`main.rs` 顶着 `fn-nloc-ratchet` 的 920 行/文件上限。
+/// 把连接清单里的 `model` / `llm_api_base` 覆盖到该 lane 的启动初值。
+///
+/// 抽成函数只为 `run_tui` 的 CCN（`lizard` 对 >10 零容忍）。只覆盖装配初值：
+/// 运行期 `/model` 仍只改当前 lane。
+fn apply_lane_prefs(lane: &mut LaneApp<'_>, label: &str, lane_prefs: &[(String, SessionPrefs)]) {
+    let Some((_, prefs)) = lane_prefs.iter().find(|(name, _)| name == label) else {
+        return;
+    };
+    lane.overrides.model = prefs.model.clone();
+    lane.overrides.api_base = prefs.api_base.clone();
+}
+
 pub(crate) fn check_lane_capacity(total: usize) -> Result<()> {
     if total <= MAX_LANES {
         return Ok(());
     }
     anyhow::bail!(
-        "连接数 {total} 超过上限 {MAX_LANES}（含主连接）：减少 `--connect`，或起来后用 `/lane detach <name>` 摘掉不用的"
+        "连接数 {total} 超过上限 {MAX_LANES}（含主连接）：减少 `--connect` 或连接清单条目，或起来后用 `/lane detach <name>` 摘掉不用的"
     )
 }
 

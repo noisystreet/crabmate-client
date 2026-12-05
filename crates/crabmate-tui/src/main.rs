@@ -9,6 +9,7 @@ mod slash;
 mod startup;
 mod tui_connections;
 mod tui_mode;
+mod tui_profiles;
 mod tui_wiring;
 mod turn;
 mod workspace_path;

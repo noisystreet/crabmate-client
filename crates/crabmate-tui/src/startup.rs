@@ -15,6 +15,7 @@ use crate::SessionPrefs;
 use crate::connect_spec::parse_connect_spec;
 use crate::serve::{BearerSource, ConnectionConfig, ServeClient};
 use crate::tui_mode;
+use crate::tui_profiles::{append_profile_lanes, split_profile_lanes};
 use crate::tui_wiring::TuiWiring;
 use crate::{ensure_tty, maybe_probe};
 
@@ -45,7 +46,21 @@ pub(crate) async fn run_tui_cmd(
         ctl_socket,
         links,
     } = wiring;
+    // 连接清单只在 `tui` 子命令生效；文件不存在回落空清单，语法 / 校验错误直接拒绝启动。
+    let profiles = crate::tui_connections::load()?;
+    // 没有命令行 / 控制面主连接时，第一条 profile 提升为主连接；其余一律是额外 lane。
+    let planned = split_profile_lanes(client.is_some(), &profiles);
+    let profile_primary = planned
+        .primary
+        .map(|profile| build_named_client(&profile.api_base, bearer))
+        .transpose()?;
+    let primary = client.or(profile_primary.as_ref());
+    let primary_name = primary_lane_name(client.is_some(), links.primary_name(), &planned);
     let extras = build_extra_lanes(connect, &links.extras, bearer)?;
+    let crate::tui_profiles::ProfileLaneExtras {
+        extras,
+        prefs: lane_prefs,
+    } = append_profile_lanes(extras, &planned, overrides, bearer)?;
     // 控制面 socket：显式 `--ctl-socket` 优先、否则默认路径存在才启用。
     let ctl_arg = ctl_socket;
     let ctl_socket = crate::serve::resolve_socket_arg(ctl_arg);
@@ -55,10 +70,12 @@ pub(crate) async fn run_tui_cmd(
     // 无主连接 + 无额外 lane + 无控制面：照样进未连接界面 —— 那块屏里还剩
     // `/lane attach-url`（不经 ctl 就够用）。「没地址就别启动」的判据只在
     // `resolve_startup_links` 里有一处（非 `tui` 子命令），这里不再重复。
-    tui_mode::check_lane_capacity(extras.len() + client.iter().count())?;
-    // 主 lane 名字：`--lane` / `--from-ctl` 命中时已经知道，只有 `--api-base` 才要反查。
-    let lanes = assemble_lanes(client, links.primary_name(), &extras, ctl_arg)?;
+    tui_mode::check_lane_capacity(extras.len() + primary.iter().count())?;
+    // 主 lane 名字：`--lane` / `--from-ctl` 命中时已经知道，只有 `--api-base` 才要反查；
+    // profile 提升上来的那条名字来自文件。
+    let lanes = assemble_lanes(primary, primary_name.as_deref(), &extras, ctl_arg)?;
     // 没有主连接时无 `/health` 可探（未连接界面里的 attach 各自探自己的）。
+    // profile 的逐条探测在后续 PR 接入。
     if let Some(client) = client {
         maybe_probe(client, no_probe).await?;
     }
@@ -66,11 +83,28 @@ pub(crate) async fn run_tui_cmd(
         &lanes,
         (bearer.token, bearer.source),
         overrides,
+        &lane_prefs,
         yes,
         no_keyring,
         ctl_socket.as_deref(),
     )
     .await
+}
+
+/// 主 lane 名字：已有命令行 / 控制面主连接时沿用链路里的名字；否则取被提升 profile 的。
+///
+/// 单独成函数只为 `run_tui_cmd` 的 CCN（`lizard` 对 >10 零容忍）。返回 owned 是为了
+/// 不把 `links` 与 `profiles` 两个不同来源的借用期纠缠进 `assemble_lanes` 的签名。
+fn primary_lane_name(
+    has_primary: bool,
+    link_name: Option<&str>,
+    planned: &crate::tui_profiles::ProfileLanes<'_>,
+) -> Option<String> {
+    if has_primary {
+        link_name.map(str::to_string)
+    } else {
+        planned.primary.map(|profile| profile.name.clone())
+    }
 }
 
 /// 额外 lane：`--lane` 里第一条之外的那些 + `--connect name=url`，共用启动时那份 Bearer。
@@ -96,7 +130,7 @@ pub(crate) fn build_extra_lanes(
 }
 
 /// 用启动时那份 Bearer 建一条已命名 lane 的 client。
-fn build_named_client(url: &str, bearer: TuiBearer<'_>) -> Result<ServeClient> {
+pub(crate) fn build_named_client(url: &str, bearer: TuiBearer<'_>) -> Result<ServeClient> {
     let cfg = ConnectionConfig::new(url.to_string(), bearer.token.to_string())
         .with_bearer_source(bearer.source);
     Ok(ServeClient::new(cfg)?)

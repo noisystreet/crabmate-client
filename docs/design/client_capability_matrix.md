@@ -32,7 +32,7 @@ Blank cells are forbidden.
 
 | Capability | Desktop | Android | Web | TUI | Notes |
 |------------|---------|---------|-----|-----|-------|
-| Connect to remote `serve` (`/health`, Bearer) | yes | yes | yes | yes | WASM: connect page + hash handoff. TUI: `--api-base` / `--bearer`. |
+| Connect to remote `serve` (`/health`, Bearer) | yes | yes | yes | yes | WASM: connect page + hash handoff. TUI: `--api-base` / `--bearer` / startup profiles in `tui-connections.toml`. |
 | Show which `serve` this screen is on | yes | reduced | yes | yes | 注 10（见文末「表格长备注」） |
 | Show the thinking mode in the status area | yes | yes | yes | yes | 注 9（见文末「表格长备注」） |
 | Multiple simultaneous `serve` connections (lanes) | yes | no | no | yes | 注 3（见文末「表格长备注」） |
@@ -182,7 +182,7 @@ validated client-side) and, when a `conversation_id` is bound, `POST /conversati
 
 ### 注 3 · Multiple simultaneous `serve` connections (lanes)
 
-Two different shapes, same idea. TUI: `--connect`, `/lane attach\|new\|attach-url\|close\|open`, `MAX_LANES = 8` — an in-window lane list, and a lane no longer has to come from the command line: `tui` starts with **no** connection at all (unconnected screen: `/lane` lists declared instances, `/lane attach <name>` picks one, `--from-ctl` lets the startup pick the first `ready` one,
+Two different shapes, same idea. TUI: `--connect`, startup profiles in `tui-connections.toml` (no `--api-base`: the first profile becomes the primary lane), `/lane attach\|new\|attach-url\|close\|open`, `MAX_LANES = 8` — an in-window lane list, and a lane no longer has to come from the command line: `tui` starts with **no** connection at all (unconnected screen: `/lane` lists declared instances, `/lane attach <name>` picks one, `--from-ctl` lets the startup pick the first `ready` one,
 `--lane <name>` picks one by name) while `/lane attach-url name=url` (alias `/connect`) dials an address the control plane never declared. Same de-dup / cap / failure messages on both paths. Desktop: **one window per connection** (opening, registry,
 focus-switching and approval notifications in [`desktop_multi_window.md`](./desktop_multi_window.md)); clicking a rail row switches windows, and the left nav rail lists every connection below the session list (one row per window, `▲` while that window waits for an approval, single connection included — it is a navigator, not an in-window lane view; the rail is the **only** list, the status-stack
 connection chip is gone); **Settings → Connection → New connection window** opens a window that starts on the connect page so the new connection picks its own serve there. Not an in-window lane list on Desktop by design: the WASM state is 12 `thread_local` singletons, so a single window would have to partition all of them by connection — multiple WebView windows give each its own JS heap for free (§9.2 / §9.4 of [`tui_multi_server.md`](./tui_multi_server.md) recommended exactly this route before it existed). Web browser tabs are explicitly out (§9.7). Do **not** "align" this by adding a lane
