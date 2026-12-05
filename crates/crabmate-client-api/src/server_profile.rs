@@ -12,6 +12,7 @@ use std::fmt;
 
 use serde::Deserialize;
 
+use crate::serve_identity::same_api_base;
 use crate::url::normalize_api_base;
 
 /// 配置文件里的一条**原始** profile（字段尚未校验）。
@@ -23,7 +24,11 @@ use crate::url::normalize_api_base;
 ///
 /// 未知字段（例如误写的 `bearer`）serde 默认忽略；「拒绝密钥进文件」是调用方的责任，
 /// 因为只有它知道文件路径与提示措辞。
+/// 未知字段（例如误写的 `bearer`）由调用方在反序列化前拦截；这里用
+/// `deny_unknown_fields` 兜住字段名拼错 —— 静默忽略一个拼错的 `model` 会让
+/// 「钉住模型」失效，而这正是 profile 存在的理由。
 #[derive(Debug, Clone, Default, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct ServerProfileDraft {
     /// lane 名字；留空时回落成 `api_base`（与 `--connect name=url` 的省略规则一致）。
     #[serde(default)]
@@ -62,6 +67,15 @@ pub enum ServerProfileError {
     InvalidLlmApiBase { profile: String, value: String },
     /// 归一化后的名字重复；启动时 lane 名字必须唯一。
     DuplicateName(String),
+    /// 两条 profile 指向同一个 `serve`（归一化后 `api_base` 相同）。
+    ///
+    /// `lane_attach::decide_attach` 的判据是「同 `api_base` = 同一条 lane」；启动装配若
+    /// 放过去，会对同一台 serve 各开一条 SSE、各读一份会话。
+    DuplicateApiBase {
+        profile: String,
+        existing: String,
+        api_base: String,
+    },
 }
 
 impl fmt::Display for ServerProfileError {
@@ -79,6 +93,14 @@ impl fmt::Display for ServerProfileError {
                 f,
                 "duplicate profile name `{name}`: names must be unique in the connections file"
             ),
+            Self::DuplicateApiBase {
+                profile,
+                existing,
+                api_base,
+            } => write!(
+                f,
+                "profiles `{existing}` and `{profile}` point at the same api_base `{api_base}`: each serve may appear only once"
+            ),
         }
     }
 }
@@ -90,17 +112,18 @@ impl ServerProfileDraft {
     ///
     /// 归一化规则：
     /// - `api_base` / `llm_api_base` 去首尾空白与尾 `/`（复用 [`normalize_api_base`]）；
-    /// - `name` 去空白，留空时回落成 `api_base`，与 `--connect name=url` 省略名字时一致；
+    /// - `name` 去空白，留空时回落成**归一化后**的 `api_base`，与 `--connect name=url`
+    ///   省略名字时一致（用原始值回落会让 `http://h:1/` 与 `http://h:1` 得到两个名字）；
     /// - `model` / `llm_api_base` 空白视同未设置。
     pub fn into_profile(self) -> Result<ServerProfile, ServerProfileError> {
         let api_base = normalize_api_base(&self.api_base);
-        let name = trimmed_or(&self.name, || self.api_base.trim().to_string());
         if api_base.is_empty() {
             return Err(ServerProfileError::InvalidApiBase {
-                profile: name,
+                profile: trimmed_or(&self.name, || self.api_base.trim().to_string()),
                 value: self.api_base.trim().to_string(),
             });
         }
+        let name = trimmed_or(&self.name, || api_base.clone());
         let llm_api_base = match normalize_optional(self.llm_api_base) {
             Some(raw) => {
                 let normalized = normalize_api_base(&raw);
@@ -124,13 +147,15 @@ impl ServerProfileDraft {
     }
 }
 
-/// 逐条校验并检查名字唯一；返回顺序与输入一致。
+/// 逐条校验并检查名字 / `api_base` 唯一；返回顺序与输入一致。
 ///
-/// 名字唯一性在**归一化之后**检查：`" a "` 与 `"a"` 是同一个名字，不先 trim 会漏判。
+/// 两项唯一性都在**归一化之后**检查：`" a "` 与 `"a"` 是同一个名字，`http://h:1/` 与
+/// `http://h:1` 是同一台 serve。`api_base` 去重与 `lane_attach::decide_attach` 同源 ——
+/// 启动装配若放两条指向同一 serve 的 lane 过去，会各开一条 SSE、各读一份会话。
 pub fn build_server_profiles(
     drafts: impl IntoIterator<Item = ServerProfileDraft>,
 ) -> Result<Vec<ServerProfile>, ServerProfileError> {
-    let mut profiles = Vec::new();
+    let mut profiles: Vec<ServerProfile> = Vec::new();
     for draft in drafts {
         let profile = draft.into_profile()?;
         if profiles
@@ -138,6 +163,16 @@ pub fn build_server_profiles(
             .any(|p: &ServerProfile| p.name == profile.name)
         {
             return Err(ServerProfileError::DuplicateName(profile.name));
+        }
+        if let Some(existing) = profiles
+            .iter()
+            .find(|p| same_api_base(&p.api_base, &profile.api_base))
+        {
+            return Err(ServerProfileError::DuplicateApiBase {
+                profile: profile.name,
+                existing: existing.name.clone(),
+                api_base: profile.api_base,
+            });
         }
         profiles.push(profile);
     }
@@ -193,11 +228,22 @@ mod tests {
     }
 
     #[test]
-    fn blank_name_falls_back_to_api_base() {
-        let profile = draft("   ", "http://127.0.0.1:8082")
+    fn blank_name_uses_the_normalized_base() {
+        let profile = draft("   ", "http://127.0.0.1:8082/")
             .into_profile()
             .expect("名字可省略");
         assert_eq!(profile.name, "http://127.0.0.1:8082");
+        assert_eq!(profile.api_base, "http://127.0.0.1:8082");
+    }
+
+    #[test]
+    fn duplicate_api_base_is_rejected_even_with_different_names() {
+        let err = build_server_profiles([draft("a", "http://h:1"), draft("b", "http://h:1/")])
+            .expect_err("同一台 serve 只能出现一次");
+        assert!(
+            matches!(err, ServerProfileError::DuplicateApiBase { .. }),
+            "{err:?}"
+        );
     }
 
     #[test]
