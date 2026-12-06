@@ -32,6 +32,12 @@ use crate::icon::{icon_chevron_down, icon_chevron_right};
 pub use crabmate_client_api::workspace_rel::{
     child_rel as workspace_child_rel, parent_rel as workspace_parent_rel,
 };
+// 两条纯规则已搬到 `crate::domain::workspace`（#606）；这里保留原名转发，
+// 调用点（本文件与 `shell.rs`）零改动。
+pub use crate::domain::workspace::{
+    expand_ancestor_dirs as workspace_expand_ancestor_dirs,
+    prune_subtree as workspace_prune_subtree_state,
+};
 
 struct InlineCommitInput {
     name: String,
@@ -92,33 +98,15 @@ pub(crate) fn workspace_file_row_drag_start(ev: &web_sys::DragEvent, rel: &str) 
     let _ = dt.set_data("text/plain", &format!("@{rel}"));
 }
 
-/// 将 `parent_rel` 的各级祖先（含自身）加入 `expanded`。
-pub fn workspace_expand_ancestor_dirs(expanded: &mut HashSet<String>, parent_rel: &str) {
-    if parent_rel.is_empty() {
-        return;
+/// 子树拉取失败时的占位条目：`path` / `entries` 恒为空，只带错误文案。
+///
+/// 原先本文件与 `shell.rs` 各写了一字面量一份（#606 实测到的重复项）。
+pub(crate) fn workspace_data_error_entry(error: String) -> WorkspaceData {
+    WorkspaceData {
+        path: String::new(),
+        entries: Vec::new(),
+        error: Some(error),
     }
-    let mut acc = String::new();
-    for part in parent_rel.split('/') {
-        if part.is_empty() {
-            continue;
-        }
-        acc = workspace_child_rel(acc.as_str(), part);
-        expanded.insert(acc.clone());
-    }
-}
-
-/// 删除目录/文件后：移除 `deleted_rel` 及其子孙在展开集与缓存中的条目。
-pub fn workspace_prune_subtree_state(
-    expanded: &mut HashSet<String>,
-    cache: &mut HashMap<String, WorkspaceData>,
-    deleted_rel: &str,
-) {
-    if deleted_rel.is_empty() {
-        return;
-    }
-    let prefix = format!("{deleted_rel}/");
-    expanded.retain(|p| p != deleted_rel && !p.starts_with(prefix.as_str()));
-    cache.retain(|p, _| p != deleted_rel && !p.starts_with(prefix.as_str()));
 }
 
 fn fetch_workspace_subtree_if_needed(
@@ -155,14 +143,7 @@ fn fetch_workspace_subtree_if_needed(
             }
             Err(e) => {
                 subtree_cache.update(|m| {
-                    m.insert(
-                        path_key,
-                        WorkspaceData {
-                            path: String::new(),
-                            entries: Vec::new(),
-                            error: Some(e),
-                        },
-                    );
+                    m.insert(path_key, workspace_data_error_entry(e));
                 });
             }
         }

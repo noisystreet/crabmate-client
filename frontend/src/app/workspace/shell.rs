@@ -12,6 +12,7 @@ use leptos_dom::helpers::window_event_listener;
 
 use crate::api::{WorkspaceData, fetch_workspace};
 use crate::app::workspace::context_menu::WorkspaceTreeRefreshHint;
+use crate::app::workspace::tree::workspace_data_error_entry;
 use crate::app_prefs::{SidePanelView, clamp_side_width_for_viewport};
 use crate::i18n::Locale;
 use crate::icon::Icon;
@@ -327,14 +328,7 @@ pub async fn refresh_workspace_panel_after_mutation(
             }
             Err(e) => {
                 workspace_subtree_cache.update(|m| {
-                    m.insert(
-                        rel,
-                        WorkspaceData {
-                            path: String::new(),
-                            entries: Vec::new(),
-                            error: Some(e),
-                        },
-                    );
+                    m.insert(rel, workspace_data_error_entry(e));
                 });
             }
         }
