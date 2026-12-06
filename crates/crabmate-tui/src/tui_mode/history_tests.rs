@@ -1,7 +1,10 @@
 use std::sync::mpsc;
 
 use super::super::test_support::{test_app, test_client, test_prefs};
+use super::super::worker::WorkerJob;
 use super::*;
+use crate::serve::{SessionIndexOp, SessionListRow};
+use crate::tui_mode::state::LogLine;
 
 /// 回放时 Server 的占位摘要（`tool: run_command`）必须被丢掉并回退到输出首行：
 /// 否则重开会话的工具行又变回「只有工具名」，正是实时路径刚修掉的那个现象。
@@ -75,8 +78,8 @@ fn failed_replay_rolls_the_draft_back_with_the_session() {
     );
 }
 
-/// 没有原会话可回（典型：原会话刚被删）：要开一条新会话，但输入框里那条
-/// **目标会话**的草稿不能变成新会话的开场白。
+/// 切换前是未绑定会话（典型：`/conv new` 之后还没发消息、或原会话刚被删）：失败后要退回
+/// 那个视图，但输入框里那条**目标会话**的草稿不能变成未绑定会话的开场白。
 #[test]
 fn failed_replay_without_a_fallback_keeps_the_draft_off_the_new_session() {
     let client = test_client();
@@ -228,15 +231,91 @@ fn envelope_ok_reaches_the_row_as_tool_ok() {
     );
 }
 
-/// 回放失败后的落点：有原会话就回滚，没有就必须开一条新会话（否则下一条消息
-/// 会开一个连索引都不知道的 `conversation_id`，左栏与其它端都看不见它）。
+/// 回放失败要**整套**回退：绑定、历史、光标一起回来。
+///
+/// 切走时 `switch_to_conv` 已经把原会话（transcript / 用量 / 在途取消）挪进停泊槽；只把
+/// 绑定改回去的话，屏幕上留下的是切走后的空壳 —— 用户看到的是「回弹了，历史也没了」，
+/// 而且同一会话在槽里与视图上各存一份。
 #[test]
-fn fail_fallback_keeps_previous_or_starts_a_new_session() {
+fn a_failed_replay_brings_the_previous_session_back_whole() {
+    let client = test_client();
+    let mut prefs = test_prefs();
+    let (job_tx, job_rx) = mpsc::channel();
+    let (ui_tx, ui_rx) = mpsc::channel();
+    let mut app = test_app(&client, &mut prefs, ui_rx, ui_tx, job_tx);
+    fn row(id: &str, cid: Option<&str>) -> SessionListRow {
+        SessionListRow {
+            id: id.to_string(),
+            title: format!("会话 {id}"),
+            updated_at: 0,
+            pinned: false,
+            starred: false,
+            server_conversation_id: cid.map(str::to_string),
+            server_revision: None,
+            workspace_root: None,
+        }
+    }
+    // 站在 A（有历史），列表里另有一条 C。
+    app.st.sessions = vec![row("s_a", Some("cA")), row("s_c", Some("cC"))];
+    app.st.conversation_id = Some("cA".to_string());
+    app.st.push_line(LineKind::Assistant, "A 的历史");
+    app.st.selected = 1;
+    app.use_selected();
     assert_eq!(
-        fail_fallback(Some("c1")),
-        ReplayFailFallback::RestorePrevious
+        app.st.conversation_id.as_deref(),
+        Some("cC"),
+        "先要真的切过去（切走时 A 进停泊槽）"
     );
-    assert_eq!(fail_fallback(None), ReplayFailFallback::StartNewSession);
+
+    on_result(&mut app, "cC", None, Err("会话不存在".to_string()), None);
+
+    assert_eq!(
+        app.st.conversation_id.as_deref(),
+        Some("cA"),
+        "绑定要回到原会话"
+    );
+    assert!(
+        app.st.lines.iter().any(|l| l.text().contains("A 的历史")),
+        "原会话的历史必须接回来（它一直在停泊槽里）：{:?}",
+        app.st.lines.iter().map(LogLine::text).collect::<Vec<_>>()
+    );
+    assert_eq!(app.st.selected, 0, "光标吸附回原会话那一行");
+    let _ = job_rx.try_iter().count();
+}
+
+/// 回放失败后的落点：**永远**回到切换前那个视图，绝不新建会话。
+///
+/// `prev = None` 不是「没有地方可回」—— 它表示切换前站在未绑定会话上。原先这一支会
+/// `new_session()`，于是只读的失败反而往索引里插一行、并把界面弹回新会话（线上症状
+/// 「点了会话又回弹到新会话」）。行若真的没了，下一条消息的 `ensure_session_listed` 会补。
+#[test]
+fn a_failed_replay_never_opens_a_new_session() {
+    let client = test_client();
+    let mut prefs = test_prefs();
+    let (job_tx, job_rx) = mpsc::channel();
+    let (ui_tx, ui_rx) = mpsc::channel();
+    let mut app = test_app(&client, &mut prefs, ui_rx, ui_tx, job_tx);
+    // 切换前站在**未绑定**会话上（`/conv new` 之后还没发消息）—— 这就是 `prev = None`。
+    app.st.conversation_id = None;
+    app.st.history_pending = Some(HistoryRequest {
+        conversation_id: "cA".to_string(),
+        prev_conversation_id: None,
+        title: "A".to_string(),
+    });
+
+    on_result(&mut app, "cA", None, Err("会话不存在".to_string()), None);
+
+    assert!(
+        app.st.conversation_id.is_none(),
+        "要退回切换前的未绑定视图，而不是另开一条"
+    );
+    assert!(
+        !job_rx.try_iter().any(|job| matches!(
+            job,
+            WorkerJob::SessionIndex(SessionIndexOp::NewBlank { .. })
+        )),
+        "只读的失败不许往会话索引里插行（那就是「回弹 + 左栏多一行」）"
+    );
 }
 
 /// `/older` 的门控：五类拒绝理由各一例 + 唯一的放行分支带上游标。

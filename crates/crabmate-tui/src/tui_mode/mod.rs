@@ -357,6 +357,10 @@ impl LaneApp<'_> {
     /// 在途回合连同它的 transcript 一起进停泊槽（见 [`parked`]）：之后到达的增量按归属
     /// 写回槽里，切回来直接接上，不重发历史请求。
     fn switch_to_conv(&mut self, resume: String, title: Option<&str>) {
+        // 必须在停泊之前抓住「切换前那个视图」的绑定：`park_current_session` 之后
+        // `st.conversation_id` 已是空白，回放失败时就不知道该退回哪里（早先正是在
+        // `replay_into` 里读它，于是切换路径上 prev 永远是 `None`，失败只能退到新会话）。
+        let prev = self.st.conversation_id.clone();
         // 切走前回收「/conv new 建的空行」并把服务端 active 指过去（对齐 Web reclaim）。
         self.leave_current_for_switch(&resume);
         // 权限意图属于**上一个**会话：切走即清（同 Desktop 的 owner 规则）。留着它等于把
@@ -371,7 +375,7 @@ impl LaneApp<'_> {
         self.st.focus = Focus::Input;
         // 目标会话若正在停泊槽里（刚从这里切走）→ 直接接上；否则清空后回放它的历史。
         if !self.restore_parked_session(&Some(resume.clone())) {
-            history::replay_into(self, resume, title);
+            history::replay_into(self, resume, title, prev);
         }
         // 权限投影同样是**按会话**算的：宁可短暂不显示，也别拿上一个会话的档位撑场面。
         self.forget_permission_view();
