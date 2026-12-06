@@ -28,7 +28,7 @@ impl AppBootstrapPhase {
         }
     }
 
-    /// 与 [`crate::app::chat::session_hydrate::wire_session_hydration`] 历史条件一致：仅在此阶段订阅并拉取服务端快照。
+    /// 与 [`crate::app::chat::hydrate::session_hydrate::wire_session_hydration`] 历史条件一致：仅在此阶段订阅并拉取服务端快照。
     #[must_use]
     pub(crate) const fn hydration_effects_enabled(self) -> bool {
         matches!(self, Self::ShellBootstrapComplete)

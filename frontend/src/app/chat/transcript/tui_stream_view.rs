@@ -8,13 +8,13 @@ use wasm_bindgen::JsCast;
 use wasm_bindgen_futures::spawn_local;
 
 use super::super::handles::{ChatFindOverlaySignals, IdeOpenFileBridgeSignals};
+use super::super::hydrate::session_hydrate::try_load_older_messages_for_active_session;
 use super::super::message_row_actions::MessageRowActionSignals;
 use super::super::message_turn_menu::{
     MessageTurnContextMenuLayer, MessageTurnMenuAnchor, build_message_turn_press_handlers,
     try_open_message_turn_menu_from_keydown,
 };
 use super::super::scroll_shell::ChatScrollShellSignals;
-use super::super::session_hydrate::try_load_older_messages_for_active_session;
 use super::super::stream_follow_up_gates::user_edit_save_blocked;
 use super::super::user_message_edit::{
     UserEditClick, mount_user_message_editor, try_handle_user_edit_click, try_sync_user_edit_draft,

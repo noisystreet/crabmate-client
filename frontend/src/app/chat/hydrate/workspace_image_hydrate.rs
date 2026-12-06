@@ -5,7 +5,7 @@ use wasm_bindgen::closure::Closure;
 use wasm_bindgen_futures::spawn_local;
 use web_sys::{Element, HtmlImageElement, KeyboardEvent, MouseEvent, Url};
 
-use super::chat_image_lightbox::{img_opens_lightbox, open_chat_image_lightbox_from_img};
+use super::super::chat_image_lightbox::{img_opens_lightbox, open_chat_image_lightbox_from_img};
 use crate::api::fetch_auth_raster_image_blob_url;
 use crate::app::chat::upload_src::relative_auth_image_src;
 use crate::i18n::{self, Locale};
