@@ -842,63 +842,50 @@ fn pad_cells(s: &str, cells: usize) -> String {
 
 // 选项表 / 枚举下标换算的纯函数层（单独成文件压行数门禁）。重导出让 `draw` /
 // `app` / 各测试子模块的 `use super::*` 依旧能拿到 `mode_options` 这些名字。
-#[path = "settings_panel_schema.rs"]
 mod schema;
 pub(crate) use self::schema::*;
 
 // 编辑态（`Editing` / 按键分派 / 提交校验）独立成文件：压行数门禁。
-#[path = "settings_panel_edit.rs"]
 mod edit;
 pub(crate) use self::edit::Editing;
 
 // 内容构建与行渲染（content / field_line / 值列 / 导航 / 底栏文案）独立成文件：压行数门禁。
-#[path = "settings_panel_draw.rs"]
 mod draw;
 
 // 鼠标支持（命中测试 + 点击/滚轮动作）独立成文件：`settings_panel.rs` 贴着 920 行
 // 门禁，而「屏幕坐标 → 面板语义」自成一层，回归的落点只可能在这一个文件里。
-#[path = "settings_panel_mouse.rs"]
 mod mouse;
 
-#[path = "settings_app.rs"]
 mod app;
 
 #[cfg(test)]
-#[path = "settings_panel_tests.rs"]
 mod tests;
 
 // W2 新增字段（温度/思考模式/API 密钥）单测独立成文件：控制 tests 文件规模，避免
 // lizard 对超大测试文件的函数体合并跨度超过 fn-nloc 门禁。
 #[cfg(test)]
-#[path = "settings_panel_w2_tests.rs"]
 mod tests_w2;
 
 // W2 收尾字段（上下文长度 / 只读工具缓存 / 网关预设）单测独立成文件（同上）。
 #[cfg(test)]
-#[path = "settings_panel_w3_tests.rs"]
 mod tests_w3;
 
 // 外观分区（主题）单测独立成文件（同上）。
 #[cfg(test)]
-#[path = "settings_panel_appearance_tests.rs"]
 mod tests_appearance;
 
 // 会话存储（SQLite）开关单测独立成文件：它是第三组保存（非 user-data 快照）。
 #[cfg(test)]
-#[path = "settings_panel_store_tests.rs"]
 mod tests_store;
 
 // MCP 分区单测独立成文件（同上）：只读信息行 + 两个标量。
 #[cfg(test)]
-#[path = "settings_panel_mcp_tests.rs"]
 mod tests_mcp;
 
 // 只读三栏（连接 / 快捷键 / 本地行为）单测独立成文件（同上）。
 #[cfg(test)]
-#[path = "settings_panel_local_tests.rs"]
 mod tests_local;
 
 // 鼠标支持（行归属 / 命中 / 门禁）单测独立成文件（同上）。
 #[cfg(test)]
-#[path = "settings_panel_mouse_tests.rs"]
 mod tests_mouse;
