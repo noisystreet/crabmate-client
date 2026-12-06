@@ -2,11 +2,11 @@
 //!
 //! 属于 `frontend/src/app/chat/` 域（域划分与目录预算见 `AGENTS.md` 的 Coding Rules 与 `scripts/layout_budget.txt`）；[`ChatSessionSignals`](crate::chat_session_state::ChatSessionSignals) 仍在 crate 根以便与会话模态等共用。
 //!
-//! 直接子文件按用途分组：`chat_image_*`（图片落盘与灯箱）、`composer/`（输入区：`mod.rs` 是原
-//! `composer.rs`，九个叶子已去 `composer_` 前缀）、`composer_stream/` 与 `composer_wires/`（流式回调与接线）、
-//! `scroll*` / `find*` / `stream_*`（滚动、查找、流控）、`transcript/`（transcript 渲染组，模块名保留 `tui_*` 前缀）、
-//! `wire_*`（接线）、`hydrate/`（会话水合组：`conversation_*` / `session_hydrate*` / `workspace_image_hydrate`）、
-//! `upload_plan` / `upload_src`（上传计划与来源）、`actions`（消息动作）。
+//! 顶层只剩「主列 + 消息行」本身（`column*` / `handles` / `message_*` / `user_message_edit` /
+//! `session_storage` / `actions`）与 `wire_*` 之外的编排；按用途分组的目录：
+//! `composer/`（输入区）、`composer_stream/` + `composer_wires/`（流式回调与接线）、
+//! `transcript/`（transcript 渲染）、`hydrate/`（会话水合）、`find/` `scroll/` `stream/`（查找 / 滚动 / 流控）、
+//! `image/`（图片落盘与灯箱）、`upload/`（上传计划与来源）、`wire/`（接线）、`turn_lifecycle/`。
 //!
 //! **`ChatSessionSignals` 故意留在 crate 根**（`crate::chat_session_state`）：它被 9 个域
 //! 共 87 处引用（chat / shell / session / workspace / app_signals / settings / ide / sidebar_nav），
@@ -38,4 +38,4 @@ pub(crate) use handles::ChatComposerWires;
 
 pub(crate) use column::chat_column_view;
 pub(crate) use find::bar::ChatFindBar;
-pub(crate) use hydrate::session_hydrate::bump_session_hydrate_nonce;
+pub(crate) use hydrate::session::bump_session_hydrate_nonce;

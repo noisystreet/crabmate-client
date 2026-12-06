@@ -138,7 +138,7 @@ Client **需要**的能力（验收语言，不是 schema）：
   Playwright 能 mock changelog / 工具卡则补一条；不能替代 Desktop 手测。
   2.2「看 hunk」已落地（#323）：diff 来源是正文首行 `crabmate_tool_output` 的 `files[].unified_diff`
   （AG-UI 面不下发 `structured_preview`，故不依赖它），行模型与切段在 `crabmate-tool-card`、DOM 留在 `frontend`
-  （`tui_diff_render.rs`），超过 40 行收进原生 `<details>`；单测覆盖增删/上下文/hunk、空 patch、非 diff 降级、
+  （`diff_render.rs`），超过 40 行收进原生 `<details>`；单测覆盖增删/上下文/hunk、空 patch、非 diff 降级、
   截断、CRLF 与转义；桌面手测展开 `apply_patch` 卡看着色与折叠，窄屏只看卡内滚动。
 - Wave 2.3：契约 pin 升级后的 mock + 一次真实 `serve` 还原手测（步骤进 [`shell_smoke_runbook.md`](./shell_smoke_runbook.md)）。
 - Wave 3：手测提交不把密钥写进 commit message UI 日志。

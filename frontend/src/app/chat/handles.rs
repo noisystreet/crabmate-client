@@ -128,7 +128,7 @@ pub(crate) struct ChatMessagesPaneSignals {
     pub ide_open_file: IdeOpenFileBridgeSignals,
 }
 
-/// 主列查找高亮（缩短 [`super::transcript::tui_stream_view::ChatTuiStreamView`] 形参）。
+/// 主列查找高亮（缩短 [`super::transcript::stream_view::ChatTuiStreamView`] 形参）。
 #[derive(Clone, Copy)]
 pub(crate) struct ChatFindOverlaySignals {
     pub query: RwSignal<String>,

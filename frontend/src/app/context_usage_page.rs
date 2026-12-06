@@ -6,7 +6,7 @@
 
 use leptos::prelude::*;
 
-use crate::app::chat::hydrate::conversation_hydrate::TiktokenPromptTokensSnapshot;
+use crate::app::chat::hydrate::conversation::TiktokenPromptTokensSnapshot;
 use crate::chat_session_state::ChatSessionSignals;
 use crate::i18n::{self, Locale};
 use crate::icon::icon_chevron_left;

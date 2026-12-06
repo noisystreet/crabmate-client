@@ -7,8 +7,8 @@ use std::rc::Rc;
 
 use leptos::prelude::*;
 
-use crate::app::chat::hydrate::conversation_hydrate::TiktokenPromptTokensSnapshot;
-use crate::app::chat::hydrate::conversation_prompt_tokens_apply::apply_conversation_prompt_tokens_from_sse;
+use crate::app::chat::hydrate::conversation::TiktokenPromptTokensSnapshot;
+use crate::app::chat::hydrate::prompt_tokens_apply::apply_conversation_prompt_tokens_from_sse;
 
 use super::super::super::context::ChatStreamCallbackCtx;
 

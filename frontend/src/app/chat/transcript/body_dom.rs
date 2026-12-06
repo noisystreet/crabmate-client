@@ -6,7 +6,7 @@ use std::sync::Arc;
 
 use wasm_bindgen::JsCast;
 
-use super::tui_line_markdown::{
+use super::line_markdown::{
     open_active_block_class, open_block_is_fence_buffer, render_open_active_html,
 };
 

@@ -12,7 +12,7 @@ use crate::api::fetch_workspace;
 use crate::api::user_data::{put_current_web_sessions, put_current_web_sessions_keepalive};
 use crate::chat_session_state::ChatSessionSignals;
 
-use super::hydrate::session_hydrate::bump_session_hydrate_nonce;
+use super::hydrate::session::bump_session_hydrate_nonce;
 use crate::api::client_llm_storage::hydrate_client_llm_from_server;
 use crate::app::session::workspace_partition::{
     prepare_cold_start_session_list, record_memory_sessions_partition,

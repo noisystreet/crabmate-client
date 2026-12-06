@@ -6,7 +6,7 @@
 use leptos::prelude::*;
 
 use crate::api::load_client_llm_text_fields_from_storage;
-use crate::app::chat::hydrate::conversation_hydrate::TiktokenPromptTokensSnapshot;
+use crate::app::chat::hydrate::conversation::TiktokenPromptTokensSnapshot;
 use crate::app_prefs::{
     status_bar_context_used_tokens_without_hydrate, status_bar_effective_llm_context_tokens,
 };
@@ -21,7 +21,7 @@ use crabmate_client_api::context_axis::{
 };
 /// 轴线与紧凑 token 文本已下沉到 `crabmate_client_api::context_axis`（S11，与 TUI 共用同一口径）。
 /// 这里 re-export，保住 `crate::app::shell::status::context::…` 的既有引用路径（`context_usage_page`、
-/// `chat::transcript::tui_body_chunks` 等）。
+/// `chat::transcript::body_chunks` 等）。
 pub(crate) use crabmate_client_api::context_axis::{
     ContextAxis, context_axis_used_pct, context_value_text, format_compact_cap_tokens,
     format_compact_tokens,

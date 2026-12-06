@@ -2,7 +2,7 @@
 
 由聊天 Markdown 模块体检整理。修复后逐项勾选（`- [x]`）或移除。
 
-**范围**：`frontend/src/markdown.rs`（normalize → pulldown-cmark → ammonia）、`frontend/src/markdown/sanitize.rs`（任务列表 / `language-*` 白名单）、`frontend/src/app/chat/transcript/tui_line_markdown.rs`（流式按块冻结）、`frontend/src/message_render.rs`、`frontend/styles/layout-chat.css`（`.chat-tui-line` / `.msg-md-prose`）。变更集模态与聊天主列共用 `to_safe_html`；闭合 transcript 块已复用 `.msg-md-prose`。
+**范围**：`frontend/src/markdown.rs`（normalize → pulldown-cmark → ammonia）、`frontend/src/markdown/sanitize.rs`（任务列表 / `language-*` 白名单）、`frontend/src/app/chat/transcript/line_markdown.rs`（流式按块冻结）、`frontend/src/message_render.rs`、`frontend/styles/layout-chat.css`（`.chat-tui-line` / `.msg-md-prose`）。变更集模态与聊天主列共用 `to_safe_html`；闭合 transcript 块已复用 `.msg-md-prose`。
 
 **非目标**（不要当缺口做）：
 
@@ -32,10 +32,10 @@
 
 ## P1 · 体验缺口
 
-- [x] **闭合代码块 UX**：无语法高亮、无语言标签、不能单块复制（整条消息可复制，见 `tui_actions_bar.rs`）。IDE 已有 `ide_syntax_highlight.rs` / CodeMirror，聊天 `pre`/`code` 未用。先做语言标签 + Copy；高亮第二步，控制 WASM 体积。依赖 P0 的 `language-*` 白名单。
+- [x] **闭合代码块 UX**：无语法高亮、无语言标签、不能单块复制（整条消息可复制，见 `actions_bar.rs`）。IDE 已有 `ide_syntax_highlight.rs` / CodeMirror，聊天 `pre`/`code` 未用。先做语言标签 + Copy；高亮第二步，控制 WASM 体积。依赖 P0 的 `language-*` 白名单。
   - 落地：`markdown/code_block.rs` 在净化后包 `md-code-block` 工具条；点击 `[data-md-copy-code]` 复制 `pre` 文本（聊天 transcript 与变更集模态）。高亮仍不做。
-- [x] **裸 URL 自动成链**：正文中的 `http://` / `https://` 收成 `<a target=_blank>`（`frontend/src/markdown/autolink.rs`）；scheme 大小写不敏感；中文路径与 `http://[::1]/` 保留；行内 code、围栏、已有 Markdown 链接内不处理；`javascript:` 不成链。流式活跃行同样生效。关 Markdown 时不成链。测试见 `markdown.rs` / `autolink.rs` / `tui_line_markdown.rs`。
-- [x] **流式行内斜体与 Markdown 链接**：`tui_line_markdown.rs` 的 `stream_inline_safe_html` 只处理成对 `**` / `` ` `` / `~~` 与裸 URL。扩展扫描：`*em*` / `_em_`、已成对 `[text]` + `(…)`；半截标记保持转义字面量。测试对齐现有「半截 `**` 不着色」约定。
+- [x] **裸 URL 自动成链**：正文中的 `http://` / `https://` 收成 `<a target=_blank>`（`frontend/src/markdown/autolink.rs`）；scheme 大小写不敏感；中文路径与 `http://[::1]/` 保留；行内 code、围栏、已有 Markdown 链接内不处理；`javascript:` 不成链。流式活跃行同样生效。关 Markdown 时不成链。测试见 `markdown.rs` / `autolink.rs` / `line_markdown.rs`。
+- [x] **流式行内斜体与 Markdown 链接**：`line_markdown.rs` 的 `stream_inline_safe_html` 只处理成对 `**` / `` ` `` / `~~` 与裸 URL。扩展扫描：`*em*` / `_em_`、已成对 `[text]` + `(…)`；半截标记保持转义字面量。测试对齐现有「半截 `**` 不着色」约定。
   - 落地：`markdown/stream_inline.rs`；`_em_` 避开 `snake_case`；流式链接只接受 `http(s)`。
 - [x] **流式围栏只认 \`\`\`**：`is_fence_marker` / `open_block_is_fence_buffer` 只看 \`\`\`；CommonMark 的 `~~~` 未闭合时不会走纯文本缓冲。识别 `~~~`，闭合后仍走 `to_safe_html`。
 - [x] **引用不成块**：`BlockKind` 只有 Paragraph / Table / List；`>` 引用当段落，可能和后文粘在同一 pending。增加 Blockquote，空行或类型切换时单独冻结。
@@ -63,6 +63,6 @@
 
 ## 验证
 
-- 单元：`frontend/src/markdown.rs`、`tui_line_markdown.rs` 现有 `#[test]` / wasm-bindgen 测试扩覆盖
+- 单元：`frontend/src/markdown.rs`、`line_markdown.rs` 现有 `#[test]` / wasm-bindgen 测试扩覆盖
 - 手测：助手流式输出含表格、任务列表、围栏、引用、链接；开关 `markdown_render=false` 仍纯文本转义
 - 样式：同一段 Markdown 在聊天 transcript 与变更集模态上标题/代码/引用观感一致

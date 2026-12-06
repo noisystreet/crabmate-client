@@ -85,7 +85,7 @@ Leptos 视图），已就地豁免。
 
 - [ ] composer `resize: vertical` 与 autosize 两个高度机制打架：`frontend/styles/layout-chat.css`、`frontend/src/app/chat/composer/input_stack.rs`。
 
-- [ ] transcript 整区 `aria-live="polite"`，工具行频繁 status 更新持续触发读屏播报（权衡项）：`frontend/src/app/chat/transcript/tui_stream_view.rs`。
+- [ ] transcript 整区 `aria-live="polite"`，工具行频繁 status 更新持续触发读屏播报（权衡项）：`frontend/src/app/chat/transcript/stream_view.rs`。
 
 - [ ] 文件树不支持树内拖拽移动（能力矩阵未承诺，可选增强）：`frontend/src/app/workspace/file_drop.rs`。
 

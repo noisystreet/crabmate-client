@@ -26,8 +26,8 @@ use super::scroll::shell::{
     on_messages_stick_scroll_event, on_messages_wheel_follow_intent, scroll_gap_px,
     stick_content_root,
 };
-use super::transcript::tui_actions_bar::TuiTurnActionHandlers;
-use super::transcript::tui_stream_view::ChatTuiStreamView;
+use super::transcript::actions_bar::TuiTurnActionHandlers;
+use super::transcript::stream_view::ChatTuiStreamView;
 use super::user_message_edit::UserMessageEdit;
 use crate::app::session::ops::flush_composer_draft_to_session;
 use crate::chat_session_state::ChatSessionSignals;
