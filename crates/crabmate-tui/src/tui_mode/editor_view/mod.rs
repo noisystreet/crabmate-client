@@ -25,11 +25,9 @@ use crate::serve::{FILE_VIEW_MAX_LINES, WorkspaceFile};
 // 文件内查找（`Ctrl+F`）单独成文件，理由与 `editor_md` 相同：本文件与 `md.rs` 都贴着
 // `fn-nloc` 的 920 行/文件门禁。挂在这里（而不是 `mod.rs`）也是这个原因 —— `mod.rs`
 // 只剩几行余量。
-#[path = "editor_find.rs"]
 pub(super) mod editor_find;
 
 // 词法分类器（issue #510 的 P1）：纯逻辑，挂在这里而不是 `mod.rs`——后者只剩 0 行余量。
-#[path = "editor_hl.rs"]
 pub(super) mod editor_hl;
 
 use self::editor_find::FindState;
@@ -882,5 +880,4 @@ fn normalize_rel(raw: &str) -> String {
 // 单测单独成文件：本文件要同时守住 920 行/文件与「查找别挤进来」两条门禁，而这一块测试
 // 只是读状态、与渲染无关（`#[path]` 只换文件，模块路径仍是 `editor_view::tests`）。
 #[cfg(test)]
-#[path = "editor_view_tests.rs"]
 mod tests;
