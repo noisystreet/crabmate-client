@@ -83,6 +83,18 @@ frontend & tui (serve/) ──┴── crabmate（protocol feature；crates.io 
 「焦点在列表」而不是「焦点在对话区」（塞进 `Chat` 会让输入框里按 `Delete` 变成删会话），
 说明页把它并进「对话」显示即可，分发不能合并。
 
+**接入进度（#649）**：TUI 的顶层热键已改查表 —— `tui_mode/hotkeys.rs::of()` 现在只做
+「crossterm 事件 → `Chord`」的归一，再 `keymap::lookup(chord, Scope::Global, Surface::Tui)`，
+最后经 `Intent → TopHotkey` 映射落到具体热键（原来的 10 臂 `match` 链已删，键位选择的
+理由随条目搬进表）。四条守卫钉住覆盖：表里 Global+TUI 的每条键都要有 `TopHotkey`、
+**每条 chord（含别名 `Ctrl+N`）都要能按出自己的热键**、每个 `TopHotkey` 都要能按出来，
+外加一条专门钉 `F6 → 设置面板` —— `F6` 是唯一走 `is_settings_open_key` 特例的条目（表的
+精确匹配表达不了「含 F6 但不含 Ctrl」），所以它必须单独守，否则遍历用例即使在也证明不了
+「表里还有 F6」。`is_ctrl_*` / `is_alt_enter` 那批**仍是 `contains`
+语义的宽松判定**（`Ctrl+Shift+C` 也算取消回合），与表的精确匹配不同源 —— 合并它们会改变
+行为，留给后续一并评估；`TOP_DOCS` 的键位列同样还没派生（措辞与键位仍各写一份），
+两项都在 #649 里记账。
+
 ---
 
 ## 3. 拟建布局
