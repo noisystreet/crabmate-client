@@ -9,9 +9,9 @@ use leptos::task::spawn_local;
 use gloo_timers::future::TimeoutFuture;
 use web_sys::HtmlTextAreaElement;
 
+use crate::app::session::sync::SessionSyncState;
 use crate::chat_session_state::ChatSessionSignals;
 use crate::clarification_form::PendingClarificationForm;
-use crate::session_sync::SessionSyncState;
 use crate::storage::ChatSession;
 
 use super::composer_image_upload::clear_chat_image_uploads;

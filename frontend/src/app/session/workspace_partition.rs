@@ -262,7 +262,7 @@ pub fn apply_empty_session_in_memory(
     chat.clear_stream_resume_handles();
     chat.stream_text_overlay.set(None);
     chat.session_sync
-        .set(crate::session_sync::SessionSyncState::local_only());
+        .set(crate::app::session::sync::SessionSyncState::local_only());
     chat.reasoning_preserved.set(HashMap::new());
     chat.session_hydrate_nonce
         .update(|n| *n = n.wrapping_add(1));
@@ -375,7 +375,7 @@ fn commit_partition_sessions(
     chat.clear_stream_resume_handles();
     chat.stream_text_overlay.set(None);
     chat.session_sync
-        .set(crate::session_sync::SessionSyncState::local_only());
+        .set(crate::app::session::sync::SessionSyncState::local_only());
     chat.reasoning_preserved.set(HashMap::new());
     chat.session_hydrate_nonce
         .update(|n| *n = n.wrapping_add(1));

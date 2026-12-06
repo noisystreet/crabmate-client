@@ -11,10 +11,10 @@ use leptos::prelude::*;
 use leptos_dom::helpers::request_animation_frame;
 use wasm_bindgen::JsCast;
 
+use crate::app::session::ops::{make_message_id, message_created_ms, patch_active_session};
 use crate::chat_session_state::ChatSessionSignals;
 use crate::i18n::{self, Locale};
 use crate::icon::icon_chevron_down;
-use crate::session_ops::{make_message_id, message_created_ms, patch_active_session};
 use crate::storage::StoredMessage;
 
 const MODES: [(&str, &str); 3] = [("ask", "Ask"), ("plan", "Plan"), ("act", "Act")];

@@ -11,14 +11,14 @@ use crate::api::{
     post_workspace_clone_stream,
 };
 use crate::app::focusable_menu::{FocusableModalBackdrop, FocusableModalPanel};
+use crate::app::session::workspace_partition::{
+    begin_workspace_session_persist_block, clear_workspace_session_persist_block,
+};
 use crate::app::workspace::root_actions::{
     WorkspaceRootPickHandle, WorkspaceSessionHandoff, finish_workspace_root_ui,
     flush_current_workspace_sessions, workspace_inputs_blocked,
 };
 use crate::i18n::{self, Locale};
-use crate::session_workspace_partition::{
-    begin_workspace_session_persist_block, clear_workspace_session_persist_block,
-};
 
 use parts::{CloneFormViewSignals, WorkspaceCloneFormBody, WorkspaceCloneProgressBody};
 

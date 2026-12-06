@@ -7,6 +7,9 @@ use leptos::prelude::*;
 use leptos::task::spawn_local;
 
 use crate::api::post_workspace_project;
+use crate::app::session::workspace_partition::{
+    begin_workspace_session_persist_block, clear_workspace_session_persist_block,
+};
 use crate::app::workspace::panel_state::WorkspacePanelSignals;
 use crate::app::workspace::root_actions::{
     WorkspaceSessionHandoff, finish_workspace_root_ui, flush_current_workspace_sessions,
@@ -14,9 +17,6 @@ use crate::app::workspace::root_actions::{
 use crate::app_prefs::SidePanelView;
 use crate::chat_session_state::ChatSessionSignals;
 use crate::i18n::{self, Locale};
-use crate::session_workspace_partition::{
-    begin_workspace_session_persist_block, clear_workspace_session_persist_block,
-};
 
 #[derive(Clone, Copy)]
 pub(crate) struct WorkspaceProjectOpenArgs {

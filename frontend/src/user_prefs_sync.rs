@@ -79,7 +79,7 @@ pub fn build_prefs_dto(app: &AppSignals) -> UserPrefsDto {
         session_ui_font: Some(app.shell_ui.session_ui_font.get_untracked()),
         session_chat_font: Some(app.shell_ui.session_chat_font.get_untracked()),
         session_chat_font_size: Some(
-            crate::session_typography_prefs::clamp_session_chat_font_size(
+            crate::app::session::typography_prefs::clamp_session_chat_font_size(
                 app.shell_ui.session_chat_font_size.get_untracked(),
             ) as u32,
         ),
@@ -169,19 +169,19 @@ fn apply_shell_chrome_prefs(app: &AppSignals, dto: &UserPrefsDto) {
 
 fn apply_session_typography_prefs(app: &AppSignals, dto: &UserPrefsDto) {
     if let Some(ref f) = dto.session_ui_font {
-        app.shell_ui.session_ui_font.set(
-            crate::session_typography_prefs::normalize_session_ui_font(f),
-        );
+        app.shell_ui
+            .session_ui_font
+            .set(crate::app::session::typography_prefs::normalize_session_ui_font(f));
     }
     if let Some(ref f) = dto.session_chat_font {
         app.shell_ui
             .session_chat_font
-            .set(crate::session_typography_prefs::normalize_session_chat_font(f));
+            .set(crate::app::session::typography_prefs::normalize_session_chat_font(f));
     }
     if let Some(n) = dto.session_chat_font_size {
         app.shell_ui
             .session_chat_font_size
-            .set(crate::session_typography_prefs::clamp_session_chat_font_size(n as f64));
+            .set(crate::app::session::typography_prefs::clamp_session_chat_font_size(n as f64));
     }
 }
 

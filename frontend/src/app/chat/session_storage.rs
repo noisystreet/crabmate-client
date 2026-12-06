@@ -14,10 +14,10 @@ use crate::chat_session_state::ChatSessionSignals;
 
 use super::session_hydrate::bump_session_hydrate_nonce;
 use crate::api::client_llm_storage::hydrate_client_llm_from_server;
-use crate::i18n::Locale;
-use crate::session_workspace_partition::{
+use crate::app::session::workspace_partition::{
     prepare_cold_start_session_list, record_memory_sessions_partition,
 };
+use crate::i18n::Locale;
 use crate::stream_text_overlay::sessions_snapshot_with_stream_overlay_merged;
 use crate::user_data_bootstrap::load_web_sessions_on;
 use crate::user_prefs_sync::wire_load_user_prefs_from_server;
@@ -27,8 +27,8 @@ const PERSIST_SESSIONS_DEBOUNCE_MS: u32 = 400;
 
 /// 流结束后立即发起一次可跨页面刷新的持久化；常规变更仍由防抖 Effect 兜底。
 pub(crate) fn persist_chat_sessions_at_stream_end(chat: ChatSessionSignals, loc: Locale) {
-    use crate::session_workspace_partition::{session_persist_epoch, session_persist_put_ok};
-    if !crate::session_workspace_partition::session_persist_allowed() {
+    use crate::app::session::workspace_partition::{session_persist_epoch, session_persist_put_ok};
+    if !crate::app::session::workspace_partition::session_persist_allowed() {
         return;
     }
     let epoch = session_persist_epoch();
@@ -156,10 +156,10 @@ pub fn wire_persist_chat_sessions(
             if !initialized.get_untracked() {
                 return;
             }
-            use crate::session_workspace_partition::{
+            use crate::app::session::workspace_partition::{
                 session_persist_epoch, session_persist_put_ok,
             };
-            if !crate::session_workspace_partition::session_persist_allowed() {
+            if !crate::app::session::workspace_partition::session_persist_allowed() {
                 return;
             }
             let epoch = session_persist_epoch();

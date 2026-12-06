@@ -83,7 +83,7 @@ fn tui_role_label(message: &StoredMessage, locale: Locale) -> String {
     {
         return String::new();
     }
-    crate::session_ops::message_role_label(message, locale).to_string()
+    crate::app::session::ops::message_role_label(message, locale).to_string()
 }
 
 fn tui_turn_role_class(message: &StoredMessage) -> &'static str {

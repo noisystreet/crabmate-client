@@ -5,11 +5,11 @@ use wasm_bindgen::JsCast;
 use wasm_bindgen_futures::{JsFuture, spawn_local};
 use web_sys::{HtmlElement, Node};
 
-use crate::chat_session_state::ChatSessionSignals;
-use crate::session_export::{
+use crate::app::session::export::{
     export_filename_stem, session_to_export_file, session_to_markdown, trigger_download,
 };
-use crate::session_sync::SessionSyncState;
+use crate::app::session::sync::SessionSyncState;
+use crate::chat_session_state::ChatSessionSignals;
 use crate::storage::{
     ChatSession, DEFAULT_CHAT_SESSION_TITLE, StoredMessage, ensure_at_least_one, make_session_id,
 };
@@ -41,7 +41,7 @@ fn apply_delete_session(
     sessions: RwSignal<Vec<ChatSession>>,
     active_id: RwSignal<String>,
     draft: RwSignal<String>,
-    session_sync: RwSignal<crate::session_sync::SessionSyncState>,
+    session_sync: RwSignal<crate::app::session::sync::SessionSyncState>,
     stream_transport: RwSignal<crate::chat_session_state::ChatStreamTransport>,
     id: &str,
     locale: crate::i18n::Locale,
@@ -82,7 +82,7 @@ fn apply_delete_session(
                 .with(|l| l.iter().find(|s| s.id == def_id).map(|s| s.draft.clone()))
                 .unwrap_or_default(),
         );
-        session_sync.set(crate::session_sync::SessionSyncState::local_only());
+        session_sync.set(crate::app::session::sync::SessionSyncState::local_only());
         return;
     }
     if was_active {
@@ -93,7 +93,7 @@ fn apply_delete_session(
                 .with(|l| l.iter().find(|s| s.id == pick).map(|s| s.draft.clone()))
                 .unwrap_or_default(),
         );
-        session_sync.set(crate::session_sync::SessionSyncState::local_only());
+        session_sync.set(crate::app::session::sync::SessionSyncState::local_only());
     }
 }
 
@@ -291,7 +291,7 @@ pub fn export_session_json_for_id(
         apply_assistant_display_filters,
         include_turn_context_inject,
     );
-    let Ok(json) = crate::session_export::display_session_to_json_pretty(&file) else {
+    let Ok(json) = crate::app::session::export::display_session_to_json_pretty(&file) else {
         return;
     };
     let stem = export_filename_stem("chat_export");
@@ -378,7 +378,7 @@ pub fn delete_session_after_confirm(
     sessions: RwSignal<Vec<ChatSession>>,
     active_id: RwSignal<String>,
     draft: RwSignal<String>,
-    session_sync: RwSignal<crate::session_sync::SessionSyncState>,
+    session_sync: RwSignal<crate::app::session::sync::SessionSyncState>,
     stream_transport: RwSignal<crate::chat_session_state::ChatStreamTransport>,
     id: &str,
     locale: crate::i18n::Locale,
@@ -422,7 +422,7 @@ pub fn delete_session_immediate(
     sessions: RwSignal<Vec<ChatSession>>,
     active_id: RwSignal<String>,
     draft: RwSignal<String>,
-    session_sync: RwSignal<crate::session_sync::SessionSyncState>,
+    session_sync: RwSignal<crate::app::session::sync::SessionSyncState>,
     stream_transport: RwSignal<crate::chat_session_state::ChatStreamTransport>,
     id: &str,
     locale: crate::i18n::Locale,

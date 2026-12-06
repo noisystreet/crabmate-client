@@ -38,8 +38,8 @@ use super::{
     ApprovalSignals, ChatComposerSignals, ConnSignals, LLMSettingsSignals, StatusSignals,
     StreamControlSignals, WorkspaceSignals,
 };
+use crate::app::session::sync::SessionSyncState;
 use crate::chat_session_state::ChatSessionSignals;
-use crate::session_sync::SessionSyncState;
 
 #[derive(Clone)]
 pub struct LaneSignals {

@@ -1,14 +1,14 @@
 use leptos::prelude::*;
 
 use crate::a11y::{aria_current_true_or_false, context_menu_keydown_anchor};
-use crate::chat_session_state::ChatSessionSignals;
-use crate::i18n;
-use crate::session_ops::{SessionContextAnchor, switch_active_session_after_composer_flush};
-use crate::session_search::{
+use crate::app::session::ops::{SessionContextAnchor, switch_active_session_after_composer_flush};
+use crate::app::session::search::{
     MESSAGE_SEARCH_MAX_HITS, MessageSearchHit, collect_message_search_hits, normalize_search_query,
     session_title_matches,
 };
-use crate::session_sort::sorted_sessions_clone;
+use crate::app::session::sort::sorted_sessions_clone;
+use crate::chat_session_state::ChatSessionSignals;
+use crate::i18n;
 use crate::storage::ChatSession;
 
 /// 侧栏会话列表滚动区内共享信号（缩短 [`nav_rail_session_scroll_inner`] 形参列表）。

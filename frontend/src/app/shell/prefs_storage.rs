@@ -14,9 +14,11 @@ use leptos::prelude::*;
 use wasm_bindgen::JsCast;
 
 use crate::app::app_signals::AppSignals;
+use crate::app::session::typography_prefs::{
+    session_chat_font_stack_css, session_ui_font_stack_css,
+};
 use crate::app_prefs::{DEFAULT_SIDE_WIDTH, SidePanelView};
 use crate::i18n::Locale;
-use crate::session_typography_prefs::{session_chat_font_stack_css, session_ui_font_stack_css};
 
 /// 首屏默认（真实偏好由 [`crate::user_prefs_sync::wire_load_user_prefs_from_server`] 异步覆盖）。
 #[derive(Clone)]
@@ -138,7 +140,8 @@ pub(crate) fn read_shell_ui_initial_snapshot() -> ShellUiInitialSnapshot {
         editor_layout_mode: false,
         session_ui_font: "default".to_string(),
         session_chat_font: "default".to_string(),
-        session_chat_font_size: crate::session_typography_prefs::DEFAULT_SESSION_CHAT_FONT_SIZE,
+        session_chat_font_size:
+            crate::app::session::typography_prefs::DEFAULT_SESSION_CHAT_FONT_SIZE,
     }
 }
 
@@ -162,9 +165,10 @@ pub(crate) fn persist_session_typography_to_storage_and_dom(
     chat_slug: &str,
     chat_font_size_px: f64,
 ) {
-    let ui = crate::session_typography_prefs::normalize_session_ui_font(ui_slug);
-    let chat = crate::session_typography_prefs::normalize_session_chat_font(chat_slug);
-    let size = crate::session_typography_prefs::clamp_session_chat_font_size(chat_font_size_px);
+    let ui = crate::app::session::typography_prefs::normalize_session_ui_font(ui_slug);
+    let chat = crate::app::session::typography_prefs::normalize_session_chat_font(chat_slug);
+    let size =
+        crate::app::session::typography_prefs::clamp_session_chat_font_size(chat_font_size_px);
     let Some(doc) = web_sys::window().and_then(|w| w.document()) else {
         return;
     };

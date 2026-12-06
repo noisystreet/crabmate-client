@@ -2,12 +2,12 @@
 
 use leptos::prelude::*;
 
+use crate::app::session::ops::{
+    make_message_id, message_created_ms, patch_active_session, title_from_user_prompt,
+};
 use crate::chat_session_state::ChatSessionSignals;
 use crate::i18n;
 use crate::i18n::Locale;
-use crate::session_ops::{
-    make_message_id, message_created_ms, patch_active_session, title_from_user_prompt,
-};
 use crate::storage::{StoredMessage, StoredMessageState};
 
 use super::super::composer_stream::AttachChatStreamArc;

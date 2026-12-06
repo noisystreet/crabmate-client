@@ -19,9 +19,9 @@ use std::sync::Arc;
 use leptos::html::Div;
 use leptos::prelude::*;
 
+use crate::app::session::ops::SessionContextAnchor;
 use crate::chat_session_state::ChatStreamBusyMemos;
 use crate::i18n::Locale;
-use crate::session_ops::SessionContextAnchor;
 use crate::sse_dispatch::ThinkingTraceInfo;
 
 use crate::app_prefs::SidePanelView;

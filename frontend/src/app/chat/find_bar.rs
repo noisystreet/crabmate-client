@@ -4,10 +4,10 @@ use leptos::prelude::*;
 use leptos_dom::helpers::event_target_value;
 
 use crate::a11y::{capture_focus, restore_focus_to};
+use crate::app::session::search::scroll_message_into_view;
 use crate::app::shell::runtime_context::expect_chat_shell_ctx;
 use crate::i18n::{self, Locale};
 use crate::icon::{icon_arrow_down, icon_arrow_up, icon_x};
-use crate::session_search::scroll_message_into_view;
 
 use super::composer_slash_menu::keydown_is_ime_composing;
 

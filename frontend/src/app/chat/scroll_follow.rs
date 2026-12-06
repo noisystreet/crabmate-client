@@ -15,8 +15,8 @@ use leptos_dom::helpers::request_animation_frame;
 use std::cell::Cell;
 
 use crate::app::chat::scroll_shell::{ChatScrollShellSignals, stick_pin, stick_unpin};
+use crate::app::session::ops::messages_scroller_has_non_collapsed_selection;
 use crate::chat_session_state::ChatSessionSignals;
-use crate::session_ops::messages_scroller_has_non_collapsed_selection;
 use crate::storage::ChatSession;
 
 thread_local! {

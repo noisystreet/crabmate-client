@@ -7,7 +7,7 @@ use leptos::task::spawn_local;
 
 use gloo_timers::future::TimeoutFuture;
 
-use crate::session_search::scroll_message_into_view;
+use crate::app::session::search::scroll_message_into_view;
 
 /// 侧栏「在消息中打开」后滚动到对应气泡。
 pub(crate) fn wire_focus_message_after_nav(focus_message_id_after_nav: RwSignal<Option<String>>) {

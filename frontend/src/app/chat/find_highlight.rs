@@ -3,7 +3,7 @@
 use wasm_bindgen::JsCast;
 use web_sys::{Element, HtmlElement, Node, Text};
 
-use crate::session_search::is_safe_dom_token;
+use crate::app::session::search::is_safe_dom_token;
 
 const MARK_CLASS: &str = "chat-find-mark";
 const MARK_CURRENT_CLASS: &str = "chat-find-mark--current";

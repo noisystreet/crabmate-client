@@ -22,6 +22,7 @@ pub(crate) mod lane_actions;
 mod lane_hotkeys;
 mod lane_view;
 mod layout_toggle_hotkey;
+pub(crate) mod session;
 mod session_list_modal;
 pub(crate) mod session_mode_defaults;
 mod settings;

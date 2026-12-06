@@ -32,6 +32,7 @@ use leptos::prelude::*;
 use leptos::task::spawn_local;
 
 use crate::app::app_bootstrap_phase::AppBootstrapPhase;
+use crate::app::session::ops::title_from_user_prompt;
 use crate::app::shell::status::tasks_state::StatusTasksSignals;
 use crate::app_prefs::status_bar_selected_agent_role_from_persisted;
 use crate::chat_session_state::ChatSessionSignals;
@@ -41,7 +42,6 @@ use crate::conversation_hydrate::{
 use crate::domain::session::restore_reasoning_texts;
 use crate::i18n::{self, Locale};
 use crate::message_loading::messages_have_any_loading;
-use crate::session_ops::title_from_user_prompt;
 use crate::storage::{
     CURRENT_LAYOUT_SCHEMA_VERSION, ChatSession, LEGACY_LAYOUT_SCHEMA_VERSION, StoredMessage,
 };

@@ -2,7 +2,7 @@
 
 use leptos::prelude::GetUntracked;
 
-use crate::session_ops::{make_message_id, message_created_ms};
+use crate::app::session::ops::{make_message_id, message_created_ms};
 use crate::storage::{StoredMessage, StoredMessageState};
 use crate::stream_text_overlay::stream_overlay_merged_text_reasoning_owned;
 

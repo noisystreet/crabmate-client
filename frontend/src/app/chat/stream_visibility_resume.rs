@@ -120,7 +120,7 @@ pub(crate) fn wire_stream_visibility_resume(
                 was_hidden.set(true);
                 was_busy_when_hidden.set(looks_stream_busy(chat));
                 // Android 杀进程前尽量落盘（切仓门闩期间跳过，避免误报/串桶）。
-                if crate::session_workspace_partition::session_persist_allowed() {
+                if crate::app::session::workspace_partition::session_persist_allowed() {
                     let loc = locale.get_untracked();
                     leptos::task::spawn_local(async move {
                         let _ =

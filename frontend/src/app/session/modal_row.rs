@@ -3,12 +3,12 @@
 use leptos::prelude::*;
 use leptos_dom::helpers::event_target_value;
 
-use crate::chat_session_state::ChatSessionSignals;
-use crate::i18n::{self, Locale};
-use crate::session_ops::{
+use crate::app::session::ops::{
     delete_session_after_confirm, export_session_json_for_id, export_session_markdown_for_id,
     set_session_pinned, set_session_starred, switch_active_session_after_composer_flush,
 };
+use crate::chat_session_state::ChatSessionSignals;
+use crate::i18n::{self, Locale};
 
 /// 「管理会话」模态单行所需字段（缩短 [`SessionModalRow`] 形参列表；勿命名为 `*Props`，与 Leptos 组件宏生成类型冲突）。
 #[derive(Clone)]

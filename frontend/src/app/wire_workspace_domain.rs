@@ -5,8 +5,8 @@ use std::sync::Arc;
 use leptos::html::Div;
 use leptos::prelude::*;
 
+use crate::app::session::sync::SessionSyncState;
 use crate::app_prefs::SidePanelView;
-use crate::session_sync::SessionSyncState;
 
 use super::changelist_modal::ChangelistModalBodyState;
 

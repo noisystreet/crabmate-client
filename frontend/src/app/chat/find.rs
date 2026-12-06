@@ -5,9 +5,9 @@ use leptos::task::spawn_local;
 
 use gloo_timers::future::TimeoutFuture;
 
+use crate::app::session::search::{normalize_search_query, scroll_message_into_view};
 use crate::chat_session_state::ChatSessionSignals;
 use crate::i18n::Locale;
-use crate::session_search::{normalize_search_query, scroll_message_into_view};
 use crate::stream_text_overlay::message_text_for_display_including_stream_overlay;
 
 #[allow(clippy::too_many_arguments)]

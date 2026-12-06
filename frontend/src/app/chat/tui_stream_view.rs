@@ -26,10 +26,10 @@ use super::user_message_edit::{
     UserEditClick, mount_user_message_editor, try_handle_user_edit_click, try_sync_user_edit_draft,
 };
 use crate::api::post_tool_job_cancel;
+use crate::app::session::ops::set_user_message_text;
 use crate::chat_session_state::ChatSessionSignals;
 use crate::i18n::{self, Locale};
 use crate::md_code_copy::try_copy_md_code_block;
-use crate::session_ops::set_user_message_text;
 use std::collections::HashSet;
 
 /// 思维链折叠块 summary 点击：记录该 message 的**手动展开状态**（原生 `<details>` 已自行切换，
