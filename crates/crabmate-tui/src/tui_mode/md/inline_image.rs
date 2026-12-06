@@ -10,7 +10,7 @@
 //! 看着像漏渲染。
 
 use super::*;
-use crate::tui_mode::md::md_links::{link_style, push_plain_with_urls};
+use crate::tui_mode::md::links::{link_style, push_plain_with_urls};
 
 /// 行内片段：普通文本，或一张图（只保留 alt）。
 enum InlinePiece<'a> {

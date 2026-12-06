@@ -81,5 +81,5 @@ fn trim_blank_edges<'a>(body: &'a [&'a str]) -> &'a [&'a str] {
 }
 
 #[cfg(test)]
-#[path = "md_fence_tests.rs"]
+#[path = "fence_tests.rs"]
 mod tests;

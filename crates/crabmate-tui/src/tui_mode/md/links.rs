@@ -254,7 +254,7 @@ pub(super) fn link_style(pal: &Palette) -> Style {
 ///
 /// **只该用在行内纯文本上**：行内代码（`` `https://x` ``）与代码块是人写给机器看的
 /// 字面量，不该变成可点目标；表格单元格走的是同一条字符流，列宽压缩与「`…` 之后
-/// 不再有热区」都在 `md_table` 里一次做完（见 `truncate_cell` 的 `clip_links`）。
+/// 不再有热区」都在 `table` 里一次做完（见 `truncate_cell` 的 `clip_links`）。
 pub(super) fn push_plain_with_urls(
     out: &mut PartChars,
     text_st: Style,

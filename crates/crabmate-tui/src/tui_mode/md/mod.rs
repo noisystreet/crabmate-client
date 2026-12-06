@@ -28,19 +28,18 @@ pub(crate) fn md_span_style(span: &InlineSpan, pal: &Palette) -> Style {
             }
         }
         InlineSpan::Strike(_) => Style::new().add_modifier(Modifier::CROSSED_OUT),
-        // 样式在 `md_links::link_style` 单源：裸 URL 也要走这条（见 `md_image` 的
+        // 样式在 `links::link_style` 单源：裸 URL 也要走这条（见 `md_image` 的
         // 文本分支），两处各写一遍迟早分叉。
-        InlineSpan::Link { .. } => md_links::link_style(pal),
+        InlineSpan::Link { .. } => links::link_style(pal),
     }
 }
 
 // 链接（URL 随字符流走 + 折行后的屏幕列）单独成文件：本文件贴着 920 行门禁，
 // 而这块自成一套（字符容器 + 列换算），与「markdown 怎么解析」关系松散。
-#[path = "md_links.rs"]
-mod md_links;
+mod links;
 #[cfg(test)]
-pub(crate) use md_links::wrap_styled_chars;
-pub(crate) use md_links::{PartChars, WrappedRow, remap_links, wrap_styled_rows};
+pub(crate) use links::wrap_styled_chars;
+pub(crate) use links::{PartChars, WrappedRow, remap_links, wrap_styled_rows};
 
 /// 片段文本（Link 取展示文本）。
 fn span_text(span: &InlineSpan) -> &str {
@@ -794,25 +793,20 @@ pub(crate) fn styled_row_spans(
 }
 
 // 表格渲染拆到独立文件：`md.rs` 贴着 920 行门禁，且表格要跨行收集（见文件头注释）。
-#[path = "md_table.rs"]
 mod table;
 
-// 行内图片降级（`![alt](url)` → `[图] alt`）单独成文件：见 md_image.rs 头注释。
-#[path = "md_image.rs"]
+// 行内图片降级（`![alt](url)` → `[图] alt`）单独成文件：见 inline_image.rs 头注释。
 mod inline_image;
 
-// 围栏块提取（`/copy code [n]`，issue #428）单独成文件：见 md_fence.rs 头注释。
+// 围栏块提取（`/copy code [n]`，issue #428）单独成文件：见 fence.rs 头注释。
 // 放在 md.rs 里而不是 clipboard.rs：围栏状态机（`is_fence_switch` / `fence_lang`）在
 // 本文件，两处各写一套就会在混合 ``` / ~~~ 的正文里判出不同的块。
-#[path = "md_fence.rs"]
-mod md_fence;
-pub(crate) use md_fence::{FencedBlock, block_from_end, fenced_blocks};
+mod fence;
+pub(crate) use fence::{FencedBlock, block_from_end, fenced_blocks};
 
 // 测试拆到独立文件：避免 lizard 函数体合并跨度超 fn-nloc 门禁（同 render / settings_panel 惯例）。
 #[cfg(test)]
-#[path = "md_tests.rs"]
 mod tests;
 
 #[cfg(test)]
-#[path = "md_marker_tests.rs"]
 mod tests_marker;
