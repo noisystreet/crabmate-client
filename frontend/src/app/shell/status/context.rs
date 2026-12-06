@@ -6,7 +6,7 @@
 use leptos::prelude::*;
 
 use crate::api::load_client_llm_text_fields_from_storage;
-use crate::app::chat::conversation_hydrate::TiktokenPromptTokensSnapshot;
+use crate::app::chat::hydrate::conversation_hydrate::TiktokenPromptTokensSnapshot;
 use crate::app_prefs::{
     status_bar_context_used_tokens_without_hydrate, status_bar_effective_llm_context_tokens,
 };

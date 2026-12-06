@@ -1,6 +1,6 @@
 //! `GET /conversation/messages` 与本地 [`crate::storage::ChatSession`] 对齐（水合）。
 //!
-//! 位于 **`app/chat/`**，与 [`super::wire_chat_session_lifecycle`] 顺序接线。
+//! 位于 **`app/chat/`**，与 [`super::super::wire_chat_session_lifecycle`] 顺序接线。
 //!
 //! ## Effect 订阅纪律
 //!
@@ -32,7 +32,7 @@ use leptos::prelude::*;
 use leptos::task::spawn_local;
 
 use crate::app::app_bootstrap_phase::AppBootstrapPhase;
-use crate::app::chat::conversation_hydrate::{
+use crate::app::chat::hydrate::conversation_hydrate::{
     ConversationMessagesResponse, stored_messages_for_hydration_or_parse_failed,
 };
 use crate::app::session::ops::title_from_user_prompt;
@@ -446,7 +446,7 @@ fn restore_reasoning_after_hydration(chat: &ChatSessionSignals, aid: &str, nonce
         .update(|map| map.retain(|k, _| !preserved.contains_key(k)));
 }
 
-pub(super) fn apply_saved_revision_if_same_conversation(
+pub(in crate::app::chat) fn apply_saved_revision_if_same_conversation(
     chat: &ChatSessionSignals,
     cid: &str,
     revision: u64,
@@ -525,7 +525,7 @@ pub(crate) mod conversation_hydration_cycle {
     use leptos::prelude::*;
 
     use crate::api::fetch_conversation_messages;
-    use crate::app::chat::conversation_hydrate::{
+    use crate::app::chat::hydrate::conversation_hydrate::{
         ConversationMessagesResponse, stored_messages_for_hydration_or_parse_failed,
     };
     use crate::chat_session_state::{ChatSessionSignals, ConversationPromptTokenHydrate};
@@ -580,7 +580,7 @@ pub(crate) mod conversation_hydration_cycle {
             fetch_conversation_messages(
                 &crate::api::connection_scope::active_holder(),
                 &cid,
-                crate::app::chat::conversation_messages_page::ConversationMessagesFetchParams::tail_page(),
+                crate::app::chat::hydrate::conversation_messages_page::ConversationMessagesFetchParams::tail_page(),
                 locale,
             )
             .await,
@@ -650,7 +650,7 @@ pub(crate) mod conversation_hydration_cycle {
         }
 
         if let Some(snap) = resp.tiktoken_prompt_tokens.clone() {
-            crate::app::chat::conversation_prompt_tokens_apply::apply_conversation_prompt_tokens_from_sse(
+            crate::app::chat::hydrate::conversation_prompt_tokens_apply::apply_conversation_prompt_tokens_from_sse(
                 chat,
                 cid.as_str(),
                 snap,
@@ -702,7 +702,7 @@ fn clear_conversation_prompt_tokens_if_no_server_conversation(chat: ChatSessionS
 pub(crate) fn try_load_older_messages_for_active_session(
     chat: ChatSessionSignals,
     locale: Locale,
-    scroll_shell: super::scroll_shell::ChatScrollShellSignals,
+    scroll_shell: super::super::scroll_shell::ChatScrollShellSignals,
     status_err: RwSignal<Option<String>>,
 ) {
     if chat.history_loading_older.get_untracked() {
@@ -733,7 +733,7 @@ pub(crate) fn try_load_older_messages_for_active_session(
         let resp = match crate::api::fetch_conversation_messages(
             &crate::api::connection_scope::active_holder(),
             &snap.cid,
-            crate::app::chat::conversation_messages_page::ConversationMessagesFetchParams::older_before(
+            crate::app::chat::hydrate::conversation_messages_page::ConversationMessagesFetchParams::older_before(
                 window_start,
             ),
             snap.locale,

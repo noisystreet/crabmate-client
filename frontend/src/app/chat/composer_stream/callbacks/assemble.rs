@@ -5,7 +5,7 @@ use std::rc::Rc;
 use leptos::prelude::*;
 
 use crate::api::ChatStreamCallbacks;
-use crate::app::chat::conversation_hydrate::TiktokenPromptTokensSnapshot;
+use crate::app::chat::hydrate::conversation_hydrate::TiktokenPromptTokensSnapshot;
 use crate::clarification_form::PendingClarificationForm;
 use crate::sse_dispatch::{ClarificationQuestionnaireInfo, CommandApprovalData, ThinkingTraceInfo};
 

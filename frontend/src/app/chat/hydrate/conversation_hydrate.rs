@@ -8,7 +8,7 @@ use serde_json::Value;
 
 use crate::storage::StoredMessage;
 
-use crate::app::chat::conversation_hydrate_timeline::{
+use crate::app::chat::hydrate::conversation_hydrate_timeline::{
     append_assistant_tool_calls_timeline_card, append_crabmate_timeline_system_message,
     append_tool_role_timeline_row,
 };
@@ -49,7 +49,7 @@ pub struct ConversationMessagesResponse {
 }
 
 /// tiktoken 用量快照现由共享层提供（[`crabmate_client_api::prompt_tokens`]）；此处转发以保持
-/// `crate::app::chat::conversation_hydrate::TiktokenPromptTokensSnapshot` 既有引用路径。
+/// `crate::app::chat::hydrate::conversation_hydrate::TiktokenPromptTokensSnapshot` 既有引用路径。
 pub use crabmate_client_api::prompt_tokens::TiktokenPromptTokensSnapshot;
 
 #[derive(Debug, Deserialize)]

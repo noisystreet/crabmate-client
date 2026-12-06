@@ -15,7 +15,7 @@
 //!
 //! | 方法 | 典型调用方 |
 //! |------|-----------|
-//! | [`Self::update_sessions_hydration`] | `app::chat::session_hydrate` |
+//! | [`Self::update_sessions_hydration`] | `app::chat::hydrate::session_hydrate` |
 //! | [`Self::update_sessions_composer`] | `app::chat::composer_wires`、`session_ops::patch_active_session`（经 `sessions`） |
 //! | [`Self::update_sessions_stream_sse`] | `composer_stream::callbacks::stream_session_access` |
 //! | [`Self::update_sessions_branch`] | `chat_actions`、`POST /chat/branch` 成功后 revision |
@@ -27,7 +27,7 @@ use std::sync::Arc;
 use leptos::prelude::GetUntracked;
 use leptos::prelude::*;
 
-use crate::app::chat::conversation_hydrate::TiktokenPromptTokensSnapshot;
+use crate::app::chat::hydrate::conversation_hydrate::TiktokenPromptTokensSnapshot;
 use crate::app::session::sync::SessionSyncState;
 use crate::message_loading::{is_stream_attach_loading_conflict, messages_have_loading_tool};
 use crate::sse_dispatch::ToolJobState;

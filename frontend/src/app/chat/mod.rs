@@ -5,7 +5,7 @@
 //! 直接子文件按用途分组：`chat_image_*`（图片落盘与灯箱）、`composer/`（输入区：`mod.rs` 是原
 //! `composer.rs`，九个叶子已去 `composer_` 前缀）、`composer_stream/` 与 `composer_wires/`（流式回调与接线）、
 //! `scroll*` / `find*` / `stream_*`（滚动、查找、流控）、`transcript/`（transcript 渲染组，模块名保留 `tui_*` 前缀）、
-//! `wire_*`（接线）、`conversation_*`（serve 侧会话的水合、分页与 token 回填）、
+//! `wire_*`（接线）、`hydrate/`（会话水合组：`conversation_*` / `session_hydrate*` / `workspace_image_hydrate`）、
 //! `upload_plan` / `upload_src`（上传计划与来源）、`actions`（消息动作）。
 //!
 //! **`ChatSessionSignals` 故意留在 crate 根**（`crate::chat_session_state`）：它被 9 个域
@@ -21,21 +21,17 @@ mod column_keyboard;
 mod composer;
 mod composer_stream;
 mod composer_wires;
-pub(crate) mod conversation_hydrate;
-pub(crate) mod conversation_hydrate_timeline;
-pub(crate) mod conversation_messages_page;
-pub(crate) mod conversation_prompt_tokens_apply;
 mod find;
 mod find_bar;
 mod find_highlight;
 mod foreground_stream_action;
 mod handles;
+pub(crate) mod hydrate;
 mod message_row_actions;
 mod message_turn_menu;
 mod scroll;
 mod scroll_follow;
 mod scroll_shell;
-mod session_hydrate;
 mod session_storage;
 mod stream_follow_up_gates;
 mod stream_user_abort;
@@ -48,11 +44,10 @@ mod user_message_edit;
 mod user_upload_images;
 pub(crate) mod wire_chat_domain;
 pub(crate) mod wire_chat_session_lifecycle;
-mod workspace_image_hydrate;
 pub use handles::{ChatColumnShell, ComposerStreamShell};
 
 pub(crate) use handles::ChatComposerWires;
 
 pub(crate) use column::chat_column_view;
 pub(crate) use find_bar::ChatFindBar;
-pub(crate) use session_hydrate::bump_session_hydrate_nonce;
+pub(crate) use hydrate::session_hydrate::bump_session_hydrate_nonce;
