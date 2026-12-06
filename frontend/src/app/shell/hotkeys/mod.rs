@@ -35,7 +35,7 @@ mod chord;
 mod lane;
 mod view;
 
-use crabmate_client_api::keymap::{Chord, Scope, Surface, lookup};
+use crabmate_client_api::keymap::{Chord, IntentKind, Scope, Surface, lookup};
 use wasm_bindgen::JsCast;
 use wasm_bindgen::closure::Closure;
 
@@ -71,6 +71,15 @@ fn dispatch(chord: Chord, lanes: &LaneSet, layout_toggle: IdeLayoutToggleSignals
         return false;
     };
     lane::apply(binding.intent, lanes) || view::apply(binding.intent, layout_toggle)
+}
+
+/// 这个动作在本端**已经有 handler** 吗。
+///
+/// 两处用：设置页的快捷键说明只列已接线的动作（列一个按了没反应的键比不列更糟），
+/// 以及下面那条守卫用例。定义**只此一处** —— 说明页与守卫都从它取，就不会出现
+/// 「说明里有、实际没接」这种漂移。
+pub(crate) fn implemented(kind: IntentKind) -> bool {
+    lane::owns_kind(kind) || view::owns_kind(kind)
 }
 
 #[cfg(test)]
@@ -111,7 +120,7 @@ mod tests {
                 continue;
             }
             assert!(
-                lane::owns(binding.intent) || view::owns(binding.intent),
+                implemented(binding.intent.kind()),
                 "{:?}（{:?}）在表里是 Global+Desktop，但没有任何 handler 认领",
                 binding.intent,
                 binding.chord
@@ -124,7 +133,7 @@ mod tests {
     fn pending_entries_are_really_unowned() {
         for intent in PENDING {
             assert!(
-                !lane::owns(intent) && !view::owns(intent),
+                !implemented(intent.kind()),
                 "{intent:?} 已经有 handler 了，把它从 PENDING 里删掉"
             );
         }

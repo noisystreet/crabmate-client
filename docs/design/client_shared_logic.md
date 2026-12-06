@@ -93,8 +93,7 @@ frontend & tui (serve/) ──┴── crabmate（protocol feature；crates.io 
 精确匹配表达不了「含 F6 但不含 Ctrl」），所以它必须单独守，否则遍历用例即使在也证明不了
 「表里还有 F6」。`is_ctrl_*` / `is_alt_enter` 那批**仍是 `contains`
 语义的宽松判定**（`Ctrl+Shift+C` 也算取消回合），与表的精确匹配不同源 —— 合并它们会改变
-行为，留给后续一并评估；`TOP_DOCS` 的键位列同样还没派生（措辞与键位仍各写一份），
-两项都在 #649 里记账。
+行为，留给后续一并评估（仍在 #649 记账）。`TOP_DOCS` 的键位列**已改为从表渲染**，见下段。
 
 **Desktop 侧（PR-3）**：`app/shell/hotkeys/` 是窗口级快捷键的单一入口 —— 原先 `lane_hotkeys` 与
 `layout_toggle_hotkey` 各自 `add_event_listener("keydown")`，现在只有一个监听，内部按 scope 顺序
@@ -103,6 +102,23 @@ frontend & tui (serve/) ──┴── crabmate（protocol feature；crates.io 
 所以 `Cmd+N` 落空、仍是系统「新窗口」—— 与迁移前的 `!meta` 口径一致）。IDE / 删会话 / Esc 分层
 三个监听仍在 `app_shell_effects` 里，各自带前置条件（IDE 布局、非文本焦点、按层 dismiss），
 留给 PR-3b。
+
+**呈现同源（PR-4a，L3）**：两端的人读说明现在**由表渲染**，不再各写一份键位。
+
+- 渲染层是 `crabmate-client-api::keymap_label`（`chord_label` 单条、`intent_label` 按 `IntentKind`
+  + 端取写法）。它与判定表**分文件**：判定比 `(Key, Mods)`，呈现要处理大写、方向箭头、`1..8`
+  连号合并，混在一起改一个箭头符号就会动到判定表所在的文件。
+- TUI 的 `hotkey_docs::TOP_DOCS` 从 `(键位, 措辞, 分组)` 改成 `(Intent, 措辞, 分组)`，键位由
+  `intent_label(kind, Surface::Tui)` 现算；渲染结果与迁移前的硬编码字符串**逐字一致**
+  （`doc_keys_match_the_actual_bindings` 断言的就是这件事）。`FIXED_DOCS`（滚轮 / `↑↓` /
+  `Tab` 这类端内专属条目）保持手写 —— 它们在表里没有对应项。
+- Desktop 设置页的「快捷键」栏从一段手写 i18n 文案换成 `app/settings/shortcuts_block.rs`：
+  遍历表 → 只留 `hotkeys::implemented(kind)` 为真的动作 → 键位由 `intent_label` 渲染、动作名
+  由 `i18n::shortcut_action` 提供。**列一个按了没反应的键比不列更糟**，所以未接线的
+  （`F6` / `F3` / `Ctrl+Y`）不出现，`pending_actions_are_not_advertised` 守着这条。
+- 两条边界仍成立：**措辞留端**（一端一个语言环境），**端内专属行为留端**（`Esc` 按层关闭、
+  输入框外的 `End` 滚底、对话框内的 `Tab` 循环不在共享表里，仍由 `settings_shortcuts_body`
+  那段文字说明）。
 
 ---
 

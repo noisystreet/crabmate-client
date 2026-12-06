@@ -27,4 +27,5 @@ pub(crate) mod models_registry;
 pub(crate) mod page;
 pub(crate) mod permission_block;
 pub(crate) mod sections;
+pub(crate) mod shortcuts_block;
 pub(crate) mod toggle_switch;
