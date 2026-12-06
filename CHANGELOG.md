@@ -65,6 +65,8 @@ On release: move `[Unreleased]` entries into a new version section and tag (e.g.
 
 ### Changed
 
+- **The Web composer's slash-command handlers live in their own file, not in the dispatcher's.**
+
 - **The chat composer modules move into `chat/composer/`; the `composer_` prefix is gone.**
 
 - **The chat domain's transcript renderers move into `chat/transcript/`; behaviour is unchanged.**
