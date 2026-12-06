@@ -28,12 +28,22 @@ use super::{LaneApp, WorkerJob};
 const TOOL_HEAD_WIDTH: usize = 96;
 
 /// 请求回放：记下在途状态 → 绑定会话 → 清空 transcript → 发 worker job。
-pub(super) fn replay_into(app: &mut LaneApp<'_>, conversation_id: String, title: Option<&str>) {
+///
+/// `prev_conversation_id` 由**调用方**给：它必须是「切换**前**那个视图的绑定」，而
+/// `switch_to_conv` 在调用这里之前就把旧会话挪进了停泊槽（`st.conversation_id` 已被清空）。
+/// 早先在本函数里读 `app.st.conversation_id` 记 prev，于是切换路径上它**永远**是 `None`
+/// —— 失败回退那一支因此一直退到「开一条新会话」，正是「点了又回弹」的成因。
+pub(super) fn replay_into(
+    app: &mut LaneApp<'_>,
+    conversation_id: String,
+    title: Option<&str>,
+    prev_conversation_id: Option<String>,
+) {
     let label = title.unwrap_or("(by id)").to_string();
     // 先记 pending 再绑定：回包到达时要靠它判断「是不是我这次请求」。
     app.st.history_pending = Some(HistoryRequest {
         conversation_id: conversation_id.clone(),
-        prev_conversation_id: app.st.conversation_id.clone(),
+        prev_conversation_id,
         title: label.clone(),
     });
     app.st.conversation_id = Some(conversation_id.clone());
@@ -91,45 +101,66 @@ pub(super) fn on_result(
     };
     // 用量快照只在这一支应用：回包被判为「不该生效」时（切会话失败 / 回合在途）跳过，
     // 与 Web 端一致 —— 否则会把上一次会话的水位记到当前会话上。
-    if let Some(snap) = snapshot {
-        app.st.set_prompt_tokens(snap);
-    }
     match result {
-        Ok(resp) => apply_page(app, &pending, &resp),
-        Err(e) => match fail_fallback(pending.prev_conversation_id.as_deref()) {
-            ReplayFailFallback::RestorePrevious => {
-                // 先换回**原会话**的草稿，再把绑定回滚：`swap_draft_in` 用 `st.conversation_id`
-                // 作存回的键，顺序反过来会把目标会话的草稿写进原会话的槽。
-                app.swap_draft_in(pending.prev_conversation_id.as_deref());
-                app.st.conversation_id = pending.prev_conversation_id.clone();
-                app.st.push_line(
-                    LineKind::System,
-                    &format!(
-                        "载入会话「{}」的历史失败：{e}（已保持原会话，可直接输入）",
-                        pending.title
-                    ),
-                );
+        Ok(resp) => {
+            // 快照只属于**真正落地**的那条会话：失败回退时在这里写就等于把目标的水位
+            // 记到原会话头上（回退路径自己会把停泊那份的用量整套接回来）。
+            if let Some(snap) = snapshot {
+                app.st.set_prompt_tokens(snap);
             }
-            ReplayFailFallback::StartNewSession => {
-                // 没有原会话可回（典型：刚删掉当前会话，删除路径先把绑定清空了）。
-                // 就此空着的话，下一条消息会去开一个连索引都不知道的 `conversation_id`
-                // —— 左栏、Web、Desktop 都看不见它。所以直接开一条新会话顶上。
-                //
-                // 输入框里此刻是**目标会话**的草稿（切走时换进来的），不能让它变成新会话的
-                // 开场白：先按目标 id 存回、切到「未绑定」槽，再清绑定。
-                app.swap_draft_in(None);
-                app.st.conversation_id = None;
-                app.st.push_line(
-                    LineKind::System,
-                    &format!(
-                        "载入会话「{}」的历史失败：{e}（无原会话可回，正在开新会话）",
-                        pending.title
-                    ),
-                );
-                app.new_session();
-            }
-        },
+            apply_page(app, &pending, &resp);
+        }
+        Err(e) => revert_after_failed_replay(app, &pending, &e),
     }
+}
+
+/// 回放失败：把**切换前那个视图**整套接回来并说明原因，绝不新建会话。
+///
+/// 三件事，缺一件这个「回退」就是残缺的：
+///
+/// 1. **草稿换回**（顺序要紧）：此刻绑定还是目标会话，`swap_draft_in(prev)` 因此把目标那份
+///    存回它自己名下、再取回原会话那份；
+/// 2. **接回停泊槽**：切走时 `switch_to_conv` 已经把原会话的整份状态（transcript / 在途
+///    取消 / 断点 / 用量）挪进 `parked`。只改绑定的话，屏幕上留下的是切走后的空视图 ——
+///    「回退」就成了「把历史丢了」，而且同一会话在槽里与视图上各有一份，随后发消息时两边
+///    开始打架；
+/// 3. **光标吸附**：失败后高亮不该停在没进去的那一行。
+///
+/// `prev_conversation_id = None` 不是「没有地方可回」—— 它表示切换前站在**未绑定会话**上
+/// （`/conv new` 之后还没发消息，或刚删完会话），那份状态同样在停泊槽里（键就是 `None`）。
+///
+/// 原先这一支会 `new_session()`：于是「读历史失败」这个**只读**动作反而往会话索引里插一行，
+/// 并把界面弹回一个新会话 —— 线上症状「点了会话又回弹到新会话」就是它（站在空会话上点另一
+/// 条、而那条的 `conversation_id` 在 serve 侧已不存在时，回放必失败）。真没有行也不怕：
+/// 下一条消息的 `bind_new_session` / `ensure_session_listed`（#618）会补上，不必在这里抢着建。
+fn revert_after_failed_replay(app: &mut LaneApp<'_>, pending: &HistoryRequest, e: &str) {
+    let prev = pending.prev_conversation_id.clone();
+    app.swap_draft_in(prev.as_deref());
+    // 不在槽里（刚启动、或那条已被丢弃）时只能把绑定改回去：此时视图是切走后的空壳，
+    // 没有历史可接。
+    if !app.restore_parked_session(&prev) {
+        app.st.conversation_id = prev.clone();
+    }
+    // 光标吸附回原会话那一行：`put_session_slot` 保留的是**视图**的 `selected`（= 没进去的
+    // 那一行），不吸附的话左栏高亮与实际绑定不一致。
+    if let Some(cid) = prev.as_deref()
+        && let Some(idx) = app
+            .st
+            .sessions
+            .iter()
+            .position(|r| crate::serve::conversation_id_for_resume(r) == Some(cid))
+    {
+        app.st.selected = idx;
+    }
+    let landing = if prev.is_some() {
+        "已回到原会话，可直接输入"
+    } else {
+        "已回到未绑定会话，可直接输入"
+    };
+    app.st.push_line(
+        LineKind::System,
+        &format!("载入会话「{}」的历史失败：{e}（{landing}）", pending.title),
+    );
 }
 
 /// `/older` 的门控结果（纯函数便于单测：`load_older` 本身绑着 worker 通道）。
@@ -271,25 +302,6 @@ fn on_older_result(
     }
 }
 
-/// 回放失败后往哪儿落。
-///
-/// 决定了「失败提示怎么说」和「要不要顺势开一条新会话」，抽成纯函数便于单测：
-/// [`on_result`] 本身绑着 worker 通道，测不了。
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum ReplayFailFallback {
-    /// 回到 `prev_conversation_id`：屏幕上原来那段对话还在，位置不动。
-    RestorePrevious,
-    /// 没有原会话可回：必须开一条新会话，否则下一条消息没有索引行可绑。
-    StartNewSession,
-}
-
-fn fail_fallback(prev: Option<&str>) -> ReplayFailFallback {
-    match prev {
-        Some(_) => ReplayFailFallback::RestorePrevious,
-        None => ReplayFailFallback::StartNewSession,
-    }
-}
-
 /// 回包是否还能落到屏幕上。
 ///
 /// 四种情况必须丢弃：
@@ -382,7 +394,8 @@ pub(super) fn replay_startup_conversation(app: &mut LaneApp<'_>) {
         return;
     }
     if let Some(existing) = app.st.conversation_id.clone() {
-        replay_into(app, existing, None);
+        let prev = app.st.conversation_id.clone();
+        replay_into(app, existing, None, prev);
         return;
     }
     // serve 报的 active 会话 = 左栏标记为「在用」的那一行；找不到就放弃，宁可空白也不挑
@@ -405,7 +418,13 @@ pub(super) fn replay_startup_conversation(app: &mut LaneApp<'_>) {
         return;
     };
     let title = app.st.sessions[pos].title.trim().to_string();
-    replay_into(app, resume, (!title.is_empty()).then_some(title.as_str()));
+    let prev = app.st.conversation_id.clone();
+    replay_into(
+        app,
+        resume,
+        (!title.is_empty()).then_some(title.as_str()),
+        prev,
+    );
 }
 
 /// 响应 → (行类型, 文本, 工具成败)。抽成纯函数便于单测：`apply_page` 剩下的只是作用到 `UiState`。

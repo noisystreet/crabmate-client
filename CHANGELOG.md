@@ -37,6 +37,8 @@ On release: move `[Unreleased]` entries into a new version section and tag (e.g.
 
 ### Fixed
 
+- **TUI no longer bounces back to a new session when a session's history fails to load.**
+
 - **TUI's workspace sidebar refetches itself instead of sitting on the bare `r` hint.**
 
 - **TUI's `perm` status row is permanent now; an unknown level draws a `—` placeholder.**
