@@ -67,7 +67,7 @@ Accepted
 
 **机制（已核对代码）**：两端拿快照的**取帧范围不同**，Context 第 3 条（「只在回合末 `RUN_FINISHED` 帧刷新」）描述的是 Desktop 那条信号：
 
-- Desktop / Web：`chat.conversation_prompt_tokens` 只在两处写入 —— `on_stream_ended`（`RUN_FINISHED` 带快照）与 `conversation_saved`（`frontend/src/app/chat/composer_stream/callbacks/builders/stream_phase_hooks.rs:42-46`、`stream_sync_callbacks.rs:54-58`）；
+- Desktop / Web：`chat.conversation_prompt_tokens` 只在两处写入 —— `on_stream_ended`（`RUN_FINISHED` 带快照）与 `conversation_saved`（`frontend/src/app/chat/composer/stream/callbacks/builders/stream_phase_hooks.rs:42-46`、`stream_sync_callbacks.rs:54-58`）；
 - TUI：`chat_classify::prompt_tokens_from_line` 对**任何**携带该键的帧生效（`crates/crabmate-tui/src/serve/chat_classify.rs:129-135`，只做子串守卫、不看帧类型），故一轮中途即刷新。
 
 **影响范围**：
@@ -82,6 +82,6 @@ Accepted
 - 状态栏实现：[`frontend/src/app/shell/status/context.rs`](../../frontend/src/app/shell/status/context.rs)
 - 水位结构：[`frontend/src/chat_session_state.rs`](../../frontend/src/chat_session_state.rs)
 - 解析与判定纯函数：[`frontend/src/timeline_scan.rs`](../../frontend/src/timeline_scan.rs)
-- `context_trim` 接线：[`timeline_dispatch.rs`](../../frontend/src/app/chat/composer_stream/callbacks/builders/timeline_dispatch.rs)
+- `context_trim` 接线：[`timeline_dispatch.rs`](../../frontend/src/app/chat/composer/stream/callbacks/builders/timeline_dispatch.rs)
 - 旁注「显示每轮注入与窗口裁剪信息」开关（与 `context_inject` 共用展示路径）：[ADR-0003](./0003-chat-file-context-inject-cards.md)
 - 线协议：Server [`SSE协议.md`](https://github.com/noisystreet/CrabMate/blob/main/docs/SSE协议.md)；本仓只链接

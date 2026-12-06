@@ -13,7 +13,7 @@ use crate::app::shell::runtime_context::try_chat_shell_ctx;
 use crate::chat_session_state::ChatSessionSignals;
 use crate::i18n::Locale;
 
-use super::super::handles::ComposerStreamShell;
+use super::super::super::handles::ComposerStreamShell;
 use super::callbacks::build_chat_stream_callbacks;
 use super::shell_abort::{reset_abort_state_for_new_attach, user_cancelled_flag};
 use super::stream_attach_lifecycle::prepare_stream_resume_attach;

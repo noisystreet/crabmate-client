@@ -36,7 +36,7 @@ use crate::app::shell::runtime_context::try_chat_shell_ctx;
 use crate::chat_session_state::ChatSessionSignals;
 use crate::i18n::Locale;
 
-use super::handles::ComposerStreamShell;
+use super::super::handles::ComposerStreamShell;
 use stream_attach_lifecycle::prepare_stream_attach;
 
 /// 长生命周期句柄：`attach` 闭包捕获，供每次发起流式请求复用。

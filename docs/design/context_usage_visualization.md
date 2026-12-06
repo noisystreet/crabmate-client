@@ -100,7 +100,7 @@
 
 **刷新时机（页面旁注已覆盖，勿再写成「只在回合末」）**：快照落地是**事件驱动**的，但两端的取帧范围不同：
 
-- **Desktop / Web**：只在两处写入快照 —— `on_stream_ended`（`RUN_FINISHED` 带 `tiktokenPromptTokens`）与 `conversation_saved`（`frontend/src/app/chat/composer_stream/callbacks/builders/stream_phase_hooks.rs:42-46`、`stream_sync_callbacks.rs:54-58`）；
+- **Desktop / Web**：只在两处写入快照 —— `on_stream_ended`（`RUN_FINISHED` 带 `tiktokenPromptTokens`）与 `conversation_saved`（`frontend/src/app/chat/composer/stream/callbacks/builders/stream_phase_hooks.rs:42-46`、`stream_sync_callbacks.rs:54-58`）；
 - **TUI**：`chat_classify::prompt_tokens_from_line` 对**任何**携带该键的帧生效（`crates/crabmate-tui/src/serve/chat_classify.rs:129-135`，只做子串守卫、不看帧类型），因此**一轮中途**就可能立即刷新（已实测，见 issue #476）。
 
 服务端是否会在会话中途发 `conversation_saved`（这决定 Desktop 是否也中途更新）属 Server 侧事实，本仓不预设；可用 `CM_TUI_SSE_DUMP` 观察实际帧。页面旁注（`i18n::context_usage_note_refresh`）写「数据随每轮对话刷新」，两种口径都成立，不必改成「只在回合末」。

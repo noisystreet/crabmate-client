@@ -20,7 +20,7 @@ use crate::storage::{ChatSession, StoredMessage};
 use crate::stream_text_overlay::{StreamTextOverlay, stream_overlay_take_into_stored_message};
 use leptos::prelude::{GetUntracked, RwSignal};
 
-use super::super::composer_stream::{
+use super::super::composer::stream::{
     abort_in_flight_stream, mark_user_cancelled, spawn_post_chat_stream_cancel,
 };
 use super::super::handles::ComposerStreamShell;

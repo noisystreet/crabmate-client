@@ -173,7 +173,7 @@ impl StreamTurnScratchState {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::app::chat::composer_stream::callbacks::TurnLayout;
+    use crate::app::chat::composer::stream::callbacks::TurnLayout;
 
     #[test]
     fn lane_phase_then_take_pending_matches_stream_turn_state() {

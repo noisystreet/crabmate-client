@@ -1,4 +1,4 @@
-//! [`super::handles::WireComposerStreamsArgs`] → [`super::handles::ChatComposerWires`] 的接线实现，降低 `composer` 单文件圈复杂度。
+//! [`super::super::handles::WireComposerStreamsArgs`] → [`super::super::handles::ChatComposerWires`] 的接线实现，降低 `composer` 单文件圈复杂度。
 //!
 //! 子模块拆分：**`helpers`** 为发送路径纯函数；**`follow_up`** 单独承载待发流式队列的 `Effect`，便于审阅「单数据流」边界。
 
@@ -12,16 +12,16 @@ use leptos::prelude::*;
 
 use self::follow_up::{StreamFollowUpWiring, wire_stream_follow_up_effect};
 use self::helpers::{start_user_stream_turn, user_line_and_clarify_from_shell};
-use super::composer::follow_up::ComposerStreamFollowUp;
-use super::composer::image_upload::clear_chat_image_uploads;
-use super::composer::slash_control::{WebSlashControlCtx, try_handle_web_control_slash};
-use super::composer_stream::{ComposerStreamHandles, make_attach_chat_stream};
-use super::handles::{
+use super::super::composer::follow_up::ComposerStreamFollowUp;
+use super::super::composer::image_upload::clear_chat_image_uploads;
+use super::super::composer::slash_control::{WebSlashControlCtx, try_handle_web_control_slash};
+use super::super::handles::{
     ChatComposerWires, ComposerStreamShell, WireComposerStreamsArgs,
     WireComposerStreamsSessionSlice, WireComposerStreamsStreamSlice,
 };
-use super::stream::follow_up_gates::{ComposerSendDecision, decide_composer_send};
-use super::stream::user_abort::apply_user_abort_of_inflight_stream;
+use super::super::stream::follow_up_gates::{ComposerSendDecision, decide_composer_send};
+use super::super::stream::user_abort::apply_user_abort_of_inflight_stream;
+use super::stream::{ComposerStreamHandles, make_attach_chat_stream};
 use crate::app::session::ops::{flush_active_composer_draft, flush_composer_draft_to_session};
 use crate::app::session::sync::SessionSyncState;
 use crate::chat_session_state::ChatSessionSignals;
@@ -202,7 +202,7 @@ pub(crate) fn wire_chat_composer_streams(args: WireComposerStreamsArgs) -> ChatC
         tool_timeline_busy_ui,
     });
 
-    super::stream::visibility_resume::wire_stream_visibility_resume(
+    super::super::stream::visibility_resume::wire_stream_visibility_resume(
         initialized,
         chat,
         locale,
