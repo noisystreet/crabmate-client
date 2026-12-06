@@ -37,10 +37,9 @@
 
 | 文件 | 处数 | 说明 |
 |---|---|---|
-| [workspace_shell.rs](../../frontend/src/workspace_shell.rs) | 10 | 全部经 `svg_common()` 生成 |
+| [workspace_shell.rs](../../frontend/src/app/workspace/shell.rs) | 10 | 全部经 `svg_common()` 生成 |
 | [shell/side_column/toolbar.rs](../../frontend/src/app/shell/side_column/toolbar.rs) | 6 | 手写 |
 | [chat/column.rs](../../frontend/src/app/chat/column.rs) | 3 | 手写 |
-| [layout_mode_segment.rs](../../frontend/src/app/layout_mode_segment.rs) | 2 | 手写 |
 | [settings/models_registry/preset_list.rs](../../frontend/src/app/settings/models_registry/preset_list.rs) | 2 | 手写 |
 | [shell/status/agent_role_menu.rs](../../frontend/src/app/shell/status/agent_role_menu.rs) | 1 | 手写 |
 | [settings/page/header.rs](../../frontend/src/app/settings/page/header.rs) | 1 | 手写，**无 `class`** |
@@ -89,8 +88,8 @@ fn svg_common() -> (&'static str, &'static str, &'static str, &'static str, &'st
 |---|---|---|
 | `×` | 关闭 | `ide/find_bar.rs:161,254`、`ide/tabs_bar.rs:283`、`chat/composer_pending_images.rs:36`、`chat/find_bar.rs:170`、`chat/chat_image_lightbox.rs:270`（**JS 侧** `set_text_content`）、`tauri_window_controls.rs:45`（`.tauri-win-ctrl-glyph`）——共 **7 处，跨 Rust 与 JS** |
 | `‹` `›` | 左右/前进后退 | `sidebar_nav/mode_actions.rs:112`、`app/mod.rs:128`、`ide/find_bar.rs:96,105`、`ide/menu_bar/file_menu.rs:209`（`.ide-menu-submenu-chevron`） |
-| `▾` | 展开 | `workspace_tree.rs:637`、`layout-chat.css:371`（`content:`） |
-| `▸` | 折叠 | `workspace_tree.rs:639` |
+| `▾` | 展开 | `app/workspace/tree.rs:637`、`layout-chat.css:371`（`content:`） |
+| `▸` | 折叠 | `app/workspace/tree.rs:639` |
 | `✓` | 勾选 | `ide/menu_bar/view_menu.rs:63,78` |
 | `●` | 脏标记 | `ide/tabs_bar.rs:265`、`shell/mobile_header.rs:94` |
 | `−` | 最小化 | `tauri_window_controls.rs:29`、`settings_sections.rs:693` |
@@ -276,7 +275,7 @@ fn svg_common() -> (&'static str, &'static str, &'static str, &'static str, &'st
 - `bash scripts/check.sh` 全绿：`check-no-main-path` / `check-boundaries` / `check-css-breakpoints` / `check-css-contract` / `check-css-tokens` / `check-css-literals` / **`check-icons`（本轮新增）** / `check-xml-comments` / `cargo fmt` / `cargo clippy`（含 frontend wasm32）/ `lizard`（CCN>10 = 0）/ `ktlint-android`。
 - `make test-frontend`：681 passed / 0 failed。
 - **图标门禁本轮落地**（原「先在 pre-commit 观察，稳定后再固化」的建议被推翻：观察期内的 `workspace-tree-chevron` 回归证明回归空间是真实的，且有门禁也未必够——见下条盲区）：新增 `scripts/check-icons.sh` + `scripts/icons_check.py`，两条规则「`icon.rs` 之外无字面 `<svg`」与「`svg` 选择器规则的尺寸须为 `var(--icon-*)`」，已接入 `scripts/check.sh` 与 `.pre-commit-config.yaml`，并在 `AGENTS.md` 登记。规则 1 还顺带堵住了「在 HTML 字符串 / `set_inner_html` 里内联一份 `<svg>`」这条绕过共享组件的捷径。落地时按当前代码实测零违规（`<svg` 字面量仅存在于 `icon.rs`）。
-- **审查阶段发现并修复的回归**：`workspace_tree.rs` 的树节点折叠箭头换 SVG 时丢掉了外层 `<span class="workspace-tree-chevron">`，类名落到 `<svg>` 本体 —— `sidebar.css` / `mobile.css` 里 `.workspace-tree-chevron svg` 这类**后代**选择器永不匹配（`--icon-sm` 丢失），而 `.workspace-tree-chevron` 自身的盒尺寸（桌面 20px / 窄屏 44px 触控区）直接压到 svg 上。修法是恢复 wrapper `<span>`（与 `.ide-menu-check` 同构，CSS 零改动）。
+- **审查阶段发现并修复的回归**：`app/workspace/tree.rs` 的树节点折叠箭头换 SVG 时丢掉了外层 `<span class="workspace-tree-chevron">`，类名落到 `<svg>` 本体 —— `sidebar.css` / `mobile.css` 里 `.workspace-tree-chevron svg` 这类**后代**选择器永不匹配（`--icon-sm` 丢失），而 `.workspace-tree-chevron` 自身的盒尺寸（桌面 20px / 窄屏 44px 触控区）直接压到 svg 上。修法是恢复 wrapper `<span>`（与 `.ide-menu-check` 同构，CSS 零改动）。
 - **门禁盲区（本轮未闭合，已登记进 `check-icons.sh` 文档串与 `AGENTS.md`）**：`check-css-contract.sh` 只校验「消费者类名是否在 CSS 中出现过」，`.foo svg` 这类**永不匹配的后代选择器**照样为 `.foo` 提供证据；新增的 `check-icons.sh` 也只看「`svg` 规则尺寸是否为 token」，同样不校验「类名与元素是否同体」。因此上述 `workspace-tree-chevron` 这类回归仍无法被机械拦下，**须靠 code review 兜住**——这也是本轮在文档与脚本里都显式写明盲区的原因。
 
 ### 遗留（非本方案范围）
