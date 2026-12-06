@@ -4,16 +4,18 @@
 //! 归一逻辑（[`chord_from`]）与 DOM 分开写，`make test-frontend`（host target，不是 wasm）
 //! 才能测它 —— 一旦混进 `web_sys` 调用，这层就只能在浏览器里验了。
 //!
-//! ## macOS 的 `Cmd` 不折算
+//! ## macOS 的 `Cmd` 按「系统保留表」折算
 //!
-//! 这里把 `metaKey` 如实映射成 [`Mods::META`]，而 `BINDINGS` 里**刻意没有** `META` 条目
-//! （`crabmate-client-api` 有单测守着）—— 于是 `Cmd+N` 查表落空，仍然是系统「新窗口」，
-//! 不会被本应用抢走。这与迁移前的行为一致：原来的 `alt_only()` / `ctrl_only()` 都要求
-//! `!meta`。折成 `CTRL` 看着更「统一」，代价是 mac 上 `Cmd+N` 突然开始切 lane 并
-//! `preventDefault`，那是对系统快捷键的静默掠夺。
+//! 适配器把 `metaKey` 交给 `meta_folds_to_ctrl` 判：系统没占的 `Cmd+S/F/G/Y` **折成**
+//! `CTRL`（于是命中表里同一条绑定，mac 上 IDE 保存 / 查找 / 跳行可用）；被系统先吃掉的
+//! `Cmd+N/T/W/Q/M/H`、`Cmd+数字`、`Cmd+Tab/Space` **保留** [`Mods::META`] 并查表落空
+//! （它们本来就到不了页面，折过来只会让人以为能用）。
+//!
+//! 分界线在 `meta_folds_to_ctrl`，理由写在那里。`BINDINGS` 里始终不出现 `META`。
 //!
 //! IDE 那批键位（`Cmd+S` / `Cmd+F` …）**不经过**本适配器：它们在 `app_shell_effects` 里
-//! 仍按 `meta_key() || ctrl_key()` 判定，等 PR-3b 迁进来时再统一商量。
+//! 仍按 `meta_key() || ctrl_key()` 判定，等 PR-3b 迁进来时再收到这里 —— 折表就是为那一步
+//! 准备的（迁进来后 mac 行为不变）。
 
 use crabmate_client_api::keymap::{Chord, Key, Mods};
 
@@ -27,8 +29,10 @@ struct ModsInput {
 }
 
 impl ModsInput {
-    /// 共享层的修饰键集合（**全等**语义：四位都如实映射，不做「至少含 Ctrl」）。
-    fn to_mods(self) -> Mods {
+    /// 共享层的修饰键集合（**全等**语义：四位都如实映射）。
+    ///
+    /// `meta` 要看键：见 [`meta_folds_to_ctrl`]。
+    fn to_mods(self, key: Key) -> Mods {
         let mut mods = Mods::NONE;
         if self.alt {
             mods = mods.union(Mods::ALT);
@@ -37,13 +41,61 @@ impl ModsInput {
             mods = mods.union(Mods::CTRL);
         }
         if self.meta {
-            mods = mods.union(Mods::META);
+            mods = mods.union(if meta_folds_to_ctrl(key) {
+                Mods::CTRL
+            } else {
+                Mods::META
+            });
         }
         if self.shift {
             mods = mods.union(Mods::SHIFT);
         }
         mods
     }
+}
+
+/// macOS 会先吃掉、因而**不折** `Cmd` 的键。
+///
+/// 被系统吃掉的组合根本到不了页面（`Cmd+Q/W/M/H`、`Cmd+Tab`、`Cmd+Space`、`Cmd+数字`
+/// 切标签、`Cmd+N` 新窗口），折成 `CTRL` 既无害也无用；能到页面的正是系统没占的那批
+/// （`Cmd+S/F/G/Y`），折过来就能命中表里同一条绑定 —— 而这正是我们要的。
+///
+/// 所以这是一张**极小的排除表**，不是「逐个键判断」：新增一个普通字母/功能键绑定**不需要**
+/// 来这里加行；但**不要给保留表里的键加 `Global` 绑定** —— 那等于把系统快捷键让给我们
+/// （`every_reserved_key_stays_out_of_the_table` 会红）。
+///
+/// 已知边界：`Cmd+A/C/V/X/Z/O/P` 这类「系统编辑键」不在表里。今天无害（表里这些键没有
+/// `Global` 绑定），但将来若给 `Global` 加 `Ctrl+A`（全选是很自然的需求），要先把 `a`
+/// 加进这张表。
+///
+/// 副作用：mac 上 `Ctrl+W`（关标签）没有等价键 —— `Cmd+W` 是关窗，不该抢。
+///
+/// 写成常量数组而不是在 [`meta_folds_to_ctrl`] 里写 `matches!`：字面量集中在**非函数**
+/// 的常量里，`lizard` 的 C 风格词法器才不会把相邻函数的边界算错（`hotkeys.rs` 里
+/// `KEY_*` 那段是同一个坑）。
+const MACOS_RESERVED: [Key; 17] = [
+    Key::Char('n'),
+    Key::Char('t'),
+    Key::Char('w'),
+    Key::Char('q'),
+    Key::Char('m'),
+    Key::Char('h'),
+    Key::Char('1'),
+    Key::Char('2'),
+    Key::Char('3'),
+    Key::Char('4'),
+    Key::Char('5'),
+    Key::Char('6'),
+    Key::Char('7'),
+    Key::Char('8'),
+    Key::Char('9'),
+    Key::Tab,
+    Key::Space,
+];
+
+/// `Cmd` 能不能顶替 `Ctrl`：系统保留表**之外**才折。理由见 [`MACOS_RESERVED`]。
+fn meta_folds_to_ctrl(key: Key) -> bool {
+    !MACOS_RESERVED.contains(&key)
 }
 
 /// 一次按键归一成共享键位。`None` = 输入法组字中 / 键不在词表里。
@@ -55,7 +107,8 @@ fn chord_from(key: &str, mods: ModsInput, composing: bool) -> Option<Chord> {
         // 输入法组字中不拦任何键：否则中文/日文选词会被当成快捷键。
         return None;
     }
-    Some(Chord::new(key_from(key)?, mods.to_mods()))
+    let pressed = key_from(key)?;
+    Some(Chord::new(pressed, mods.to_mods(pressed)))
 }
 
 /// 归一之后的按键（`hotkeys` 内部只用 [`Chord`]）。
@@ -119,7 +172,7 @@ fn single_char(key: &str) -> Option<Key> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crabmate_client_api::keymap::{Scope, Surface, lookup};
+    use crabmate_client_api::keymap::{Intent, Scope, Surface, lookup};
 
     fn alt() -> ModsInput {
         ModsInput {
@@ -204,21 +257,75 @@ mod tests {
         );
     }
 
-    /// `meta` 如实映射成 `META`，而表里没有 META 条目 —— 所以 `Cmd+N` 查表落空，
-    /// 不会被本应用抢走（mac 上仍是系统「新窗口」）。
+    /// `Cmd+S` 折成 `Ctrl+S` 之后真的能命中「保存当前文件」—— mac 上 IDE 保存可用。
+    ///
+    /// 这是折表的**正例**：`Cmd+S` 到得了页面（系统没占），折过来才有意义。
     #[test]
-    fn meta_is_kept_and_never_matches_the_table() {
+    fn cmd_s_folds_and_reaches_the_editor_save_binding() {
+        let cmd = ModsInput {
+            meta: true,
+            ..ModsInput::default()
+        };
+        let chord = chord_from("s", cmd, false).expect("能归一");
+        assert!(chord.mods.contains(Mods::CTRL), "Cmd+S 应折成 Ctrl+S");
+        assert!(!chord.mods.contains(Mods::META));
+        let binding =
+            lookup(chord, Scope::Editor, Surface::Desktop).expect("Cmd+S 应命中保存当前文件");
+        assert_eq!(binding.intent, Intent::SaveActiveFile);
+    }
+
+    /// `Cmd+N` **不折**（mac 的「新窗口」）⇒ 查表落空 ⇒ 不 `preventDefault`，系统性为保留。
+    ///
+    /// 这是排除表的**反例**：折了就会把系统快捷键吃掉。
+    #[test]
+    fn cmd_n_stays_with_the_system() {
         let cmd = ModsInput {
             meta: true,
             ..ModsInput::default()
         };
         let chord = chord_from("n", cmd, false).expect("能归一");
-        assert!(chord.mods.contains(Mods::META));
+        assert!(chord.mods.contains(Mods::META), "Cmd+N 不该折成 Ctrl+N");
         assert!(
             lookup(chord, Scope::Global, Surface::Desktop).is_none(),
             "Cmd+N 不该命中任何绑定"
         );
     }
+
+    /// 排除表里的每个键都必须「保留 META 且查表落空」。
+    ///
+    /// 这是「不抢系统键」的机器可验形式：将来有人把某个 `Cmd+X` 从排除表里删掉（或给
+    /// `Ctrl+Q` 之类加绑定），这条会红。
+    #[test]
+    fn every_reserved_key_stays_out_of_the_table() {
+        for key in MACOS_RESERVED {
+            assert!(!meta_folds_to_ctrl(key), "{key:?} 应当保留 META");
+            let chord = Chord::new(key, Mods::META);
+            // **所有** scope 都要查：今天 dispatcher 只查 Global，但 `Chat` 里已经有
+            // `Ctrl+C` 这类绑定，将来扩过去时若保留表里的键命中了就会吃掉系统快捷键。
+            for scope in Scope::ALL {
+                assert!(
+                    lookup(chord, scope, Surface::Desktop).is_none(),
+                    "{key:?} 在 {scope:?} 上不该有 Desktop 绑定"
+                );
+            }
+        }
+    }
+
+    /// 系统没占的键才折：这条钉住「折表不是逐个判断，默认折」。
+    #[test]
+    fn ordinary_cmd_letters_fold() {
+        for key in FOLDABLE_LETTERS {
+            assert!(meta_folds_to_ctrl(key), "{key:?} 应当折成 CTRL");
+        }
+    }
+
+    /// 应当折的普通字母键（单测用；写成常量数组而不是内联字面量 —— 与 `MACOS_RESERVED` 同理）。
+    const FOLDABLE_LETTERS: [Key; 4] = [
+        Key::Char('s'),
+        Key::Char('f'),
+        Key::Char('g'),
+        Key::Char('y'),
+    ];
 
     /// 组字中一个键都不认（否则中文选词会被当快捷键）。
     #[test]
