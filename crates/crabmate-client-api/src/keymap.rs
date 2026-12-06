@@ -188,13 +188,13 @@ impl Mods {
     pub const SHIFT: Self = Self(1 << 2);
     /// macOS 的 `Cmd`（DOM `metaKey`）。
     ///
-    /// **只给端的归一阶段用，[`BINDINGS`] 里不得出现它**（有单测守着）。策略是：Desktop
-    /// 适配器把 `Cmd` 当 `Ctrl`（与 `ide_hotkeys.rs` 现状 `meta_key() || ctrl_key()` 一致），
-    /// 于是表里只有 [`Mods::CTRL`] —— 否则同一个动作在 mac 上要写两行，而两行迟早只改一行。
+    /// **只给端的归一阶段用，[`BINDINGS`] 里不得出现它**（有单测守着）。Desktop 适配器按
+    /// **系统保留表**折算：系统没占的 `Cmd+S/F/G/Y` 折成 [`Mods::CTRL`]（于是命中同一条
+    /// 绑定），被系统先吃掉的 `Cmd+N/T/W/Q/M/H`、`Cmd+数字`、`Cmd+Tab/Space` 保留 `META`
+    /// 并查表落空 —— 它们本来就到不了页面，折过来只会让人以为能用。
     ///
-    /// 代价要在 PR-3 的适配器里处理：macOS 上折成 `Ctrl` 之后，`Alt+1..8` 之外的
-    /// `Ctrl+N`（`NextLane`）会与系统的 `Cmd+N`「新窗口」撞车，lane 键必须在归一阶段单独放行
-    /// （`Cmd+数字` / `Cmd+N` 不折、不 `preventDefault`），不能与系统快捷键抢。
+    /// 分界线在 `frontend/src/app/shell/hotkeys/chord.rs::meta_folds_to_ctrl`，理由写在那里。
+    /// **不要给保留表里的键加 `Global` 绑定** —— 那等于把系统快捷键让给我们（有单测守着）。
     pub const META: Self = Self(1 << 3);
 
     /// 组合两个修饰键集合。
