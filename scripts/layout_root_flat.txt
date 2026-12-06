@@ -19,9 +19,7 @@ frontend/src/app/git_badge.rs
 frontend/src/app/github_embed_page.rs
 frontend/src/app/github_wiring.rs
 frontend/src/app/lane_actions.rs
-frontend/src/app/lane_hotkeys.rs
 frontend/src/app/lane_view.rs
-frontend/src/app/layout_toggle_hotkey.rs
 frontend/src/app/mod.rs
 frontend/src/app/session_list_modal.rs
 frontend/src/app/session_mode_defaults.rs

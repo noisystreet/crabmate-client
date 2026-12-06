@@ -319,8 +319,10 @@ Web 侧没有「帧」，只有「挂载 / 卸载」，所以要先说清卸载�
 
 **S2 还要回来改两处**（`app_body` 头部注释里也记了）：
 
-- `wire_layout_toggle_hotkey` 现在**每条 lane 各注册一次**全局监听，挂到第二条 lane 后会一次
-  按键 toggle 两次 —— 热键是窗口级的（toggle 的是 `shell_ui.editor_layout_mode`），届时应上移回 `App`。
+- ~~`wire_layout_toggle_hotkey` 现在**每条 lane 各注册一次**全局监听，挂到第二条 lane 后会一次
+  按键 toggle 两次 —— 热键是窗口级的（toggle 的是 `shell_ui.editor_layout_mode`），届时应上移回 `App`。~~
+  **已解决（#649 PR-3）**：`wire_layout_toggle_hotkey` 与 `wire_lane_hotkeys` 已并入
+  `app/shell/hotkeys/` 的唯一 `keydown` 入口，注册点在 `App` 且只注册一次（见 §6.6 的移位记录）。
 - `IdeSession` 暂按 lane 建（它绑着这条 lane 的 chat 信号）；若确认编辑器状态该是窗口级
   （切 lane 不该丢编辑器标签），再上移。
 
@@ -403,6 +405,12 @@ Desktop 同样要求：**列表渲染顺序**与**点击命中换算**共用一�
 （修饰符用 `KeyMods` 判定，精确匹配，四组用例钉住 `Alt+9` / `Alt+Shift+→` / 输入法组合都不算），
 `web_sys::Event` 那层只做提取。一处偏离上表：**只有真的换了前台才 `preventDefault`** —— 越界与
 单 lane 时没有动作，就不该顺手把按键的默认行为吞掉。
+
+**移位（#649 PR-3，2026-12）**：本节的键位判定搬进 `app/shell/hotkeys/`，键位本身改由
+`crabmate-client-api::keymap` 的 `BINDINGS` 提供（`lane.rs` 只剩「命中之后调哪个 `LaneSet`
+方法」）。上表那四条键位仍在表里逐条登记，`GotoLane` 的 1-based 与 `LaneSet::set_active` 的
+0-based 差一在 `lane.rs` 里换算一次。同一次搬迁把 `layout_toggle_hotkey` 一起并进同一个
+`keydown` 入口（`hotkeys/view.rs`）—— 两个监听合成一个，`preventDefault` 由「有人认领」统一决定。
 
 ### 6.7 入口口径（已定：不保留「开新窗口」）
 

@@ -15,6 +15,7 @@
 pub(crate) mod bootstrap;
 pub(crate) mod confirm_dialog;
 pub(crate) mod ctx;
+pub(crate) mod hotkeys;
 pub(crate) mod init;
 pub(crate) mod mobile_header;
 pub(crate) mod prefs_storage;

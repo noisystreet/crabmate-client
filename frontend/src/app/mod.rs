@@ -19,9 +19,7 @@ mod github_embed_page;
 mod github_wiring;
 pub(crate) mod ide;
 pub(crate) mod lane_actions;
-mod lane_hotkeys;
 mod lane_view;
-mod layout_toggle_hotkey;
 pub(crate) mod session;
 mod session_list_modal;
 pub(crate) mod session_mode_defaults;
@@ -39,10 +37,9 @@ use crate::i18n::{self, Locale};
 use crate::icon::icon_chevron_right;
 use app_body::app_body;
 use ide::layout_switch::IdeLayoutToggleSignals;
-use lane_hotkeys::wire_lane_hotkeys;
 use lane_view::LaneSlots;
-use layout_toggle_hotkey::wire_layout_toggle_hotkey;
 use shell::ctx::AppShellCtx;
+use shell::hotkeys::wire_global_hotkeys;
 use shell::init::init_app_shell;
 
 use leptos::prelude::*;
@@ -132,10 +129,13 @@ pub fn App() -> impl IntoView {
     // 每条 lane 一个定时器（8 条 = 每秒醒 8 次），而它们读的是同一个刻度。
     app_shell_effects::wire_lane_busy_clock(app_ctx.lanes.rail_rows(), app_ctx.lanes.busy_now());
     register_new_lane_action(&app_ctx, lanes_host, slots.clone());
-    wire_lane_hotkeys(app_ctx.lanes.clone());
-    // 热键是**窗口级**的：只在这里注册一次。放进 `app_body` 会让每条 lane 各注册一份全局
-    // 监听 —— 第二条 lane 建出来后，一次按键就 toggle 两次。
-    wire_layout_toggle_hotkey(IdeLayoutToggleSignals::from_app_signals(&rt.signals));
+    // 热键是**窗口级**的：只在这里注册一次（`shell::hotkeys` 内部只装一个 `keydown` 监听）。
+    // 放进 `app_body` 会让每条 lane 各注册一份全局监听 —— 第二条 lane 建出来后，一次按键
+    // 就 toggle 两次。
+    wire_global_hotkeys(
+        app_ctx.lanes.clone(),
+        IdeLayoutToggleSignals::from_app_signals(&rt.signals),
+    );
 
     view! {
         <div class="lane-layer" node_ref=lanes_host>

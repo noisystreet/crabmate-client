@@ -70,7 +70,8 @@ frontend & tui (serve/) ──┴── crabmate（protocol feature；crates.io 
 **2026-12**：跨端快捷键的**键位**下沉为 `crabmate-client-api::keymap`（#649）。此前本文 §12 把
 「键位」列为「各端自有」，代价是 Desktop 设置页的「快捷键」段落到 2026-12 仍只写着
 `Esc` / `End` / `Tab` 三条 —— 它是一段手写 i18n 文案，与 `app/lane_hotkeys.rs` /
-`app/layout_toggle_hotkey.rs` / `app_shell_effects/ide_hotkeys.rs` 里的真实绑定早已脱钩，
+`app/layout_toggle_hotkey.rs`（这两个已并入 `app/shell/hotkeys/`，见下文「接入进度」）/
+`app_shell_effects/ide_hotkeys.rs` 里的真实绑定早已脱钩，
 而 TUI 一侧有 `hotkey_docs.rs` 的穷尽 match 守着（加变体不补措辞编译不过）。共享层只收
 「意图 + 键位 + 分组 + 端」四件事：**事件类型**（crossterm / `web_sys`）与**措辞**
 （TUI 中文常量 / Desktop `i18n`）仍留端 —— 收事件类型会把 crossterm 拖进 WASM 依赖图，
@@ -94,6 +95,14 @@ frontend & tui (serve/) ──┴── crabmate（protocol feature；crates.io 
 语义的宽松判定**（`Ctrl+Shift+C` 也算取消回合），与表的精确匹配不同源 —— 合并它们会改变
 行为，留给后续一并评估；`TOP_DOCS` 的键位列同样还没派生（措辞与键位仍各写一份），
 两项都在 #649 里记账。
+
+**Desktop 侧（PR-3）**：`app/shell/hotkeys/` 是窗口级快捷键的单一入口 —— 原先 `lane_hotkeys` 与
+`layout_toggle_hotkey` 各自 `add_event_listener("keydown")`，现在只有一个监听，内部按 scope 顺序
+问「谁认领」（认领才 `preventDefault`）。键位同样来自 `BINDINGS`；`chord.rs` 只做
+`KeyboardEvent → Chord` 的归一，且**把 `metaKey` 如实映射成 `Mods::META`**（表里没有 META 条目，
+所以 `Cmd+N` 落空、仍是系统「新窗口」—— 与迁移前的 `!meta` 口径一致）。IDE / 删会话 / Esc 分层
+三个监听仍在 `app_shell_effects` 里，各自带前置条件（IDE 布局、非文本焦点、按层 dismiss），
+留给 PR-3b。
 
 ---
 
