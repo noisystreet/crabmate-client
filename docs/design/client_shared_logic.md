@@ -500,7 +500,7 @@ override，随**下一条**消息进 `permission_level`，`off` 清除；**不�
 
 ### 4.20 块级 Markdown 切分（#600 已落地；结论：**不共享**）
 
-原设想是把 Web 侧 `app/chat/tui_line_markdown.rs` 的「块切分 / 补丁计划 / 增量缓存 key」
+原设想是把 Web 侧 `app/chat/transcript/tui_line_markdown.rs` 的「块切分 / 补丁计划 / 增量缓存 key」
 下沉共享层供 TUI 复用。复核后**只做解耦、不做下沉**（PR #629）：
 
 | 项 | 结论 |

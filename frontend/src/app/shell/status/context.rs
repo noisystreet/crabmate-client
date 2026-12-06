@@ -21,7 +21,7 @@ use crabmate_client_api::context_axis::{
 };
 /// 轴线与紧凑 token 文本已下沉到 `crabmate_client_api::context_axis`（S11，与 TUI 共用同一口径）。
 /// 这里 re-export，保住 `crate::app::shell::status::context::…` 的既有引用路径（`context_usage_page`、
-/// `chat::tui_body_chunks` 等）。
+/// `chat::transcript::tui_body_chunks` 等）。
 pub(crate) use crabmate_client_api::context_axis::{
     ContextAxis, context_axis_used_pct, context_value_text, format_compact_cap_tokens,
     format_compact_tokens,

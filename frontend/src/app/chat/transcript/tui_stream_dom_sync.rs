@@ -6,21 +6,21 @@ use leptos::prelude::*;
 use leptos_dom::helpers::request_animation_frame;
 use wasm_bindgen::JsCast;
 
-use super::find_highlight::{
+use super::super::find_highlight::{
     FindRestoreScope, apply_chat_find_highlights, find_restore_scope,
     reapply_chat_find_highlight_on_wrap,
 };
-use super::handles::ChatFindOverlaySignals;
-use super::scroll_follow::follow_after_content_paint;
-use super::scroll_shell::ChatScrollShellSignals;
+use super::super::handles::ChatFindOverlaySignals;
+use super::super::scroll_follow::follow_after_content_paint;
+use super::super::scroll_shell::ChatScrollShellSignals;
+use super::super::user_message_edit::{UserMessageEdit, mount_user_message_editor};
+use super::super::workspace_image_hydrate::{
+    revoke_workspace_image_blobs, schedule_workspace_image_hydrate,
+};
 use super::tui_body_dom::{apply_incremental_tail, find_answer_body, reconcile_answer_hidden};
 use super::tui_line_markdown::TuiBodyPatch;
 use super::tui_transcript_sync::{
     LiveBodyPlan, PlanTuiSyncArgs, TuiMountState, TuiSyncPlan, TurnActionsPlan, plan_tui_sync,
-};
-use super::user_message_edit::{UserMessageEdit, mount_user_message_editor};
-use super::workspace_image_hydrate::{
-    revoke_workspace_image_blobs, schedule_workspace_image_hydrate,
 };
 use crate::app::session::search::normalize_search_query;
 use crate::chat_session_state::ChatSessionSignals;

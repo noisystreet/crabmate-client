@@ -2,9 +2,9 @@
 
 use leptos::prelude::*;
 
-use super::composer_follow_up::ComposerStreamFollowUp;
-use super::message_row_actions::MessageRowActionSignals;
-use super::user_message_edit::UserMessageEdit;
+use super::super::composer_follow_up::ComposerStreamFollowUp;
+use super::super::message_row_actions::MessageRowActionSignals;
+use super::super::user_message_edit::UserMessageEdit;
 use crate::app::session::ops::write_clipboard_text;
 use crate::chat_session_state::ChatSessionSignals;
 use crate::i18n::Locale;

@@ -65,6 +65,8 @@ On release: move `[Unreleased]` entries into a new version section and tag (e.g.
 
 ### Changed
 
+- **The chat domain's transcript renderers move into `chat/transcript/`; behaviour is unchanged.**
+
 - **Workspace file writes use the contract request type; the hand-written mirror is gone.**
 
 - **Workspace-tree pure rules move into `domain/workspace.rs`; the duplicated error entry is gone.**

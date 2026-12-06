@@ -93,7 +93,7 @@ fn svg_common() -> (&'static str, &'static str, &'static str, &'static str, &'st
 | `✓` | 勾选 | `ide/menu_bar/view_menu.rs:63,78` |
 | `●` | 脏标记 | `ide/tabs_bar.rs:265`、`shell/mobile_header.rs:94` |
 | `−` | 最小化 | `tauri_window_controls.rs:29`、`settings_sections.rs:693` |
-| `…` | 更多 | `ide_layout.rs:112`、`chat/tui_stream_dom_sync.rs:747` |
+| `…` | 更多 | `ide_layout.rs:112`、`chat/transcript/tui_stream_dom_sync.rs:747` |
 | `◈` | 装饰 | `layout-chat.css:365`（`content:`） |
 | `↑` `↓` | 查找上下条 | `chat/find_bar.rs:142,161` |
 | `—` | 空值占位 | `status_bar.rs:304`、`i18n/settings_mcp.rs:216-217` |
@@ -242,10 +242,10 @@ fn svg_common() -> (&'static str, &'static str, &'static str, &'static str, &'st
 - **换 SVG**：`×`（Rust 侧 6 处）、`‹` `›`、`▾` `▸`、`✓`、`−`、`↑` `↓`（以上均在文档清单内）+ 清单外的 `□`（窗口最大化）、`+`（字号步进 / 新建对话）、`⌕`（侧栏搜索开关）。
 - **保留字形**（含 3 处对文档清单的修正 + 审查阶段补登记的同类项）：
   1. `…` @ `ide_layout.rs:112` —— 文档记为「更多」图标有误，实测是加载省略号且为 `role="status"` 的**唯一可访问名**，换 SVG 会令读屏失去内容 → 保留。
-  2. `…` @ `chat/tui_stream_dom_sync.rs:747` —— 文档清单此处有误，实测是 `#[test]` 内的测试桩数据 → 保留。
+  2. `…` @ `chat/transcript/tui_stream_dom_sync.rs:747` —— 文档清单此处有误，实测是 `#[test]` 内的测试桩数据 → 保留。
   3. `×` @ `chat/chat_image_lightbox.rs:270` —— 命令式 `web_sys` 建 DOM。原文档（第 158 行）记为「WASM 外的 JS 片段、可能访问不到组件」**有误**：该函数是 WASM 内的 Rust，与 Leptos 同 crate、组件可达。但实测替换代价高于收益，故仍保留文本，理由见下方「第 3 步补：原生 DOM 路径复评」。
   4. `●`（脏标记，本质小圆点）、`—`（空值占位，排版符号）、CSS `content` 的 `◈`（`layout-chat.css:365`）与 `▾`（`layout-chat.css:371`，伪元素放不下 SVG）。
-  5. 文档盘点未列、审查阶段一并登记为「保留」的同类项：`▸` @ [chat/tui_tool_process.rs](../../frontend/src/app/chat/tui_tool_process.rs)（**HTML 字符串**经 `set_inner_html` 注入，无元素句柄；`layout-chat.css` 靠 `transform: rotate(90deg)` 表达展开态，复评见下）、` ✓` @ [settings/mcp_status.rs](../../frontend/src/app/settings/mcp_status.rs)（保存成功反馈文案的后缀排版符号）、`⚙️` 等工具卡 emoji @ [i18n/tool_cards.rs](../../frontend/src/i18n/tool_cards.rs)（工具种类的彩色 emoji 体系，属另一议题）。
+  5. 文档盘点未列、审查阶段一并登记为「保留」的同类项：`▸` @ [chat/tui_tool_process.rs](../../frontend/src/app/chat/transcript/tui_tool_process.rs)（**HTML 字符串**经 `set_inner_html` 注入，无元素句柄；`layout-chat.css` 靠 `transform: rotate(90deg)` 表达展开态，复评见下）、` ✓` @ [settings/mcp_status.rs](../../frontend/src/app/settings/mcp_status.rs)（保存成功反馈文案的后缀排版符号）、`⚙️` 等工具卡 emoji @ [i18n/tool_cards.rs](../../frontend/src/i18n/tool_cards.rs)（工具种类的彩色 emoji 体系，属另一议题）。
 
 ### 第 3 步补：原生 DOM 路径的 `×` / `▸` 复评 —— 结论为「保留文本」
 
@@ -256,7 +256,7 @@ fn svg_common() -> (&'static str, &'static str, &'static str, &'static str, &'st
   2. `create_element_ns(svg_ns, "svg")` 手搭 —— 又把属性模板抄了第二份（门禁也看不到，因为它不是字面 `<svg`），正是本方案要消除的东西。
   3. `set_inner_html("<svg …>")` 字符串常量 —— 同上，第二份模板来源。
   另加两条削弱替换收益的事实：该按钮已有 `aria-label`（字形纯装饰，无信息量），且 `shell-ds.css:951` 的 `color: var(--text)` 使字形**已经随主题变色**——判据「需要随主题变色」由文本颜色即已满足。故**保留文本**，不为一个装饰字形引入生命周期 hack 或第二份模板。
-- **`▸` @ [tui_tool_process.rs](../../frontend/src/app/chat/tui_tool_process.rs)**（`html.push_str("<span …>▸</span>")`）：该处是**纯字符串拼接**，产物经 `set_inner_html` 注入且随流式同步反复重建——函数内没有元素句柄可挂载，只能走上面第 2 / 3 条（第二份模板）。且本门禁规则 1 会直接拦下内联 `<svg` 字面量，使这条捷径在评审时显性化。故**保留文本**（展开/收起由 `layout-chat.css` 的 `transform: rotate(90deg)` 表达）。
+- **`▸` @ [tui_tool_process.rs](../../frontend/src/app/chat/transcript/tui_tool_process.rs)**（`html.push_str("<span …>▸</span>")`）：该处是**纯字符串拼接**，产物经 `set_inner_html` 注入且随流式同步反复重建——函数内没有元素句柄可挂载，只能走上面第 2 / 3 条（第二份模板）。且本门禁规则 1 会直接拦下内联 `<svg` 字面量，使这条捷径在评审时显性化。故**保留文本**（展开/收起由 `layout-chat.css` 的 `transform: rotate(90deg)` 表达）。
 
 > 小结：这两处与 `i18n/tool_cards.rs` 的 emoji 同属「Leptos 组件树之外」的渲染路径；共享 `Icon` 组件的适用边界就是**组件树内**。本方案不为此扩张组件的适用面。
 
