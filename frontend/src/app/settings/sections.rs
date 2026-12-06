@@ -4,6 +4,9 @@ use leptos::prelude::*;
 use leptos::task::spawn_local;
 use leptos_dom::helpers::event_target_value;
 
+/// 快捷键栏搬到 `shortcuts_block.rs`（本文件贴着 920 行门禁）；这里 re-export，
+/// 让 `page/layout.rs` 的既有 import 路径不变。
+pub(crate) use super::shortcuts_block::SettingsShortcutsBlock;
 use super::toggle_switch::SettingsToggleSwitch;
 use crate::api::MainLlmDraftSignals;
 use crate::app::session::typography_prefs::{SESSION_CHAT_FONT_SLUGS, SESSION_UI_FONT_SLUGS};
@@ -884,19 +887,6 @@ pub(crate) fn SettingsSessionBlock(
             session_switch_busy=session_switch_busy
         />
         <SettingsSessionTypographyBlock locale=locale typography=typography />
-    }
-}
-
-#[component]
-pub(crate) fn SettingsShortcutsBlock(
-    locale: RwSignal<Locale>,
-    body_class: &'static str,
-) -> impl IntoView {
-    view! {
-        <div class="settings-block">
-            <h3 class="settings-block-title">{move || i18n::settings_block_shortcuts(locale.get())}</h3>
-            <p class=body_class>{move || i18n::settings_shortcuts_body(locale.get())}</p>
-        </div>
     }
 }
 

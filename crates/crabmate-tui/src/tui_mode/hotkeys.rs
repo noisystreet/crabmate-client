@@ -95,6 +95,28 @@ impl TopHotkey {
             _ => None,
         }
     }
+
+    /// [`Self::from_intent`] 的逆向（**单测用**：钉住两个方向一致）。
+    ///
+    /// `#[cfg(test)]` 是因为非测试构建里没有调用方 —— 与 `hotkey_docs::group_items` 同一
+    /// 处置（那个也是「只有单测直接用」）。说明表不用它：那张表的元素本身就是 `Intent`。
+    ///
+    /// `GotoLane` 的 `usize` → `u8` 用 `try_from`：非 const 就是为了能这么写 —— `as` 会
+    /// 掩盖「以后序号超出 u8」这件事，虽然 `MAX_LANE_SHORTCUT = 8` 时不可能。
+    #[cfg(test)]
+    fn to_intent(self) -> Intent {
+        match self {
+            Self::Settings => Intent::SettingsPanel,
+            Self::StatusStack => Intent::StatusStack,
+            Self::NextApproval => Intent::NextPendingApproval,
+            Self::PrevLane => Intent::PrevLane,
+            Self::NextLane => Intent::NextLane,
+            Self::GotoLane(n) => Intent::GotoLane(u8::try_from(n).unwrap_or(1)),
+            Self::ToggleView => Intent::ToggleView,
+            Self::Copy => Intent::CopyReplyOrPath,
+            Self::ReopenClarify => Intent::ReopenClarify,
+        }
+    }
 }
 
 /// crossterm 的按键 → 共享键位（`None` = 不在键位词表里，或带了表表达不了的修饰键）。
@@ -461,6 +483,19 @@ mod tests {
                 of(&sample_key(hotkey)),
                 Some(hotkey),
                 "{hotkey:?} 沿表查不到"
+            );
+        }
+    }
+
+    /// `from_intent` 与 `to_intent` 必须互为逆：只钉一个方向的话，另一方向改错了没人发现
+    /// （说明表走的是 `to_intent`，判定走的是 `from_intent`）。
+    #[test]
+    fn intent_mapping_round_trips() {
+        for hotkey in TopHotkey::ALL {
+            assert_eq!(
+                TopHotkey::from_intent(hotkey.to_intent()),
+                Some(hotkey),
+                "{hotkey:?} 往返不一致"
             );
         }
     }

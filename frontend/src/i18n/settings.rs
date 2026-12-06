@@ -1,3 +1,5 @@
+use crabmate_client_api::keymap::IntentKind;
+
 use super::Locale;
 
 /// 已保存密钥的输入框掩码占位（各语言一致，故不接 `Locale`）。
@@ -611,6 +613,39 @@ pub fn settings_section_shortcuts_title(l: Locale) -> &'static str {
 
 pub fn settings_section_shortcuts_desc(_l: Locale) -> &'static str {
     ""
+}
+
+/// 快捷键条目的**动作名**（键位由 `keymap_label` 从共享表渲染，本函数只给措辞）。
+///
+/// 返回空串 = 这个动作在本端没有措辞，调用方据此跳过。只覆盖 Desktop 已接线的那些
+/// （`app::shell::hotkeys::implemented` 为真的）；补新键时在这里加词，说明栏会自动跟上。
+pub fn shortcut_action(l: Locale, kind: IntentKind) -> &'static str {
+    match l {
+        Locale::ZhHans => shortcut_action_zh(kind),
+        Locale::En => shortcut_action_en(kind),
+    }
+}
+
+fn shortcut_action_zh(kind: IntentKind) -> &'static str {
+    match kind {
+        IntentKind::NextLane => "切下一条连接",
+        IntentKind::PrevLane => "切上一条连接",
+        IntentKind::GotoLane => "直达第 n 条连接",
+        IntentKind::NextPendingApproval => "跳到在等审批的连接",
+        IntentKind::ToggleView => "聊天 / 文件视图切换",
+        _ => "",
+    }
+}
+
+fn shortcut_action_en(kind: IntentKind) -> &'static str {
+    match kind {
+        IntentKind::NextLane => "next connection",
+        IntentKind::PrevLane => "previous connection",
+        IntentKind::GotoLane => "jump to connection n",
+        IntentKind::NextPendingApproval => "jump to the connection awaiting approval",
+        IntentKind::ToggleView => "toggle chat / file view",
+        _ => "",
+    }
 }
 
 pub fn settings_shortcuts_body(l: Locale) -> &'static str {

@@ -22,6 +22,7 @@ pub mod handoff;
 pub mod health;
 pub mod help;
 pub mod keymap;
+pub mod keymap_label;
 pub mod lane_attach;
 pub mod lane_phase;
 pub mod lane_row;

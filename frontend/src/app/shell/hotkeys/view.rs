@@ -7,13 +7,18 @@
 //! 桌面壳与 Android WebView 没有这层浏览器官能，`preventDefault` 生效。所以这里不假装
 //! 两端一样：纯浏览器下它只是多按了一次浏览器快捷键，状态栈里的 `view` chip 仍然可用。
 
-use crabmate_client_api::keymap::Intent;
+use crabmate_client_api::keymap::{Intent, IntentKind};
 
 use crate::app::ide::layout_switch::{IdeLayoutToggleSignals, toggle_editor_layout};
 
+/// 这个**动作**归不归 view 管（按 `IntentKind`；设置页的快捷键说明也用它）。
+pub(super) fn owns_kind(kind: IntentKind) -> bool {
+    kind == IntentKind::ToggleView
+}
+
 /// 这个意图归不归 view 管（**纯谓词**，守卫用例靠它遍历表）。
 pub(super) fn owns(intent: Intent) -> bool {
-    intent == Intent::ToggleView
+    owns_kind(intent.kind())
 }
 
 /// 认领并翻转视图。`false` = 不归本 scope 管。

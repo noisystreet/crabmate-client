@@ -12,6 +12,9 @@
 //!
 //! 分组语义是「在哪儿按」而不是「谁实现」：`F4` 的实现跨到外壳层，但它属全局。
 
+use crabmate_client_api::keymap::{Intent, Surface};
+use crabmate_client_api::keymap_label::intent_label;
+
 use super::TopHotkey;
 
 /// 快捷键一览的分组：面板「快捷键」栏按它分行，`/help` 也按同一份顺序拼。
@@ -48,22 +51,30 @@ impl HotkeyGroup {
     }
 }
 
-/// 顶层热键的展示条目：`(键位, 人读措辞, 分组)`，顺序与 [`TopHotkey::doc_index`] 一致。
-const TOP_DOCS: [(&str, &str, HotkeyGroup); 9] = [
-    ("F6", "设置面板", HotkeyGroup::Global),
-    ("F3", "状态栈展开/折叠", HotkeyGroup::Global),
-    ("F4", "跳到在等审批的连接", HotkeyGroup::Global),
-    ("Alt+←", "切上一条连接", HotkeyGroup::Global),
-    ("Alt+→/Ctrl+N", "切下一条连接", HotkeyGroup::Global),
-    ("Alt+1..8", "直达第 n 条连接", HotkeyGroup::Global),
-    ("Ctrl+T", "聊天/文件视图切换", HotkeyGroup::Chat),
+/// 顶层热键的展示条目：`(意图, 人读措辞, 分组)`，顺序与 [`TopHotkey::doc_index`] 一致。
+///
+/// **键位不写在这里**：它由 `keymap_label::intent_label(intent.kind(), Surface::Tui)` 从
+/// 共享表渲染（#649 的 L3：两端说明与判定同源）。本表只剩「动作叫什么」—— 那是措辞，
+/// 一端一个语言环境，共享层不替 TUI 选词。
+const TOP_DOCS: [(Intent, &str, HotkeyGroup); 9] = [
+    (Intent::SettingsPanel, "设置面板", HotkeyGroup::Global),
+    (Intent::StatusStack, "状态栈展开/折叠", HotkeyGroup::Global),
     (
-        "Ctrl+Y",
+        Intent::NextPendingApproval,
+        "跳到在等审批的连接",
+        HotkeyGroup::Global,
+    ),
+    (Intent::PrevLane, "切上一条连接", HotkeyGroup::Global),
+    (Intent::NextLane, "切下一条连接", HotkeyGroup::Global),
+    (Intent::GotoLane(1), "直达第 n 条连接", HotkeyGroup::Global),
+    (Intent::ToggleView, "聊天/文件视图切换", HotkeyGroup::Chat),
+    (
+        Intent::CopyReplyOrPath,
         "复制最近一条回复（文件视图里是文件路径）",
         HotkeyGroup::Chat,
     ),
     (
-        "F7",
+        Intent::ReopenClarify,
         "重开澄清问卷（Esc 收起后；没答完等于没回答）",
         HotkeyGroup::Global,
     ),
@@ -132,20 +143,35 @@ impl TopHotkey {
     }
 }
 
-/// 条目显示成一行：`键位 措辞`。
-fn item_text((keys, text, _): (&str, &str, HotkeyGroup)) -> String {
+/// 条目显示成一行：`键位 措辞`。键位由共享表渲染，**不在这里写死**。
+fn item_text((intent, text, _): (Intent, &str, HotkeyGroup)) -> String {
+    // 表里必然有这一条（`doc_keys_match_the_actual_bindings` 守着）；真缺了说明表与该表
+    // 脱钩，宁可当场叫出来也不要在面板上显示一行没有键位的说明。
+    let keys = intent_label(intent.kind(), Surface::Tui)
+        .unwrap_or_else(|| unreachable!("热键表里没有 {intent:?} 的 Tui 绑定"));
     format!("{keys} {text}")
 }
 
 /// 某一分组的全部条目（面板按宽度换行、`/help` 拼成一行，都用它）。
+///
+/// 两张表**分开**链：`TOP_DOCS` 的键位由共享表渲染（元素是 `Intent`），`FIXED_DOCS` 是
+/// 端内专属条目（滚轮、`↑↓`、`Tab` 之类），键位本来就是手写的 `&str`。
 pub(crate) fn group_items(group: HotkeyGroup) -> Vec<String> {
-    // 直接按 `doc_index` 索引表：不在中间函数里写返回值类型，就能避开静态生命周期关键字
-    // （本文件刻意一个单引号都不出现，理由见文件头）。
-    let top = TopHotkey::ALL.iter().map(|h| TOP_DOCS[h.doc_index()]);
-    top.chain(FIXED_DOCS)
+    let top = TopHotkey::ALL
+        .iter()
+        .map(|h| TOP_DOCS[h.doc_index()])
         .filter(|doc| doc.2 == group)
-        .map(item_text)
-        .collect()
+        .map(item_text);
+    let fixed = FIXED_DOCS
+        .iter()
+        .filter(|doc| doc.2 == group)
+        .map(|doc| fixed_item_text(*doc));
+    top.chain(fixed).collect()
+}
+
+/// `FIXED_DOCS` 的条目行：`键位 措辞`（键位手写，因为它们不在共享表里）。
+fn fixed_item_text((keys, text, _): (&str, &str, HotkeyGroup)) -> String {
+    format!("{keys} {text}")
 }
 
 /// 某一分组的一行文案：`键 动作 · 键 动作`（`/help` 用；面板自己按宽度换行）。
@@ -189,7 +215,9 @@ mod tests {
         }
     }
 
-    /// 条目措辞与 `of()` 的判定同源：抽样按键 → 热键 → 条目里是那一条键位。
+    /// 条目措辞与 `of()` 的判定同源：抽样按键 → 热键 → 渲染出的键位就是那条。
+    ///
+    /// 键位现在由 `keymap_label` 从表渲染，所以这条同时钉住「说明」与「判定」不脱钩。
     #[test]
     fn doc_keys_match_the_actual_bindings() {
         let samples = [
@@ -206,7 +234,12 @@ mod tests {
         for (code, modifiers, keys) in samples {
             let hotkey =
                 of(&KeyEvent::new(code, modifiers)).unwrap_or_else(|| panic!("{keys} 未命中"));
-            assert_eq!(TOP_DOCS[hotkey.doc_index()].0, keys);
+            let doc = TOP_DOCS[hotkey.doc_index()];
+            assert_eq!(
+                intent_label(doc.0.kind(), Surface::Tui).as_deref(),
+                Some(keys),
+                "说明条目的键位与判定不一致"
+            );
         }
     }
 

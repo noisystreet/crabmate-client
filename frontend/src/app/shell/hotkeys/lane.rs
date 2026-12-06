@@ -8,16 +8,24 @@
 //! `Alt+←/→` 在浏览器里是「后退 / 前进」，单 lane 时我们明明不切，也不能让页面被导航走。
 //! （越界数字键同理：`Alt+3` 在只有两条 lane 时不该有任何副作用。）
 
-use crabmate_client_api::keymap::Intent;
+use crabmate_client_api::keymap::{Intent, IntentKind};
 
 use crate::app::app_signals::LaneSet;
 
+/// 这个**动作**归不归 lane 管（按 `IntentKind`；设置页的快捷键说明也用它）。
+pub(super) fn owns_kind(kind: IntentKind) -> bool {
+    matches!(
+        kind,
+        IntentKind::NextLane
+            | IntentKind::PrevLane
+            | IntentKind::GotoLane
+            | IntentKind::NextPendingApproval
+    )
+}
+
 /// 这个意图归不归 lane 管（**纯谓词**，不碰任何状态 —— 守卫用例靠它遍历表）。
 pub(super) fn owns(intent: Intent) -> bool {
-    matches!(
-        intent,
-        Intent::NextLane | Intent::PrevLane | Intent::GotoLane(_) | Intent::NextPendingApproval
-    )
+    owns_kind(intent.kind())
 }
 
 /// 执行并认领。`false` = 不归 lane 管（交给下一个 scope）。
