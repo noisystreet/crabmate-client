@@ -1,6 +1,6 @@
 //! 终端流工具过程：一行摘要 + 可选折叠详情（Phase 3）。
 
-use super::tui_diff_render::detail_body_inner_html;
+use super::diff_render::detail_body_inner_html;
 use crate::i18n::{self, Locale};
 use crate::markdown::plaintext_to_safe_html;
 use crate::message_format::{

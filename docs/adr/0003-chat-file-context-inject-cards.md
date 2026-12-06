@@ -19,12 +19,12 @@ Proposed
     其中的 `skills` 可能同时包含 id 与 `.crabmate/skills/<id>.md` 路径。
   Serve 侧 detail struct 是 `deny_unknown_fields` 且只写不读，所以旧值的读侧责任全在 client（#593）。
   Client 只吃该结构化字段，不解析 `system` 正文。
-- 用户显式 `/<id> [任务]`：存盘仍是斜杠原文；展示侧已有用户气泡内联 chip（[`skill_slash_display.rs`](../../frontend/src/message_format/skill_slash_display.rs)、[`tui_transcript_sync.rs`](../../frontend/src/app/chat/transcript/tui_transcript_sync.rs) `skill_slash_body_chunks`）。Composer `/` 浮层来自 `GET /skills`（含 `id` / `description` / `path`）。
+- 用户显式 `/<id> [任务]`：存盘仍是斜杠原文；展示侧已有用户气泡内联 chip（[`skill_slash_display.rs`](../../frontend/src/message_format/skill_slash_display.rs)、[`transcript_sync.rs`](../../frontend/src/app/chat/transcript/transcript_sync.rs) `skill_slash_body_chunks`）。Composer `/` 浮层来自 `GET /skills`（含 `id` / `description` / `path`）。
 - 首轮工作区上下文（活文档、备忘文件、项目画像、依赖摘要）合成 **一条** `role=user`，`name=crabmate_first_turn_workspace_context`（Server `cm_types`）。其中 **从文件读** 的是：
   - `.crabmate/living_docs/` 下 `SUMMARY.md` / `map.md` / `pitfalls.md` / `build.md`（可改相对目录）
   - `agent_memory_file` 指向的备忘文件
   - 项目画像与依赖摘要是 **扫描生成**（工作区 walk / `cargo metadata` / `package.json`），不是「把某个用户文档整篇注入」
-- `GET /conversation/messages` 经 `filter_messages_for_web_client_snapshot` **不向 Web 下发** 上述 `user.name` 注入条（与长期记忆、变更集、规划纠偏同类）。本仓水合若见到 `crabmate_first_turn_workspace_context` 会 **跳过**（[`hydrate/conversation_hydrate.rs`](../../frontend/src/app/chat/hydrate/conversation_hydrate.rs)）。
+- `GET /conversation/messages` 经 `filter_messages_for_web_client_snapshot` **不向 Web 下发** 上述 `user.name` 注入条（与长期记忆、变更集、规划纠偏同类）。本仓水合若见到 `crabmate_first_turn_workspace_context` 会 **跳过**（[`hydrate/conversation.rs`](../../frontend/src/app/chat/hydrate/conversation.rs)）。
 - 另一套隐藏规则是正文前缀启发式：[`cm_display_rules::user_message_should_hide_for_chat_display`](https://docs.rs/crabmate/0.6.0/crabmate/cm_display_rules/)（规划拒绝、步级反馈、plan rewrite、LTM 前缀、编排纠偏）。**不含** L6 文件块（L6 靠 `name` 过滤，根本到不了 UI）。
 - 变更集已有侧栏 Markdown 弹窗（`GET /workspace/changelog`），不是消息卡。调试台 `thinking_trace.context_snapshot` 是工具前后摘要，不是 L5/L6 文件清单。
 
@@ -154,7 +154,7 @@ Client：按列表画卡；无列表则不画。水合测试从「skip 该 name�
 ## 关联
 
 - 编程 Agent 审查面：[`docs/design/coding_agent_client.md`](../design/coding_agent_client.md)（不替代本 ADR；还原/changelog JSON 仍归 Server）
-- 展示隐藏规则：Server `cm_display_rules`；本仓 [`hydrate/session_hydrate.rs`](../../frontend/src/app/chat/hydrate/session_hydrate.rs)、[`message_ex/parts.rs`](../../frontend/src/message_format/display/message_ex/parts.rs)
-- 水合 skip：[`hydrate/conversation_hydrate.rs`](../../frontend/src/app/chat/hydrate/conversation_hydrate.rs)
+- 展示隐藏规则：Server `cm_display_rules`；本仓 [`hydrate/session.rs`](../../frontend/src/app/chat/hydrate/session.rs)、[`message_ex/parts.rs`](../../frontend/src/message_format/display/message_ex/parts.rs)
+- 水合 skip：[`hydrate/conversation.rs`](../../frontend/src/app/chat/hydrate/conversation.rs)
 - 首轮合并（Server 0.4.0）：`cm_internal::context_bootstrap::first_turn_inject` / `living_docs`
 - 线协议：Server [`SSE协议.md`](https://github.com/noisystreet/CrabMate/blob/main/docs/SSE协议.md)；本仓只链接

@@ -640,5 +640,5 @@ mod tests {
 }
 
 #[cfg(test)]
-#[path = "tui_line_markdown_tests.rs"]
+#[path = "line_markdown_tests.rs"]
 mod think_patch_tests;

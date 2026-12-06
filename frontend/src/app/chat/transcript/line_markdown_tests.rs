@@ -1,6 +1,6 @@
 //! 思维链折叠块增量 patch 规划测试（自 `tui_line_markdown` 拆出，控制该文件行数）。
 //!
-//! 覆盖 [`crate::app::chat::transcript::tui_line_markdown::TuiBodyPatch::ThinkBody`] 与 `think` 字段的
+//! 覆盖 [`crate::app::chat::transcript::line_markdown::TuiBodyPatch::ThinkBody`] 与 `think` 字段的
 //! `plan_tui_body_patch` 分派：正文增长走定向 patch、冻结后终答走 Incremental、open 翻转/出现走 ReplaceAll。
 
 use super::*;

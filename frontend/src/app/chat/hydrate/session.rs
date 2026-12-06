@@ -19,7 +19,7 @@
 use crabmate_client_api::session_mode::is_known_mode;
 use std::collections::HashSet;
 
-#[path = "session_hydrate_layout.rs"]
+#[path = "layout_glue.rs"]
 mod layout_glue;
 
 pub(crate) use layout_glue::TailMergeOutcome;
@@ -32,7 +32,7 @@ use leptos::prelude::*;
 use leptos::task::spawn_local;
 
 use crate::app::app_bootstrap_phase::AppBootstrapPhase;
-use crate::app::chat::hydrate::conversation_hydrate::{
+use crate::app::chat::hydrate::conversation::{
     ConversationMessagesResponse, stored_messages_for_hydration_or_parse_failed,
 };
 use crate::app::session::ops::title_from_user_prompt;
@@ -525,7 +525,7 @@ pub(crate) mod conversation_hydration_cycle {
     use leptos::prelude::*;
 
     use crate::api::fetch_conversation_messages;
-    use crate::app::chat::hydrate::conversation_hydrate::{
+    use crate::app::chat::hydrate::conversation::{
         ConversationMessagesResponse, stored_messages_for_hydration_or_parse_failed,
     };
     use crate::chat_session_state::{ChatSessionSignals, ConversationPromptTokenHydrate};
@@ -580,7 +580,7 @@ pub(crate) mod conversation_hydration_cycle {
             fetch_conversation_messages(
                 &crate::api::connection_scope::active_holder(),
                 &cid,
-                crate::app::chat::hydrate::conversation_messages_page::ConversationMessagesFetchParams::tail_page(),
+                crate::app::chat::hydrate::messages_page::ConversationMessagesFetchParams::tail_page(),
                 locale,
             )
             .await,
@@ -650,7 +650,7 @@ pub(crate) mod conversation_hydration_cycle {
         }
 
         if let Some(snap) = resp.tiktoken_prompt_tokens.clone() {
-            crate::app::chat::hydrate::conversation_prompt_tokens_apply::apply_conversation_prompt_tokens_from_sse(
+            crate::app::chat::hydrate::prompt_tokens_apply::apply_conversation_prompt_tokens_from_sse(
                 chat,
                 cid.as_str(),
                 snap,
@@ -733,7 +733,7 @@ pub(crate) fn try_load_older_messages_for_active_session(
         let resp = match crate::api::fetch_conversation_messages(
             &crate::api::connection_scope::active_holder(),
             &snap.cid,
-            crate::app::chat::hydrate::conversation_messages_page::ConversationMessagesFetchParams::older_before(
+            crate::app::chat::hydrate::messages_page::ConversationMessagesFetchParams::older_before(
                 window_start,
             ),
             snap.locale,
@@ -873,9 +873,9 @@ pub fn wire_session_hydration(args: WireSessionHydrationArgs) {
 }
 
 #[cfg(test)]
-#[path = "session_hydrate_merge_tests.rs"]
+#[path = "merge_tail_page_order_tests.rs"]
 mod merge_tail_page_order_tests;
 
 #[cfg(test)]
-#[path = "session_hydrate_conversation_id_tests.rs"]
+#[path = "conversation_server_id_for_hydrate_tests.rs"]
 mod conversation_server_id_for_hydrate_tests;

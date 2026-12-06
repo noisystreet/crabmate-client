@@ -4,7 +4,7 @@ use std::rc::Rc;
 
 use leptos::prelude::*;
 
-use crate::app::chat::hydrate::session_hydrate::bump_session_hydrate_nonce;
+use crate::app::chat::hydrate::session::bump_session_hydrate_nonce;
 use crate::app::chat::session_storage::persist_chat_sessions_at_stream_end;
 use crate::i18n;
 use crate::stream_text_overlay::{

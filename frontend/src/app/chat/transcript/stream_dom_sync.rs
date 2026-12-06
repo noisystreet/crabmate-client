@@ -11,15 +11,15 @@ use super::super::find::highlight::{
     reapply_chat_find_highlight_on_wrap,
 };
 use super::super::handles::ChatFindOverlaySignals;
-use super::super::hydrate::workspace_image_hydrate::{
+use super::super::hydrate::workspace_image::{
     revoke_workspace_image_blobs, schedule_workspace_image_hydrate,
 };
 use super::super::scroll::follow::follow_after_content_paint;
 use super::super::scroll::shell::ChatScrollShellSignals;
 use super::super::user_message_edit::{UserMessageEdit, mount_user_message_editor};
-use super::tui_body_dom::{apply_incremental_tail, find_answer_body, reconcile_answer_hidden};
-use super::tui_line_markdown::TuiBodyPatch;
-use super::tui_transcript_sync::{
+use super::body_dom::{apply_incremental_tail, find_answer_body, reconcile_answer_hidden};
+use super::line_markdown::TuiBodyPatch;
+use super::transcript_sync::{
     LiveBodyPlan, PlanTuiSyncArgs, TuiMountState, TuiSyncPlan, TurnActionsPlan, plan_tui_sync,
 };
 use crate::app::session::search::normalize_search_query;
@@ -172,7 +172,7 @@ fn apply_body_patch(
     match patch {
         TuiBodyPatch::ReplaceAll { chunks } => {
             // 思考段独立成段：先同步思考段（出现/消失/open 翻转），再整段替换正文段。
-            if !super::tui_thinking_block::update_think_section(wrap, chunks.think.as_ref()) {
+            if !super::thinking_block::update_think_section(wrap, chunks.think.as_ref()) {
                 return false;
             }
             let Some(body) = find_answer_body(wrap) else {
@@ -711,8 +711,8 @@ pub(super) fn wire_tui_stream_sync_effect(s: TuiStreamSyncSignals) {
 
 #[cfg(test)]
 mod tests {
-    use super::super::tui_line_markdown::TuiBodyChunks;
-    use super::super::tui_transcript_sync::LiveBodyPlan;
+    use super::super::line_markdown::TuiBodyChunks;
+    use super::super::transcript_sync::LiveBodyPlan;
     use super::*;
     use std::sync::Arc;
 

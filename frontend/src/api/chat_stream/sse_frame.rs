@@ -107,7 +107,7 @@ fn check_stream_ended(
         .map(str::to_string)
         .unwrap_or_else(|| StreamEndReason::Completed.to_string());
     let tiktoken = ended.get("tiktoken_prompt_tokens").and_then(
-        crate::app::chat::hydrate::conversation_prompt_tokens_apply::parse_tiktoken_prompt_tokens_value,
+        crate::app::chat::hydrate::prompt_tokens_apply::parse_tiktoken_prompt_tokens_value,
     );
     *saw_stream_ended = true;
     (cbs.on_stream_ended)(reason, tiktoken);
@@ -142,7 +142,7 @@ fn parse_and_dispatch_sse_frame(
     let mut on_appr = |req| (cbs.on_approval)(req);
     let mut on_conv_rev = |rev: u64,
                            tiktoken: Option<
-        crate::app::chat::hydrate::conversation_hydrate::TiktokenPromptTokensSnapshot,
+        crate::app::chat::hydrate::conversation::TiktokenPromptTokensSnapshot,
     >| {
         (cbs.on_conversation_revision)(rev, tiktoken);
     };
@@ -156,7 +156,7 @@ fn parse_and_dispatch_sse_frame(
     let mut on_thinking_trace = |info| (cbs.on_thinking_trace)(info);
     let mut on_timeline_log = |info| (cbs.on_timeline_log)(info);
     let mut on_run_finished = |tiktoken: Option<
-        crate::app::chat::hydrate::conversation_hydrate::TiktokenPromptTokensSnapshot,
+        crate::app::chat::hydrate::conversation::TiktokenPromptTokensSnapshot,
     >| {
         *saw_stream_ended = true;
         (cbs.on_stream_ended)(StreamEndReason::Completed.to_string(), tiktoken);

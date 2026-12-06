@@ -5,7 +5,7 @@ use leptos::task::spawn_local;
 
 use crate::api::{ChatBranchError, fetch_conversation_messages, post_chat_branch};
 use crate::app::chat::actions::apply_branch_success_revision;
-use crate::app::chat::hydrate::conversation_messages_page::ConversationMessagesFetchParams;
+use crate::app::chat::hydrate::messages_page::ConversationMessagesFetchParams;
 use crate::app::session::ops::{
     truncate_at_user_message_and_prepare_regenerate, truncate_at_user_message_branch_local,
     user_ordinal_for_message_index,
@@ -14,7 +14,7 @@ use crate::chat_session_state::ChatSessionSignals;
 use crate::i18n::Locale;
 
 use super::composer::follow_up::ComposerStreamFollowUp;
-use super::hydrate::session_hydrate::apply_saved_revision_if_same_conversation;
+use super::hydrate::session::apply_saved_revision_if_same_conversation;
 
 fn dbg_log(msg: &str) {
     web_sys::console::log_1(&format!("[regen] {msg}").into());

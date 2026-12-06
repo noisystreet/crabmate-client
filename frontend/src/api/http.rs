@@ -733,9 +733,9 @@ impl std::error::Error for ChatBranchError {}
 pub async fn fetch_conversation_messages(
     scope: &ScopeHolder,
     conversation_id: &str,
-    params: crate::app::chat::hydrate::conversation_messages_page::ConversationMessagesFetchParams,
+    params: crate::app::chat::hydrate::messages_page::ConversationMessagesFetchParams,
     loc: Locale,
-) -> Result<crate::app::chat::hydrate::conversation_hydrate::ConversationMessagesResponse, String> {
+) -> Result<crate::app::chat::hydrate::conversation::ConversationMessagesResponse, String> {
     let enc = urlencoding::encode(conversation_id);
     let mut url = format!("/conversation/messages?conversation_id={enc}");
     if let Some(limit) = params.limit.filter(|&n| n > 0) {

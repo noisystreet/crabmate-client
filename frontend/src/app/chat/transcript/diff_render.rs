@@ -135,7 +135,7 @@ mod tests {
     #[test]
     fn tool_body_uses_div_container_for_detail() {
         let m = tool_msg("apply_patch", "```diff\n--- a/x\n+++ b/x\n-a\n+b\n```");
-        let html = super::super::tui_tool_process::tool_process_body_html(
+        let html = super::super::tool_process::tool_process_body_html(
             &m,
             Locale::ZhHans,
             None,

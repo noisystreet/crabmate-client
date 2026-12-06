@@ -11,13 +11,13 @@ use crate::stream_text_overlay::{
     StreamTextOverlay, message_text_for_display_including_stream_overlay,
 };
 
-use super::tui_body_parse_cache::{TuiBodyParseCache, parse_tui_body_chunks_incremental};
-use super::tui_line_markdown::{
+use super::body_parse_cache::{TuiBodyParseCache, parse_tui_body_chunks_incremental};
+use super::line_markdown::{
     TuiBodyChunks, open_active_block_class, parse_tui_body_chunks_with, render_open_active_html,
 };
-use super::tui_thinking_block::{build_think_block, message_think_answer_display_text};
-use super::tui_tool_process::tool_process_body_html;
-use super::tui_transcript_sync::TuiRenderCtx;
+use super::thinking_block::{build_think_block, message_think_answer_display_text};
+use super::tool_process::tool_process_body_html;
+use super::transcript_sync::TuiRenderCtx;
 
 fn message_finalize_open_block(message: &StoredMessage) -> bool {
     !message

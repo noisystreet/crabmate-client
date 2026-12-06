@@ -8,11 +8,11 @@ use crate::sse_dispatch::ToolJobState;
 use crate::storage::{StoredMessage, StoredMessageState};
 use crate::stream_text_overlay::StreamTextOverlay;
 
-use super::tui_body_chunks::{message_body_chunks, message_body_chunks_cached, tool_live_overlay};
-use super::tui_body_parse_cache::TuiBodyParseCache;
-use super::tui_line_markdown::{TuiBodyChunks, TuiBodyPatch, plan_tui_body_patch};
-use super::tui_thinking_block::THINK_SECTION_CLASS;
-use super::tui_tool_process::tool_row_live_fields;
+use super::body_chunks::{message_body_chunks, message_body_chunks_cached, tool_live_overlay};
+use super::body_parse_cache::TuiBodyParseCache;
+use super::line_markdown::{TuiBodyChunks, TuiBodyPatch, plan_tui_body_patch};
+use super::thinking_block::THINK_SECTION_CLASS;
+use super::tool_process::tool_row_live_fields;
 use crate::visible_messages::tui_should_render_message;
 
 /// 可挂载回合（跳过空助手壳；保留原始下标供操作条）。
@@ -367,7 +367,7 @@ fn same_turn_ids(prev: &TuiMountState, turns: &[(usize, &StoredMessage)]) -> boo
             .all(|(id, (_, message))| id == &message.id)
 }
 
-/// DOM 渲染上下文（字段对 [`super::tui_body_chunks`] 开放）。
+/// DOM 渲染上下文（字段对 [`super::body_chunks`] 开放）。
 pub(crate) struct TuiRenderCtx<'a> {
     pub(crate) session_id: &'a str,
     pub(crate) overlay: Option<&'a StreamTextOverlay>,
@@ -753,5 +753,5 @@ pub(crate) fn plan_tui_sync(args: PlanTuiSyncArgs<'_>) -> TuiSyncPlan {
 }
 
 #[cfg(test)]
-#[path = "tui_transcript_sync_tests.rs"]
+#[path = "transcript_sync_tests.rs"]
 mod tests;

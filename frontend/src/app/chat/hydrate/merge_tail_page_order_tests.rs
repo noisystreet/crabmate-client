@@ -1,6 +1,6 @@
 use super::{drop_superseded_tool_call_stubs, hydration_content_guard_outcome};
-use crate::app::chat::hydrate::conversation_hydrate::ConversationMessagesResponse;
-use crate::app::chat::hydrate::session_hydrate::{
+use crate::app::chat::hydrate::conversation::ConversationMessagesResponse;
+use crate::app::chat::hydrate::session::{
     SessionHydrationMergeOutcome, apply_hydrated_tail_if_newer, hydration_response_meta_is_fresh,
     hydration_revision_after_response, merge_tail_page_into_session_messages,
     should_merge_hydrated_messages,

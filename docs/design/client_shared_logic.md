@@ -284,8 +284,8 @@ match**，新增变体编译器会拦），TUI 菜单从 `Head::ALL` 派生。�
 | frontend | ~~`frontend/src/sse_dispatch/types.rs`~~ → `crabmate-client-api::sse_dispatch`（S6b 已下沉） | 351 | 纯 DTO + `Option<&mut dyn FnMut(..)>` 钩子组；**零** `i18n` / `Locale` / `wasm-bindgen` |
 | frontend | ~~`frontend/src/api/chat_stream/parser_v2.rs`~~ → `crabmate-client-api::ag_ui_parser`（S6c 已下沉；本地仅余 16 行 `SseParser` 薄壳） | 830（非测试约 490） | 纯 AG-UI JSON → 控制面分发；仅依赖 `serde_json` + `crabmate::cm_sse_protocol` + 上述 DTO |
 | tui | ~~`crates/crabmate-tui/src/serve/chat_classify.rs`~~ → 仅余「`SseControlSink` 收集器 → `LineAction`」适配器（S6d 已下沉） | 365（非测试约 215） | 自建子集已删；分类走 `parse_ag_ui_line`，本地只做槽位 → 终端动作映射 |
-| frontend | `hydrate/conversation_hydrate.rs` → `TiktokenPromptTokensSnapshot` | 21 | 纯 serde DTO（被 Sink 签名引用，须随迁） |
-| frontend | `hydrate/conversation_prompt_tokens_apply.rs` → `parse_tiktoken_prompt_tokens_value` / `tiktoken_from_ag_ui_object` | 23 | 纯函数（同文件 `apply_conversation_prompt_tokens_from_sse` 绑 leptos 信号，**留端**） |
+| frontend | `hydrate/conversation.rs` → `TiktokenPromptTokensSnapshot` | 21 | 纯 serde DTO（被 Sink 签名引用，须随迁） |
+| frontend | `hydrate/prompt_tokens_apply.rs` → `parse_tiktoken_prompt_tokens_value` / `tiktoken_from_ag_ui_object` | 23 | 纯函数（同文件 `apply_conversation_prompt_tokens_from_sse` 绑 leptos 信号，**留端**） |
 
 TUI 侧判据：`serve/chat_stream.rs:5-8` 已 `use crabmate::cm_sse_protocol::…; use crabmate_client_api::{ChatStreamCoreFields, build_chat_stream_core_body, paths};` —— 依赖通道已通，收敛分类器**无需新增跨包依赖**。
 
@@ -500,12 +500,12 @@ override，随**下一条**消息进 `permission_level`，`off` 清除；**不�
 
 ### 4.20 块级 Markdown 切分（#600 已落地；结论：**不共享**）
 
-原设想是把 Web 侧 `app/chat/transcript/tui_line_markdown.rs` 的「块切分 / 补丁计划 / 增量缓存 key」
+原设想是把 Web 侧 `app/chat/transcript/line_markdown.rs` 的「块切分 / 补丁计划 / 增量缓存 key」
 下沉共享层供 TUI 复用。复核后**只做解耦、不做下沉**（PR #629）：
 
 | 项 | 结论 |
 |----|------|
-| 块切分规则 | 从 HTML 生成中摘出，落 `frontend/src/markdown/blocks.rs`：`BlockSplitter` → `SealedBlock`（`Blank` / `Markdown(src)` / `Fence{ch,run,lang,body}`）；HTML 仍由 `tui_line_markdown.rs::render_sealed` 生成 |
+| 块切分规则 | 从 HTML 生成中摘出，落 `frontend/src/markdown/blocks.rs`：`BlockSplitter` → `SealedBlock`（`Blank` / `Markdown(src)` / `Fence{ch,run,lang,body}`）；HTML 仍由 `line_markdown.rs::render_sealed` 生成 |
 | `plan_tui_body_patch` | **不搬**：语义是「闭合块 HTML 前缀相等 → append，否则 ReplaceAll」，纯 DOM patch 概念 |
 | `TuiBodyParseCache` | **不搬**：Web 流式专有（前缀校验 + 行边界推进），TUI 逐帧全量重绘，没有增量需求 |
 | 下沉 `crabmate-client-api` | **不做**：无第二个消费者（本表与 §5 同一条判决） |
@@ -617,7 +617,7 @@ override，随**下一条**消息进 `permission_level`，`off` 清除；**不�
 ## 10. 工具展示行推导（`tool_display`，S8）
 
 > 落地于 `crates/crabmate-client-api/src/tool_display.rs`。覆盖三条路径：实时 SSE（TUI / Web）、
-> TUI 历史回放（`tui_mode/history.rs`）、Web 会话水合（`hydrate/conversation_hydrate_timeline.rs`）。
+> TUI 历史回放（`tui_mode/history.rs`）、Web 会话水合（`hydrate/conversation_timeline.rs`）。
 
 **为什么上收**：Server 的 `TOOL_CALL_START.summary` 在摘要推导失败时会直接下发占位串 `tool: <name>`
 （Server `tool_call_summary_from_args`）。此前两端各自兜底——Web 的 `run_command_card.rs` 认出占位后解析
@@ -677,7 +677,7 @@ pub fn tool_display_line(input: &ToolDisplayInput<'_>) -> Option<String>;
    `ChatSession::has_v2_finalized_rows` 仍只认规范键——**纯问答会话 id 稳定了，但仍走 legacy
    的服务端快照替换路径**（不 append-only：上下文压缩会真改历史，只追加会显示陈旧内容）。
 
-合并侧（`frontend/src/app/chat/hydrate/session_hydrate.rs`）：先丢「已被结果卡代表的调用短卡」再映射
+合并侧（`frontend/src/app/chat/hydrate/session.rs`）：先丢「已被结果卡代表的调用短卡」再映射
 （否则段数与本地工具行数必然对不上），映射成功**且真的落了 v2 键**才 stamp v2，此后同一会话
 只追加服务端新回合（按「本页覆盖的 local user 数」对齐，翻过更早页后仍能追加）。
 

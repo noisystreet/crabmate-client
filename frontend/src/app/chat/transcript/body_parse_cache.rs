@@ -1,6 +1,6 @@
 //! 流式正文的增量解析：只吸收新增行，已冻结块不重跑 Markdown（pulldown-cmark + ammonia）。
 
-use super::tui_line_markdown::{BlockAbsorbState, TuiBodyChunks};
+use super::line_markdown::{BlockAbsorbState, TuiBodyChunks};
 
 /// 流式正文的**增量解析缓存**：记住已吸收到行边界的前缀与块状态。
 ///
@@ -50,7 +50,7 @@ impl TuiBodyParseCache {
 /// 增量解析：只吸收 `cache` 未覆盖的新行，已冻结块直接复用。
 ///
 /// 文本不是上一帧的前缀（被改写 / 重载）时自动回退为从头吸收，结果与
-/// [`parse_tui_body_chunks_with`](super::tui_line_markdown::parse_tui_body_chunks_with) 完全一致。
+/// [`parse_tui_body_chunks_with`](super::line_markdown::parse_tui_body_chunks_with) 完全一致。
 /// `finalize_open_block` 只影响活跃末行，且**不推进**缓存状态（消息完成后不再 live，
 /// 避免把收口状态带入下一次渲染）。
 #[must_use]
@@ -108,7 +108,7 @@ pub(crate) fn parse_tui_body_chunks_incremental(
 
 #[cfg(test)]
 mod tests {
-    use super::super::tui_line_markdown::parse_tui_body_chunks_with;
+    use super::super::line_markdown::parse_tui_body_chunks_with;
     use super::*;
 
     #[test]

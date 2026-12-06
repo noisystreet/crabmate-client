@@ -10,7 +10,7 @@ use crate::stream_text_overlay::{
 };
 use wasm_bindgen::JsCast;
 
-use super::tui_line_markdown::ThinkBlock;
+use super::line_markdown::ThinkBlock;
 
 /// 与 [`crate::stream_text_overlay::message_text_for_display_including_stream_overlay`] 相同的
 /// 合并规则，但返回拆分后的（思维链, 终答），供折叠思考块渲染。
@@ -32,7 +32,7 @@ pub(super) fn message_think_answer_display_text(
 
 /// 组装思维链折叠块渲染数据：`open` 默认展开，`summary_html` 带 i18n 标签，`body_html` 为已转义正文。
 ///
-/// 流式增量只更新 `body_html`（[`crate::app::chat::transcript::tui_line_markdown::TuiBodyPatch::ThinkBody`]）；
+/// 流式增量只更新 `body_html`（[`crate::app::chat::transcript::line_markdown::TuiBodyPatch::ThinkBody`]）；
 /// `summary_html` 稳定且不参与增量比较，避免每帧重渲整个 `<details>`。
 pub(super) fn build_think_block(
     thinking: &str,
