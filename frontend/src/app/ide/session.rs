@@ -16,16 +16,16 @@ use leptos::prelude::*;
 use leptos::task::spawn_local;
 
 use crate::app::app_signals::{IdeChromeSignals, IdeEditorSignals, ShellUISignals};
-use crate::app::workspace::root_actions::WorkspaceRootPickHandle;
-use crate::chat_session_state::ChatSessionSignals;
-use crate::i18n::Locale;
-use crate::ide_codemirror::IdeEditorHost;
-use crate::ide_disk_sync::spawn_sync_ide_tabs_from_disk;
-use crate::ide_save::{IdeSaveContext, spawn_save_active_tab, spawn_save_all_dirty_tabs};
-use crate::ide_tabs::{
+use crate::app::ide::codemirror::IdeEditorHost;
+use crate::app::ide::disk_sync::spawn_sync_ide_tabs_from_disk;
+use crate::app::ide::save::{IdeSaveContext, spawn_save_active_tab, spawn_save_all_dirty_tabs};
+use crate::app::ide::tabs::{
     IdeTabsEditorSignals, IdeTabsHandle, make_ide_open_file_handler, spawn_close_active_tab,
     wire_ide_editor_sync_to_active_tab,
 };
+use crate::app::workspace::root_actions::WorkspaceRootPickHandle;
+use crate::chat_session_state::ChatSessionSignals;
+use crate::i18n::Locale;
 
 use crate::app::ide::editor_body::IdeEditorBodySignals;
 use crate::app::ide::layout_switch::{IdeLayoutToggleSignals, enter_editor_layout};

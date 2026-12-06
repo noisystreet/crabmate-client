@@ -1,6 +1,6 @@
 //! IDE 编辑器内查找与跳转行。
 
-use crate::ide_codemirror::IdeEditorHost;
+use crate::app::ide::codemirror::IdeEditorHost;
 
 /// 在文本中查找不区分大小写的匹配，返回 `(start_char, end_char)` 列表。
 #[must_use]

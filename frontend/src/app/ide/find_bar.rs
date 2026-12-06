@@ -5,10 +5,10 @@ use leptos_dom::helpers::event_target_value;
 
 use crate::a11y::{capture_focus, restore_focus_to};
 use crate::app::app_signals::IdeChromeSignals;
+use crate::app::ide::codemirror::IdeEditorHost;
+use crate::app::ide::find::{apply_editor_selection, find_match_ranges, goto_line_in_editor};
 use crate::i18n::{self, Locale};
 use crate::icon::{icon_chevron_left, icon_chevron_right, icon_x};
-use crate::ide_codemirror::IdeEditorHost;
-use crate::ide_find::{apply_editor_selection, find_match_ranges, goto_line_in_editor};
 
 #[derive(Clone, Copy)]
 pub struct IdeFindBarInput {

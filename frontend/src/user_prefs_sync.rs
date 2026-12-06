@@ -197,7 +197,7 @@ fn apply_ide_editor_prefs_dto(app: &AppSignals, dto: &UserPrefsDto) {
     if let Some(ref f) = dto.ide_editor_font {
         app.ide_editor
             .font_slug
-            .set(crate::ide_editor_prefs::normalize_font_slug(f));
+            .set(crate::app::ide::editor_prefs::normalize_font_slug(f));
     }
     if let Some(n) = dto.ide_editor_font_size {
         app.ide_editor

@@ -6,9 +6,9 @@ use wasm_bindgen::JsCast;
 use wasm_bindgen_futures::JsFuture;
 
 use crate::api::put_workspace_file_raw;
+use crate::app::ide::disk_sync::spawn_sync_ide_tabs_from_disk;
 use crate::confirm_dialog::confirm_in_page;
 use crate::i18n::{self, Locale};
-use crate::ide_disk_sync::spawn_sync_ide_tabs_from_disk;
 use crate::workspace_context_menu::{WorkspaceContextMenuActions, WorkspaceTreeRefreshHint};
 use crate::workspace_file_drop::{
     WorkspaceUploadPlanError, plan_workspace_uploads, workspace_accept_os_file_drag,

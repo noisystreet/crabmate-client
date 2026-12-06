@@ -17,7 +17,7 @@ pub(crate) mod focusable_menu;
 mod git_badge;
 mod github_embed_page;
 mod github_wiring;
-mod ide;
+pub(crate) mod ide;
 pub(crate) mod lane_actions;
 mod lane_hotkeys;
 mod lane_view;

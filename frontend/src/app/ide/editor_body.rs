@@ -10,10 +10,10 @@
 use leptos::prelude::*;
 
 use crate::app::app_signals::{IdeChromeSignals, IdeEditorSignals};
+use crate::app::ide::codemirror::IdeEditorHost;
+use crate::app::ide::confirm::IdeConfirmSignals;
+use crate::app::ide::tabs::{IdeTabsEditorSignals, IdeTabsHandle};
 use crate::i18n::Locale;
-use crate::ide_codemirror::IdeEditorHost;
-use crate::ide_confirm::IdeConfirmSignals;
-use crate::ide_tabs::{IdeTabsEditorSignals, IdeTabsHandle};
 
 use crate::app::ide::editor_pane::IdeEditorPane;
 use crate::app::ide::find_bar::{IdeFindBar, IdeFindBarInput, IdeGotoLineBar};

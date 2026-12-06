@@ -9,10 +9,10 @@ use super::menu_id::IdeMenuId;
 use super::props::IdeMenuBarSignals;
 use crate::app::app_signals::IdeChromeSignals;
 use crate::app::ide::layout_switch::{IdeLayoutToggleSignals, exit_editor_layout};
+use crate::app::ide::save::{IdeSaveContext, spawn_save_active_tab, spawn_save_all_dirty_tabs};
 use crate::app::workspace::root_actions::WorkspaceRootPickHandle;
 use crate::i18n::{self, Locale};
 use crate::icon::icon_chevron_right;
-use crate::ide_save::{IdeSaveContext, spawn_save_active_tab, spawn_save_all_dirty_tabs};
 use crate::user_data_bootstrap::workspace_recent_menu_label;
 
 fn toggle_file_menu(

@@ -5,10 +5,10 @@ use std::collections::{HashMap, HashSet};
 use leptos::prelude::*;
 use leptos::task::spawn_local;
 
+use crate::app::ide::confirm::IdeConfirmSignals;
+use crate::app::ide::tabs::{IdeTabsEditorSignals, IdeTabsHandle};
 use crate::confirm_dialog::confirm_user_message;
 use crate::i18n::Locale;
-use crate::ide_confirm::IdeConfirmSignals;
-use crate::ide_tabs::{IdeTabsEditorSignals, IdeTabsHandle};
 
 /// 工作区树右键菜单锚点（`position: fixed` 使用视口坐标）。
 #[derive(Clone, Debug, PartialEq)]

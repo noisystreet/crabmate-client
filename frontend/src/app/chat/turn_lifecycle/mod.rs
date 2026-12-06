@@ -4,6 +4,10 @@
 //! （`crate::app::chat::turn_lifecycle::…`，并经 `app::mod` 别名供 `crate::app::turn_lifecycle::…`），
 //! 让两端共用同一份实现。
 //!
+//! **两个路径别名是故意的，不要为了「少一层」而合并或删掉。** 搬迁（#597 系列）时
+//! 调用点分散在 `chat/**` 与 `app` 根级，保留别名让「下沉共享层」与「域目录迁移」两件事
+//! 互不阻塞：任何一边先落地，另一边的调用点都不用改。
+//!
 //! 与 [`super::composer_stream::stream_control_reducer`] 分工不变：后者描述 attach 内 SSE 消费进度；
 //! 本模块收敛壳层 busy 语义，供 [`crate::chat_session_state::make_chat_stream_busy_memos`] 读取。
 

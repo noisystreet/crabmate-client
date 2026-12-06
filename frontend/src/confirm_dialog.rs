@@ -8,7 +8,7 @@ use std::cell::Cell;
 use wasm_bindgen::prelude::wasm_bindgen;
 use wasm_bindgen_futures::JsFuture;
 
-use crate::ide_confirm::{IdeConfirmSignals, ide_confirm_user};
+use crate::app::ide::confirm::{IdeConfirmSignals, ide_confirm_user};
 
 #[wasm_bindgen(inline_js = r#"
 export function hasTauriInvokeForConfirm() {

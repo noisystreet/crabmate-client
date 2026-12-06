@@ -2,7 +2,7 @@
 
 use leptos::prelude::*;
 
-use crate::ide_editor_prefs::IdeEditorPrefs;
+use crate::app::ide::editor_prefs::IdeEditorPrefs;
 
 #[derive(Clone, Copy)]
 pub struct IdeEditorSignals {

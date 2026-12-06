@@ -6,8 +6,8 @@ use leptos::prelude::*;
 use leptos::task::spawn_local;
 
 use crate::api::{WorkspaceFileReadData, fetch_workspace_file};
+use crate::app::ide::confirm::{IdeConfirmSignals, ide_confirm_user};
 use crate::i18n::{self, Locale};
-use crate::ide_confirm::{IdeConfirmSignals, ide_confirm_user};
 
 /// 单个已打开文件的缓冲。
 #[derive(Clone, Debug, PartialEq, Eq)]
