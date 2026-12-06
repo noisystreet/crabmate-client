@@ -118,7 +118,7 @@ pub(crate) struct ChatMessagesPaneSignals {
     /// 是否展示本轮注入 / 裁剪 `timeline_log`（设置页开关；默认关）。
     pub show_turn_context_inject: RwSignal<bool>,
     pub scroll_shell: ChatScrollShellSignals,
-    pub stream_follow_up: RwSignal<super::composer_follow_up::ComposerStreamFollowUp>,
+    pub stream_follow_up: RwSignal<super::composer::follow_up::ComposerStreamFollowUp>,
     pub stream_turn_busy_ui: Memo<bool>,
     pub status_err: RwSignal<Option<String>>,
     pub chat_find_query: RwSignal<String>,
@@ -172,7 +172,7 @@ pub(crate) struct ChatComposerPaneSignals {
     /// 将工作区相对路径插入 composer（双击树 / 拖放到输入区共用）。
     pub insert_workspace_file_ref: StoredValue<Arc<dyn Fn(String) + Send + Sync>>,
     pub chat: ChatSessionSignals,
-    pub stream_follow_up: RwSignal<super::composer_follow_up::ComposerStreamFollowUp>,
+    pub stream_follow_up: RwSignal<super::composer::follow_up::ComposerStreamFollowUp>,
 }
 
 /// 中部聊天列：`messages` 滚动区、时间线、消息列表与输入区所需的信号与闭包。
@@ -190,7 +190,7 @@ pub struct ChatColumnShell {
     pub run_send_message: Arc<dyn Fn() + Send + Sync>,
     pub trigger_stop: Arc<dyn Fn() + Send + Sync>,
     /// 与 [`ChatComposerWires::stream_follow_up`] 同源。
-    pub stream_follow_up: RwSignal<super::composer_follow_up::ComposerStreamFollowUp>,
+    pub stream_follow_up: RwSignal<super::composer::follow_up::ComposerStreamFollowUp>,
     /// 工作区相对路径 → composer `@rel`（树双击 / 拖放）。
     pub insert_workspace_file_ref: StoredValue<Arc<dyn Fn(String) + Send + Sync>>,
 }
@@ -268,7 +268,7 @@ pub(crate) struct ChatComposerWires {
     pub cancel_stream: Arc<dyn Fn() + Send + Sync>,
     pub new_session: Rc<dyn Fn()>,
     /// 截断再生 / 失败重试队列（终端流操作条与气泡路径共用）。
-    pub stream_follow_up: RwSignal<super::composer_follow_up::ComposerStreamFollowUp>,
+    pub stream_follow_up: RwSignal<super::composer::follow_up::ComposerStreamFollowUp>,
 }
 
 /// `wire_chat_composer_streams` 的会话侧切片（初始化、活动会话、语言、草稿、角色）。

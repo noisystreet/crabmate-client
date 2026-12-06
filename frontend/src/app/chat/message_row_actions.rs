@@ -13,7 +13,7 @@ use crate::app::session::ops::{
 use crate::chat_session_state::ChatSessionSignals;
 use crate::i18n::Locale;
 
-use super::composer_follow_up::ComposerStreamFollowUp;
+use super::composer::follow_up::ComposerStreamFollowUp;
 use super::session_hydrate::apply_saved_revision_if_same_conversation;
 
 fn dbg_log(msg: &str) {

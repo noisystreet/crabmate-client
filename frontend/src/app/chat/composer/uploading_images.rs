@@ -1,13 +1,11 @@
 //! Composer 上传中的附图：逐项状态（等待 / 上传中 / 失败原因）、移除与取消。
 //!
-//! 与 [`super::composer_pending_images::ComposerPendingImagesRow`] 分开：待发区只放**已完成**
+//! 与 [`super::pending_images::ComposerPendingImagesRow`] 分开：待发区只放**已完成**
 //! 的 `/uploads/...`，所以发送路径天然看不到未完成项；这里放的是还没有 URL 的那些。
 
 use leptos::prelude::*;
 
-use super::composer_image_upload::{
-    cancel_chat_image_uploads, remove_chat_image_upload, upload_queue,
-};
+use super::image_upload::{cancel_chat_image_uploads, remove_chat_image_upload, upload_queue};
 use crate::app::chat::upload_plan::{ChatUploadItem, ChatUploadState, has_pending_uploads};
 use crate::i18n::{self, Locale};
 use crate::icon::icon_x;

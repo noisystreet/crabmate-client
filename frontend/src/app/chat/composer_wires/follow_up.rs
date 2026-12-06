@@ -1,10 +1,10 @@
-//! 截断再生与失败助手重试：单一 `Effect` 消费 [`ComposerStreamFollowUp`](super::super::composer_follow_up::ComposerStreamFollowUp)。
+//! 截断再生与失败助手重试：单一 `Effect` 消费 [`ComposerStreamFollowUp`](super::super::composer::follow_up::ComposerStreamFollowUp)。
 
 use std::sync::Arc;
 
 use leptos::prelude::*;
 
-use super::super::composer_follow_up::ComposerStreamFollowUp;
+use super::super::composer::follow_up::ComposerStreamFollowUp;
 use super::super::composer_stream::AttachChatStreamArc;
 use super::super::handles::ComposerStreamShell;
 use super::super::scroll_follow::engage_follow_and_scroll_bottom;

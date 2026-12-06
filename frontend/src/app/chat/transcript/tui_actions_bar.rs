@@ -2,7 +2,7 @@
 
 use leptos::prelude::*;
 
-use super::super::composer_follow_up::ComposerStreamFollowUp;
+use super::super::composer::follow_up::ComposerStreamFollowUp;
 use super::super::message_row_actions::MessageRowActionSignals;
 use super::super::user_message_edit::UserMessageEdit;
 use crate::app::session::ops::write_clipboard_text;
