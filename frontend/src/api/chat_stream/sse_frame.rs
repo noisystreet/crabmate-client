@@ -106,9 +106,9 @@ fn check_stream_ended(
         .and_then(|x| x.as_str())
         .map(str::to_string)
         .unwrap_or_else(|| StreamEndReason::Completed.to_string());
-    let tiktoken = ended
-        .get("tiktoken_prompt_tokens")
-        .and_then(crate::conversation_prompt_tokens_apply::parse_tiktoken_prompt_tokens_value);
+    let tiktoken = ended.get("tiktoken_prompt_tokens").and_then(
+        crate::app::chat::conversation_prompt_tokens_apply::parse_tiktoken_prompt_tokens_value,
+    );
     *saw_stream_ended = true;
     (cbs.on_stream_ended)(reason, tiktoken);
     Some(SseFrameKind::StreamEnded)
@@ -140,10 +140,12 @@ fn parse_and_dispatch_sse_frame(
     let mut on_tool_chunk = |info| (cbs.on_tool_output_chunk)(info);
     let mut on_tool_res = |info| (cbs.on_tool_result)(info);
     let mut on_appr = |req| (cbs.on_approval)(req);
-    let mut on_conv_rev =
-        |rev: u64, tiktoken: Option<crate::conversation_hydrate::TiktokenPromptTokensSnapshot>| {
-            (cbs.on_conversation_revision)(rev, tiktoken);
-        };
+    let mut on_conv_rev = |rev: u64,
+                           tiktoken: Option<
+        crate::app::chat::conversation_hydrate::TiktokenPromptTokensSnapshot,
+    >| {
+        (cbs.on_conversation_revision)(rev, tiktoken);
+    };
     let mut on_clar = |info| (cbs.on_clarification_questionnaire)(info);
     let mut on_phase = || (cbs.on_assistant_answer_phase)();
     let mut on_turn_seg_start = |info: crate::sse_dispatch::TurnSegmentStartInfo| {
@@ -154,7 +156,7 @@ fn parse_and_dispatch_sse_frame(
     let mut on_thinking_trace = |info| (cbs.on_thinking_trace)(info);
     let mut on_timeline_log = |info| (cbs.on_timeline_log)(info);
     let mut on_run_finished =
-        |tiktoken: Option<crate::conversation_hydrate::TiktokenPromptTokensSnapshot>| {
+        |tiktoken: Option<crate::app::chat::conversation_hydrate::TiktokenPromptTokensSnapshot>| {
             *saw_stream_ended = true;
             (cbs.on_stream_ended)(StreamEndReason::Completed.to_string(), tiktoken);
         };

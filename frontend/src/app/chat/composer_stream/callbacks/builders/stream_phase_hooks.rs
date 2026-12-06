@@ -2,8 +2,8 @@
 
 use std::rc::Rc;
 
-use crate::conversation_hydrate::TiktokenPromptTokensSnapshot;
-use crate::conversation_prompt_tokens_apply::apply_conversation_prompt_tokens_from_sse;
+use crate::app::chat::conversation_hydrate::TiktokenPromptTokensSnapshot;
+use crate::app::chat::conversation_prompt_tokens_apply::apply_conversation_prompt_tokens_from_sse;
 
 use super::super::super::context::ChatStreamCallbackCtx;
 use super::super::super::per_stream_accum::PerStreamAccum;

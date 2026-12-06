@@ -40,11 +40,15 @@ pub struct ChatStreamCallbacks {
     pub on_approval: std::rc::Rc<dyn Fn(crate::sse_dispatch::CommandApprovalData)>,
     pub on_conversation_id: std::rc::Rc<dyn Fn(String)>,
     /// SSE `conversation_saved.revision` 与可选 tiktoken，供 `POST /chat/branch` 与底栏用量。
-    pub on_conversation_revision:
-        std::rc::Rc<dyn Fn(u64, Option<crate::conversation_hydrate::TiktokenPromptTokensSnapshot>)>,
+    pub on_conversation_revision: std::rc::Rc<
+        dyn Fn(u64, Option<crate::app::chat::conversation_hydrate::TiktokenPromptTokensSnapshot>),
+    >,
     /// 收到 `stream_ended` 控制面时调用（如 `completed` / `cancelled` / `conflict` 等）。
     pub on_stream_ended: std::rc::Rc<
-        dyn Fn(String, Option<crate::conversation_hydrate::TiktokenPromptTokensSnapshot>),
+        dyn Fn(
+            String,
+            Option<crate::app::chat::conversation_hydrate::TiktokenPromptTokensSnapshot>,
+        ),
     >,
     /// 非终态 `CUSTOM stream_draining`：仅推进 Draining 文案；**不得**清 abort / resume / 终态 reason。
     pub on_stream_draining: std::rc::Rc<dyn Fn()>,

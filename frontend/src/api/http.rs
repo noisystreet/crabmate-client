@@ -6,7 +6,7 @@ use wasm_bindgen::JsCast;
 use wasm_bindgen_futures::JsFuture;
 use web_sys::{Request, RequestInit, Response};
 
-use crate::chat_upload_src::relative_auth_image_src;
+use crate::app::chat::upload_src::relative_auth_image_src;
 use crate::i18n::{self, Locale};
 
 use crabmate::cm_api_contract::StatusShellView;
@@ -742,9 +742,9 @@ impl std::error::Error for ChatBranchError {}
 pub async fn fetch_conversation_messages(
     scope: &ScopeHolder,
     conversation_id: &str,
-    params: crate::conversation_messages_page::ConversationMessagesFetchParams,
+    params: crate::app::chat::conversation_messages_page::ConversationMessagesFetchParams,
     loc: Locale,
-) -> Result<crate::conversation_hydrate::ConversationMessagesResponse, String> {
+) -> Result<crate::app::chat::conversation_hydrate::ConversationMessagesResponse, String> {
     let enc = urlencoding::encode(conversation_id);
     let mut url = format!("/conversation/messages?conversation_id={enc}");
     if let Some(limit) = params.limit.filter(|&n| n > 0) {

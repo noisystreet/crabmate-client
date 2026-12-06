@@ -8,7 +8,7 @@ pub(crate) mod app_shell_effects;
 pub(crate) mod app_signals;
 mod approval_modal;
 mod changelist_modal;
-mod chat;
+pub(crate) mod chat;
 pub(crate) use chat::turn_lifecycle;
 mod connection_feed;
 mod connectivity_recovery;

@@ -32,13 +32,13 @@ use leptos::prelude::*;
 use leptos::task::spawn_local;
 
 use crate::app::app_bootstrap_phase::AppBootstrapPhase;
+use crate::app::chat::conversation_hydrate::{
+    ConversationMessagesResponse, stored_messages_for_hydration_or_parse_failed,
+};
 use crate::app::session::ops::title_from_user_prompt;
 use crate::app::shell::status::tasks_state::StatusTasksSignals;
 use crate::app_prefs::status_bar_selected_agent_role_from_persisted;
 use crate::chat_session_state::ChatSessionSignals;
-use crate::conversation_hydrate::{
-    ConversationMessagesResponse, stored_messages_for_hydration_or_parse_failed,
-};
 use crate::domain::session::restore_reasoning_texts;
 use crate::i18n::{self, Locale};
 use crate::message_loading::messages_have_any_loading;
@@ -525,10 +525,10 @@ pub(crate) mod conversation_hydration_cycle {
     use leptos::prelude::*;
 
     use crate::api::fetch_conversation_messages;
-    use crate::chat_session_state::{ChatSessionSignals, ConversationPromptTokenHydrate};
-    use crate::conversation_hydrate::{
+    use crate::app::chat::conversation_hydrate::{
         ConversationMessagesResponse, stored_messages_for_hydration_or_parse_failed,
     };
+    use crate::chat_session_state::{ChatSessionSignals, ConversationPromptTokenHydrate};
     use crate::i18n::Locale;
 
     use super::{
@@ -580,7 +580,7 @@ pub(crate) mod conversation_hydration_cycle {
             fetch_conversation_messages(
                 &crate::api::connection_scope::active_holder(),
                 &cid,
-                crate::conversation_messages_page::ConversationMessagesFetchParams::tail_page(),
+                crate::app::chat::conversation_messages_page::ConversationMessagesFetchParams::tail_page(),
                 locale,
             )
             .await,
@@ -650,7 +650,7 @@ pub(crate) mod conversation_hydration_cycle {
         }
 
         if let Some(snap) = resp.tiktoken_prompt_tokens.clone() {
-            crate::conversation_prompt_tokens_apply::apply_conversation_prompt_tokens_from_sse(
+            crate::app::chat::conversation_prompt_tokens_apply::apply_conversation_prompt_tokens_from_sse(
                 chat,
                 cid.as_str(),
                 snap,
@@ -733,7 +733,7 @@ pub(crate) fn try_load_older_messages_for_active_session(
         let resp = match crate::api::fetch_conversation_messages(
             &crate::api::connection_scope::active_holder(),
             &snap.cid,
-            crate::conversation_messages_page::ConversationMessagesFetchParams::older_before(
+            crate::app::chat::conversation_messages_page::ConversationMessagesFetchParams::older_before(
                 window_start,
             ),
             snap.locale,

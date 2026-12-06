@@ -590,18 +590,18 @@ pub fn composer_upload_failed_state(l: Locale, reason: &str) -> String {
     }
 }
 
-/// 张数超限：数字取自 [`crate::chat_upload_plan::CHAT_IMAGE_MAX_COUNT`]，避免文案与校验漂开。
+/// 张数超限：数字取自 [`crate::app::chat::upload_plan::CHAT_IMAGE_MAX_COUNT`]，避免文案与校验漂开。
 pub fn composer_upload_too_many(l: Locale, dropped: usize) -> String {
-    let max = crate::chat_upload_plan::CHAT_IMAGE_MAX_COUNT;
+    let max = crate::app::chat::upload_plan::CHAT_IMAGE_MAX_COUNT;
     match l {
         Locale::ZhHans => format!("最多 {max} 张附图，请先少选 {dropped} 张"),
         Locale::En => format!("At most {max} images — deselect {dropped} first"),
     }
 }
 
-/// 单张超限：MiB 数与 [`crate::chat_upload_plan::CHAT_IMAGE_MAX_BYTES`] 同源。
+/// 单张超限：MiB 数与 [`crate::app::chat::upload_plan::CHAT_IMAGE_MAX_BYTES`] 同源。
 pub fn composer_upload_too_large(l: Locale, name: &str) -> String {
-    let mib = crate::chat_upload_plan::CHAT_IMAGE_MAX_BYTES / (1024 * 1024);
+    let mib = crate::app::chat::upload_plan::CHAT_IMAGE_MAX_BYTES / (1024 * 1024);
     match l {
         Locale::ZhHans => format!("{name} 超过 {mib} MiB，无法上传"),
         Locale::En => format!("{name} is over {mib} MiB and cannot be uploaded"),

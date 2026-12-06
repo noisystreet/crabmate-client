@@ -8,7 +8,7 @@ use leptos::prelude::*;
 use super::composer_image_upload::{
     cancel_chat_image_uploads, remove_chat_image_upload, upload_queue,
 };
-use crate::chat_upload_plan::{ChatUploadItem, ChatUploadState, has_pending_uploads};
+use crate::app::chat::upload_plan::{ChatUploadItem, ChatUploadState, has_pending_uploads};
 use crate::i18n::{self, Locale};
 use crate::icon::icon_x;
 
