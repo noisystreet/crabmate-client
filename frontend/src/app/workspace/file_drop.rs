@@ -2,8 +2,8 @@
 
 use leptos::prelude::*;
 
-use crate::workspace_context_menu::name_segment_valid;
-use crate::workspace_tree::{CRABMATE_WS_REL_MIME, workspace_child_rel};
+use crate::app::workspace::context_menu::name_segment_valid;
+use crate::app::workspace::tree::{CRABMATE_WS_REL_MIME, workspace_child_rel};
 
 /// 与 Server `WORKSPACE_FILE_WRITE_MAX_BYTES` 对齐（16 MiB）。
 pub(crate) const WORKSPACE_UPLOAD_MAX_BYTES: u64 = 16 * 1024 * 1024;

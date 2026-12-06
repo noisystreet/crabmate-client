@@ -15,13 +15,13 @@ use crate::app::ide::tabs::{
     force_close_tabs_for_deleted_entry, ide_tab_basename, retarget_tabs_after_file_move,
     tab_list_path_is_dirty,
 };
-use crate::i18n::Locale;
-use crate::session_export::trigger_download_bytes;
-use crate::workspace_context_menu::{
+use crate::app::workspace::context_menu::{
     WorkspaceContextMenuActions, WorkspaceInlineCreateKind, WorkspaceTreeRefreshHint,
 };
-use crate::workspace_file_drop::WORKSPACE_UPLOAD_MAX_BYTES;
-use crate::workspace_tree::workspace_parent_rel;
+use crate::app::workspace::file_drop::WORKSPACE_UPLOAD_MAX_BYTES;
+use crate::app::workspace::tree::workspace_parent_rel;
+use crate::i18n::Locale;
+use crate::session_export::trigger_download_bytes;
 
 fn refresh_after_create(actions: &WorkspaceContextMenuActions, parent_rel: String) {
     (actions.refresh_after_mutation)(WorkspaceTreeRefreshHint {
@@ -323,13 +323,13 @@ pub fn commit_inline_create(
     actions: WorkspaceContextMenuActions,
 ) {
     let name = name.trim().to_string();
-    if !crate::workspace_context_menu::name_segment_valid(&name) {
+    if !crate::app::workspace::context_menu::name_segment_valid(&name) {
         workspace_err.set(Some(
             crate::i18n::workspace_tree_name_invalid(locale.get_untracked()).to_string(),
         ));
         return;
     }
-    let rel = crate::workspace_tree::workspace_child_rel(parent_rel, &name);
+    let rel = crate::app::workspace::tree::workspace_child_rel(parent_rel, &name);
     let parent_for_refresh = parent_rel.to_string();
     workspace_err.set(None);
     match kind {

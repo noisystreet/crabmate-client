@@ -14,9 +14,11 @@ use self::toolbar::{SideColumnResizeAndShellToolbar, SideColumnResizeToolbarSign
 use self::workspace_scroll::WorkspaceSideCardScrollInner;
 use crate::app::shell::ctx::SideColumnViewSignals;
 use crate::app::shell::status::bar::side_status_stack_view;
+use crate::app::workspace::context_menu::{
+    WorkspaceContextMenuActions, WorkspaceOpenInEditorSignals,
+};
 use crate::app::workspace::panel::make_refresh_workspace_after_mutation;
 use crate::app::workspace::panel_state::WorkspacePanelSignals;
-use crate::workspace_context_menu::{WorkspaceContextMenuActions, WorkspaceOpenInEditorSignals};
 
 #[component]
 fn SideColumnTasksLoadedPane(
@@ -216,7 +218,7 @@ fn workspace_double_click_handler(
     insert_workspace_file_ref: StoredValue<Arc<dyn Fn(String) + Send + Sync>>,
 ) -> StoredValue<Arc<dyn Fn(String) + Send + Sync>> {
     StoredValue::new(Arc::new(move |rel: String| {
-        if !crate::workspace_context_menu::open_file_in_editor(open_in_editor, rel.clone()) {
+        if !crate::app::workspace::context_menu::open_file_in_editor(open_in_editor, rel.clone()) {
             (insert_workspace_file_ref.get_value())(rel);
         }
     }) as Arc<dyn Fn(String) + Send + Sync>)
@@ -249,7 +251,7 @@ fn SideColumnWorkspaceCard(
         refresh_after_mutation,
         ide_tabs: None,
         ide_confirm: None,
-        conversation_id: crate::workspace_context_menu::conversation_id_from_chat(chat),
+        conversation_id: crate::app::workspace::context_menu::conversation_id_from_chat(chat),
         // desktop 对话布局：右键「在编辑器查看」经桥接切到 IDE 布局并打开文件（窄屏 / 移动远端隐藏）。
         open_in_editor: Some(open_in_editor),
     });

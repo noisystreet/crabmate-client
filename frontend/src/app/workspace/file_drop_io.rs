@@ -7,13 +7,13 @@ use wasm_bindgen_futures::JsFuture;
 
 use crate::api::put_workspace_file_raw;
 use crate::app::ide::disk_sync::spawn_sync_ide_tabs_from_disk;
-use crate::confirm_dialog::confirm_in_page;
-use crate::i18n::{self, Locale};
-use crate::workspace_context_menu::{WorkspaceContextMenuActions, WorkspaceTreeRefreshHint};
-use crate::workspace_file_drop::{
+use crate::app::workspace::context_menu::{WorkspaceContextMenuActions, WorkspaceTreeRefreshHint};
+use crate::app::workspace::file_drop::{
     WorkspaceUploadPlanError, plan_workspace_uploads, workspace_accept_os_file_drag,
     workspace_upload_confirm_names,
 };
+use crate::confirm_dialog::confirm_in_page;
+use crate::i18n::{self, Locale};
 
 fn data_transfer_types(dt: &web_sys::DataTransfer) -> Vec<String> {
     let types = dt.types();
@@ -94,7 +94,7 @@ fn plan_error_message(err: WorkspaceUploadPlanError, loc: Locale) -> String {
         WorkspaceUploadPlanError::Empty => String::new(),
         WorkspaceUploadPlanError::TooMany => i18n::workspace_upload_too_many(
             loc,
-            crate::workspace_file_drop::WORKSPACE_UPLOAD_MAX_FILES,
+            crate::app::workspace::file_drop::WORKSPACE_UPLOAD_MAX_FILES,
         ),
         WorkspaceUploadPlanError::TooLarge { name } => i18n::workspace_upload_too_large(loc, &name),
         WorkspaceUploadPlanError::BadName { name } => {
@@ -161,7 +161,7 @@ fn refresh_after_upload(
 
 fn spawn_upload_plan(
     dest_dir: String,
-    plan: Vec<crate::workspace_file_drop::WorkspaceUploadPlanItem>,
+    plan: Vec<crate::app::workspace::file_drop::WorkspaceUploadPlanItem>,
     files: Vec<web_sys::File>,
     locale: RwSignal<Locale>,
     workspace_err: RwSignal<Option<String>>,

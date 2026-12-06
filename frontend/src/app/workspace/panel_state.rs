@@ -31,7 +31,7 @@ pub struct WorkspacePanelSignals {
     /// 最近打开的工作区根（新在前；来自 `prefs.recent_workspace_roots`）。
     pub recent_workspace_roots: RwSignal<Vec<String>>,
     pub workspace_context_menu:
-        RwSignal<Option<crate::workspace_context_menu::WorkspaceContextAnchor>>,
+        RwSignal<Option<crate::app::workspace::context_menu::WorkspaceContextAnchor>>,
     pub workspace_pending_create:
-        RwSignal<Option<crate::workspace_context_menu::WorkspacePendingCreate>>,
+        RwSignal<Option<crate::app::workspace::context_menu::WorkspacePendingCreate>>,
 }

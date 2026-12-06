@@ -8,6 +8,7 @@ use leptos::task::spawn_local;
 use crate::api::fetch_workspace_git;
 use crate::api::post_workspace_set;
 use crate::api::user_data::put_current_web_sessions;
+use crate::app::workspace::shell::reload_workspace_panel;
 use crate::app_prefs::SidePanelView;
 use crate::chat_session_state::ChatSessionSignals;
 use crate::i18n::{self, Locale};
@@ -20,7 +21,6 @@ use crate::session_workspace_partition::{
 use crate::stream_text_overlay::sessions_snapshot_with_stream_overlay_merged;
 use crate::tauri_shell::tauri_shell_available;
 use crate::user_data_bootstrap::{remember_workspace_root, workspace_recent_menu_label};
-use crate::workspace_shell::reload_workspace_panel;
 
 use super::panel_state::WorkspacePanelSignals;
 use crate::app::git_badge::{git_badge_line, git_badge_title};

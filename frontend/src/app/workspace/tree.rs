@@ -12,18 +12,20 @@ use leptos_dom::helpers::event_target_value;
 
 use crate::api::{WorkspaceData, WorkspaceEntry, fetch_workspace};
 use crate::app::app_shell_effects::on_mobile_focus_keep_visible;
-use crate::i18n::{self, Locale};
-use crate::icon::{icon_chevron_down, icon_chevron_right};
-use crate::workspace_context_menu::{
+use crate::app::workspace::context_menu::{
     WorkspaceContextMenuActions, WorkspaceInlineCreateKind, WorkspacePendingCreate,
     WorkspaceTreeChromeSignals,
 };
-use crate::workspace_file_drop::WorkspaceDropHighlight;
-use crate::workspace_file_drop_io::{handle_workspace_os_file_drop, workspace_os_file_dragover};
-use crate::workspace_fs_ops::{
+use crate::app::workspace::file_drop::WorkspaceDropHighlight;
+use crate::app::workspace::file_drop_io::{
+    handle_workspace_os_file_drop, workspace_os_file_dragover,
+};
+use crate::app::workspace::fs_ops::{
     commit_inline_create, spawn_rename_workspace_file, workspace_download_basename,
 };
-use crate::workspace_shell::{workspace_list_row_class, workspace_list_row_icon};
+use crate::app::workspace::shell::{workspace_list_row_class, workspace_list_row_icon};
+use crate::i18n::{self, Locale};
+use crate::icon::{icon_chevron_down, icon_chevron_right};
 
 // 路径片段运算两端共用（`crabmate-client-api::workspace_rel`）；本模块只保留
 // Web 侧树状态（展开集、缓存、可见行扁平化）。
@@ -51,7 +53,7 @@ fn try_commit_inline_create_row(
         workspace_err.set(None);
         return;
     }
-    if !crate::workspace_context_menu::name_segment_valid(&name) {
+    if !crate::app::workspace::context_menu::name_segment_valid(&name) {
         workspace_err.set(Some(
             i18n::workspace_tree_name_invalid(locale.get_untracked()).to_string(),
         ));
@@ -490,9 +492,9 @@ fn WorkspaceTreeFileRow(
     let rel_drag = rel.clone();
     let name_aria = name.clone();
     let parent_for_menu = parent_rel.clone();
-    let press = crate::workspace_tree_press::build_workspace_row_press_handlers(
+    let press = crate::app::workspace::tree_press::build_workspace_row_press_handlers(
         chrome.context_menu,
-        crate::workspace_tree_press::WorkspaceRowPressTarget {
+        crate::app::workspace::tree_press::WorkspaceRowPressTarget {
             target_rel: Some(rel),
             target_is_dir: false,
             parent_rel,
@@ -537,11 +539,11 @@ fn WorkspaceTreeFileRow(
                     return;
                 }
                 if let Some((x, y)) = crate::a11y::context_menu_keydown_anchor(&ev) {
-                    crate::workspace_tree_press::open_workspace_context_menu_at(
+                    crate::app::workspace::tree_press::open_workspace_context_menu_at(
                         chrome.context_menu,
                         f64::from(x),
                         f64::from(y),
-                        crate::workspace_tree_press::WorkspaceRowPressTarget {
+                        crate::app::workspace::tree_press::WorkspaceRowPressTarget {
                             target_rel: Some(rel_menu.clone()),
                             target_is_dir: false,
                             parent_rel: parent_for_menu.clone(),
@@ -580,9 +582,9 @@ fn WorkspaceTreeDirHead(
     let rel_head = rel.clone();
     let rel_glyph = rel.clone();
     let name_for_aria = name.clone();
-    let press = crate::workspace_tree_press::build_workspace_row_press_handlers(
+    let press = crate::app::workspace::tree_press::build_workspace_row_press_handlers(
         chrome.context_menu,
-        crate::workspace_tree_press::WorkspaceRowPressTarget {
+        crate::app::workspace::tree_press::WorkspaceRowPressTarget {
             target_rel: Some(rel),
             target_is_dir: true,
             parent_rel: rel_aria_label.clone(),

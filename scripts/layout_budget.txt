@@ -22,8 +22,8 @@
 # --- frontend/src/app：试点域树（Rule B 冻结根级文件、Rule C 守恒）---
 frontend/src/app                              lines=3223   scope=direct     # 根级平铺 21 个文件（settings / workspace / shell 域已搬走）；目标是只剩 app 级基础设施，见 layout_root_flat.txt
 frontend/src/app/settings                     lines=7285   scope=recursive  # 设置域（page/ + models_registry/ + 各分区）；搬入时只改路径不改逻辑（PR-2）
-frontend/src/app/workspace                    lines=2055   scope=recursive  # 工作区域（panel/ + clone_modal/ + 各弹窗）；搬入时只改路径不改逻辑（PR-3）
-frontend/src/app/shell                        lines=6738   scope=recursive  # Shell 域（status/ + rail/ + side_column/ + bootstrap/ctx/init/wire_phases）；只搬不改逻辑（PR-4）
+frontend/src/app/workspace                    lines=5188   scope=recursive  # 工作区域（panel/ + clone_modal/ + 各弹窗）；搬入时只改路径不改逻辑（PR-3）；+3133 = #643 把 crate 根 7 个 `workspace_*` 搬入（去前缀，含 mod.rs 文档 +26）
+frontend/src/app/shell                        lines=6740   scope=recursive  # Shell 域（status/ + rail/ + side_column/ + bootstrap/ctx/init/wire_phases）；只搬不改逻辑（PR-4）；+2 = #643 路径改写后 rustfmt 换行（`crate::app::workspace::…` 比 `crate::workspace_…` 长，side_column 三处 import 各折一行）
 frontend/src/app/ide                          lines=4865   scope=recursive  # IDE 域（编辑器列 + menu_bar/ + settings_page/）；只搬不改逻辑（PR-5）；+2212 = #643 把 crate 根 8 个 `ide_*` 搬入（去前缀，含 mod.rs 文档 +17）
 frontend/src/app/chat                         lines=25446  scope=recursive  # 全仓最大域；第二层划分待做（composer_stream 的 delta / timeline / callbacks）；+2 是 PR-4 路径改写后 rustfmt 换行；+70 = #616 的 A（执行中改走共享渲染器）/ C（剥机器状态行）+ 两条用例，已扣除删掉的 `to_single_line` 副本；-241 = #600 把块切分规则搬到 frontend/src/markdown/blocks.rs（切分与 HTML 生成解耦，单测断言块序列而非 HTML）；+4 = #643 收尾：chat 域文档改指现存权威 + `turn_lifecycle` 补「别名不要删」说明（+4 行注释）
 frontend/src/app/app_shell_effects            lines=2008   scope=recursive  # shell 阶段效应，与 app_shell_wire_phases 同生命周期

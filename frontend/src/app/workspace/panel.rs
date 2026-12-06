@@ -7,10 +7,12 @@ use leptos::html::Textarea;
 use leptos::prelude::*;
 use leptos::task::spawn_local;
 
+use crate::app::workspace::context_menu::WorkspaceTreeRefreshHint;
+use crate::app::workspace::shell::{
+    refresh_workspace_panel_after_mutation, reload_workspace_panel,
+};
 use crate::app_prefs::SidePanelView;
 use crate::i18n::Locale;
-use crate::workspace_context_menu::WorkspaceTreeRefreshHint;
-use crate::workspace_shell::{refresh_workspace_panel_after_mutation, reload_workspace_panel};
 
 use super::panel_state::WorkspacePanelSignals;
 
