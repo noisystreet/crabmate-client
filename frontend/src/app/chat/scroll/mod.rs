@@ -1,6 +1,12 @@
 //! 主聊天区滚动：侧栏「在消息中打开」后滚入视图。
 //!
-//! 跟底规则见 [`super::scroll_follow`]；滚动壳信号见 [`super::scroll_shell`]。
+//! 跟底规则见 [`super::scroll::follow`]；滚动壳信号见 [`super::scroll::shell`]。
+
+//! 自 `chat/` 顶层搬入（#666）：`scroll_follow` → [`follow`]，`scroll_shell` → [`shell`]；
+//! 本 `mod.rs` 就是原来的 `scroll.rs`，`chat::scroll::…` 路径不变。
+
+pub(super) mod follow;
+pub(super) mod shell;
 
 use leptos::prelude::*;
 use leptos::task::spawn_local;

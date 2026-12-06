@@ -9,7 +9,7 @@
 //!     Unpinned ◄─────────────────────────────────────────────  Pinned
 //! ```
 //!
-//! 内容增高时的 snap（ResizeObserver / 信号 Effect / paint 回调）见 [`super::scroll_follow`]。
+//! 内容增高时的 snap（ResizeObserver / 信号 Effect / paint 回调）见 [`super::follow`]。
 //! **Unpin 只来自用户意图**（向上滚轮 / 指针拖离底 / Home / 查找跳转）；末尾哨兵 IntersectionObserver **仅** re-pin。
 //! **不再**用 `scrollTop` 下降判上滑（内容重写夹低 scrollTop 会误 unpin）。
 

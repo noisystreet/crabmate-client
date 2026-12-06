@@ -9,7 +9,7 @@
 //! [`provide_context`]，侧栏等用 [`crate::app::shell::runtime_context::expect_chat_shell_ctx`] 读取）。
 //!
 //! 根壳层 `wire_*` 的**注册顺序**影响隐式时序依赖；见 [`wire_phases`](crate::app::shell::wire_phases)
-//! 与 [`bootstrap_app_shell`](crate::app::shell::bootstrap::bootstrap_app_shell)（[`init_app_shell`](crate::app::shell::init::init_app_shell)）；聊天列内部顺序见 [`wire_chat_domain`](crate::app::chat::wire_chat_domain)。
+//! 与 [`bootstrap_app_shell`](crate::app::shell::bootstrap::bootstrap_app_shell)（[`init_app_shell`](crate::app::shell::init::init_app_shell)）；聊天列内部顺序见 [`wire_chat_domain`](crate::app::chat::wire::chat_domain)。
 //! 聊天域信号切片见 [`ChatDomainWiringSignals`](crate::app::app_signals::ChatDomainWiringSignals)（与 [`AppSignals`] 同源，供接线单点组装）。
 
 use std::cell::RefCell;

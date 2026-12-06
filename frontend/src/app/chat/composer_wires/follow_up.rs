@@ -7,10 +7,10 @@ use leptos::prelude::*;
 use super::super::composer::follow_up::ComposerStreamFollowUp;
 use super::super::composer_stream::AttachChatStreamArc;
 use super::super::handles::ComposerStreamShell;
-use super::super::scroll_follow::engage_follow_and_scroll_bottom;
-use super::super::stream_follow_up_gates::RegenAttachGate;
+use super::super::scroll::follow::engage_follow_and_scroll_bottom;
+use super::super::stream::follow_up_gates::RegenAttachGate;
 use super::helpers::{begin_stream_shell_turn, start_user_stream_turn};
-use crate::app::chat::scroll_shell::ChatScrollShellSignals;
+use crate::app::chat::scroll::shell::ChatScrollShellSignals;
 use crate::app::session::ops::{
     flush_composer_draft_to_session, prepare_retry_failed_assistant_turn,
 };

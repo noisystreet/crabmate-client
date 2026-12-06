@@ -1,6 +1,6 @@
 //! App 壳层接线的**单一入口**：[`bootstrap_app_shell`] 构造 [`AppSignals`] 后调用
 //! [`run_shell_wiring_in_order`](crate::app::shell::wire_phases::run_shell_wiring_in_order)，
-//! 再组装 [`AppShellCtx`]。阶段语义见 [`crate::app::shell::wire_phases`]；聊天主列内部顺序见 [`crate::app::chat::wire_chat_domain`]。
+//! 再组装 [`AppShellCtx`]。阶段语义见 [`crate::app::shell::wire_phases`]；聊天主列内部顺序见 [`crate::app::chat::wire::chat_domain`]。
 
 use crate::app::app_signals::AppSignals;
 use crate::app::shell::ctx::AppShellCtx;

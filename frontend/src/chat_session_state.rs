@@ -214,10 +214,10 @@ pub fn make_stream_turn_busy_memo(
     })
 }
 
-/// 在 [`crate::app::chat::wire_chat_domain::wire_chat_domain_effects`] 内**单次**构造，经 [`crate::app::chat::handles::ChatColumnShell`] 下发到底栏 / 合成器 / 消息行。
+/// 在 [`crate::app::chat::wire::chat_domain::wire_chat_domain_effects`] 内**单次**构造，经 [`crate::app::chat::handles::ChatColumnShell`] 下发到底栏 / 合成器 / 消息行。
 ///
 /// **`stream_turn_busy_ui`**：[`TurnLifecycle`] 粗 busy ∨ **`AbortController` 槽位**；
-/// 与 [`crate::app::chat::stream_user_abort::stream_ui_inflight_untracked`] 使用同一套谓词。
+/// 与 [`crate::app::chat::stream::user_abort::stream_ui_inflight_untracked`] 使用同一套谓词。
 /// Loading 占位须在 `on_done` / 中止 / 错误路径于 `messages` 上收口（见 `composer_stream/callbacks/done_session`）。
 #[must_use]
 pub fn make_chat_stream_busy_memos(

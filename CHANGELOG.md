@@ -65,6 +65,8 @@ On release: move `[Unreleased]` entries into a new version section and tag (e.g.
 
 ### Changed
 
+- **The chat domain's remaining six groups each get their own directory.**
+
 - **The chat domain's session-hydrate modules move into `chat/hydrate/`.**
 
 - **The Web composer's slash-command handlers live in their own file, not in the dispatcher's.**

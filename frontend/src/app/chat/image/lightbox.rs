@@ -6,8 +6,8 @@ use wasm_bindgen::JsCast;
 use wasm_bindgen::closure::Closure;
 use web_sys::{Document, Element, HtmlElement, HtmlImageElement, KeyboardEvent, MouseEvent};
 
-use super::chat_image_blob_io::{copy_lightbox_blob, save_lightbox_blob};
-use super::chat_image_filename::lightbox_download_filename;
+use super::blob_io::{copy_lightbox_blob, save_lightbox_blob};
+use super::filename::lightbox_download_filename;
 use crate::i18n::{self, Locale};
 
 type MouseCb = Closure<dyn FnMut(MouseEvent)>;

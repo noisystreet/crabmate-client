@@ -3,7 +3,7 @@
 //! 水合等副作用依赖「本地会话已就绪且 Web UI 配置路径已触发」；用枚举表达合法组合，避免散落
 //! `if !initialized || !web_ui_config_loaded` 与真实阶段语义漂移。
 //!
-//! 阶段顺序见 [`crate::app::chat::wire_chat_session_lifecycle::wire_chat_session_lifecycle_effects`] 内 `wire_*` 注册表。
+//! 阶段顺序见 [`crate::app::chat::wire::chat_session_lifecycle::wire_chat_session_lifecycle_effects`] 内 `wire_*` 注册表。
 
 /// 从 `localStorage` 首载到可安全跑会话水合等壳级 `Effect` 的粗粒度阶段。
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

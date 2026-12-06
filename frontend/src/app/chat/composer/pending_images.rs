@@ -8,9 +8,9 @@ use leptos::task::spawn_local;
 use wasm_bindgen::JsCast;
 use web_sys::Url;
 
-use super::super::chat_image_lightbox::{img_opens_lightbox, open_chat_image_lightbox_from_img};
+use super::super::image::lightbox::{img_opens_lightbox, open_chat_image_lightbox_from_img};
 use crate::api::fetch_auth_raster_image_blob_url;
-use crate::app::chat::upload_src::chat_upload_filename;
+use crate::app::chat::upload::src::chat_upload_filename;
 use crate::i18n::{self, Locale};
 use crate::icon::icon_x;
 
@@ -52,7 +52,7 @@ fn remove_pending_image(
     locale: RwSignal<Locale>,
 ) {
     pending_images.update(|v| v.retain(|x| x != &url));
-    let targets = crate::app::chat::upload_plan::upload_delete_targets(std::slice::from_ref(&url));
+    let targets = crate::app::chat::upload::plan::upload_delete_targets(std::slice::from_ref(&url));
     if targets.is_empty() {
         return;
     }

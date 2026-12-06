@@ -15,7 +15,7 @@ use leptos::prelude::*;
 use leptos::task::spawn_local;
 
 use crate::api::upload_files_multipart;
-use crate::app::chat::upload_plan::{
+use crate::app::chat::upload::plan::{
     CHAT_IMAGE_MAX_COUNT, ChatImageCandidate, ChatImagePlanError, ChatUploadItem, ChatUploadState,
     cancel_queue, finish_item, mark_item_uploading, next_queued_item, plan_chat_image_uploads,
     remove_item, upload_delete_targets,

@@ -2,9 +2,9 @@
 //! 与 `with_active_session_mut` 解耦以便单测与降 [`super::builders::chat_stream_on_error_builder`] nloc。
 //!
 //! 流式错误路径应调用 [`apply_stream_error_on_messages`]，避免只改助手尾泡却遗漏仍 **`Loading`** 的工具时间线占位
-//!（与 [`crate::app::chat::stream_user_abort`] 中用户中止收口对齐）。
+//!（与 [`crate::app::chat::stream::user_abort`] 中用户中止收口对齐）。
 
-use crate::app::chat::stream_user_abort::finalize_loading_tool_placeholders_to_stopped;
+use crate::app::chat::stream::user_abort::finalize_loading_tool_placeholders_to_stopped;
 use crate::i18n::Locale;
 use crate::storage::{StoredMessage, StoredMessageState};
 

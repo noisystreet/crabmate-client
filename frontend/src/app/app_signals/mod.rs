@@ -185,7 +185,7 @@ impl Default for AppSignals {
 /// 聊天列 `wire_chat_domain_effects` 所需信号的**单点切片**（[`AppSignals`] 子域组合）。
 ///
 /// 目的：壳层初始化只调用 [`ChatDomainWiringSignals::from_app_signals`]，避免向
-/// [`super::chat::wire_chat_domain::WireChatDomainEffectsArgs`] 重复传入与 [`ChatSessionSignals`] 同源的
+/// [`super::chat::wire::chat_domain::WireChatDomainEffectsArgs`] 重复传入与 [`ChatSessionSignals`] 同源的
 /// `sessions` / `active_id`；接线内部一律经 [`Self::chat`] 访问会话向量与活动 id。
 #[derive(Clone)]
 pub struct ChatDomainWiringSignals {

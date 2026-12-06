@@ -4,7 +4,7 @@
 //!
 //! ## 子模块与「隐式订阅」边界
 //!
-//! - **会话 JSON / 首启 / `GET /web-ui`**：已迁至 **`crate::app::chat::session_storage`**，由 **`chat::wire_chat_session_lifecycle`** 按序注册。
+//! - **会话 JSON / 首启 / `GET /web-ui`**：已迁至 **`crate::app::chat::session_storage`**，由 **`chat::wire::chat_session_lifecycle`** 按序注册。
 //! - [`escape`]：`keydown` 回调内统一 **`get_untracked()`** 读面板开关，避免单个巨型 `Effect` 订阅全部 UI 状态。
 //! - [`settings_llm_open`]：仅在设置页面打开时填充草稿；**`status_data` 用 `get_untracked`**，避免订阅 `/status` 刷新导致重复填充。
 //!

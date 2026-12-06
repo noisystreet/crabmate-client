@@ -20,8 +20,8 @@ use super::composer::uploading_images::ComposerUploadingImagesRow;
 use super::handles::{
     ChatColumnShell, ChatComposerPaneSignals, ChatFindOverlaySignals, ChatMessagesPaneSignals,
 };
-use super::scroll_follow::on_content_resize_if_pinned;
-use super::scroll_shell::{
+use super::scroll::follow::on_content_resize_if_pinned;
+use super::scroll::shell::{
     ChatScrollShellSignals, STICK_UNPIN_GAP_PX, on_messages_pointer_scroll_intent,
     on_messages_stick_scroll_event, on_messages_wheel_follow_intent, scroll_gap_px,
     stick_content_root,
