@@ -4,7 +4,7 @@
 //!
 //! 顶层只剩「主列 + 消息行」本身（`column*` / `handles` / `message_*` / `user_message_edit` /
 //! `session_storage` / `actions`）与 `wire_*` 之外的编排；按用途分组的目录：
-//! `composer/`（输入区）、`composer_stream/` + `composer_wires/`（流式回调与接线）、
+//! `composer/`（输入区 + 流式回调 `stream/` 与接线 `wires/`，见 #669）、
 //! `transcript/`（transcript 渲染）、`hydrate/`（会话水合）、`find/` `scroll/` `stream/`（查找 / 滚动 / 流控）、
 //! `image/`（图片落盘与灯箱）、`upload/`（上传计划与来源）、`wire/`（接线）、`turn_lifecycle/`。
 //!
@@ -16,8 +16,6 @@ pub(crate) mod actions;
 mod column;
 mod column_keyboard;
 mod composer;
-mod composer_stream;
-mod composer_wires;
 mod find;
 mod handles;
 pub(crate) mod hydrate;

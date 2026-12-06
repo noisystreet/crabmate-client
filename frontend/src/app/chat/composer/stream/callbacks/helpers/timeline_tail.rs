@@ -7,7 +7,7 @@ use crate::storage::{StoredMessage, StoredMessageState};
 use crate::stream_text_overlay::stream_overlay_merged_text_reasoning_owned;
 
 use super::super::turn_layout::TurnLayout;
-use crate::app::chat::composer_stream::context::ChatStreamCallbackCtx;
+use crate::app::chat::composer::stream::context::ChatStreamCallbackCtx;
 use crate::message_dedupe::assistant_texts_fuzzy_duplicate;
 
 pub(crate) fn push_assistant_timeline_bubble(

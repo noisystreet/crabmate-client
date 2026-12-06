@@ -11,11 +11,11 @@ use crate::app::session::ops::approval_session_id;
 use crate::chat_session_state::ChatSessionSignals;
 use crate::i18n::Locale;
 
-use crate::app::chat::composer_stream::context::ChatStreamCallbackCtx;
-use crate::app::chat::composer_stream::shell_abort::{
+use crate::app::chat::composer::stream::context::ChatStreamCallbackCtx;
+use crate::app::chat::composer::stream::shell_abort::{
     reset_abort_state_for_new_attach, store_abort_controller,
 };
-use crate::app::chat::composer_stream::stream_sse_scratch::StreamSseScratch;
+use crate::app::chat::composer::stream::stream_sse_scratch::StreamSseScratch;
 use crate::app::chat::handles::ComposerStreamShell;
 use crate::app::chat::stream::user_abort::finalize_superseded_assistant_loading_rows_except;
 

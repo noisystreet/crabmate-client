@@ -32,7 +32,7 @@ Android 官方壳是薄 WebView：业务 UI 在包内 WASM，`/chat/stream` SSE 
 
 ### 范围（v1 必做）
 
-1. **启动时机**：在 WASM `send_chat_stream` attach 开始时（含软续传 [`foreground_resume.rs`](../../frontend/src/app/chat/composer_stream/foreground_resume.rs)）经 `CrabMateMobile.startStreamKeepAlive()` 启动 FGS。必须在 Activity 仍前台时启动，禁止挂在 `visibilitychange` hidden 上。
+1. **启动时机**：在 WASM `send_chat_stream` attach 开始时（含软续传 [`foreground_resume.rs`](../../frontend/src/app/chat/composer/stream/foreground_resume.rs)）经 `CrabMateMobile.startStreamKeepAlive()` 启动 FGS。必须在 Activity 仍前台时启动，禁止挂在 `visibilitychange` hidden 上。
 2. **停止时机**：流结束 / `on_error` / 用户停止 / 断开回连接页 / 清 Bearer / 返回键确认退出应用 → `stopStreamKeepAlive()`。断开路径必须停服务，避免无凭证后仍挂「对话进行中」。**不要**在 `Activity.onDestroy` 里停（划掉 Recents 会走 onDestroy，与 `stopWithTask=false` 冲突）。
 3. **WebView 定时器**：保活期间 `MainActivity` **不得** `WebView.pauseTimers()`；若 Tauri 基类在 `onPause` 暂停了，保活期间 `resumeTimers()`。不在 pause 时 abort 流或离开业务页。
 4. **通知**：渠道 `crabmate.stream`。流进行中为 ongoing 常驻条；`on_approval` 调用 `notifyApproval(sessionId, command, args)`，同一 `notificationId` 升级为 heads-up（命令+args 截断，例如 80 字）。点按 `PendingIntent` 打开 `MainActivity`，不把 `approval_session_id` 当原生 POST 参数。用户划掉审批通知 ≠ deny。
@@ -92,7 +92,7 @@ Android 官方壳是薄 WebView：业务 UI 在包内 WASM，`/chat/stream` SSE 
 
 ### 阶段 B — 审批通知
 
-- `on_approval`（[`callbacks/assemble.rs`](../../frontend/src/app/chat/composer_stream/callbacks/assemble.rs)）在 `replace_with_pending_approval` 之后 `notifyApproval`。
+- `on_approval`（[`callbacks/assemble.rs`](../../frontend/src/app/chat/composer/stream/callbacks/assemble.rs)）在 `replace_with_pending_approval` 之后 `notifyApproval`。
 - 弹窗提交成功或 `pending_approval` 清空 → `clearApprovalNotification`。
 - 验收：后台等到 `command_approval`，通知出现；点开后现有弹窗可允许/拒绝，SSE 继续。
 
@@ -114,4 +114,4 @@ Android 官方壳是薄 WebView：业务 UI 在包内 WASM，`/chat/stream` SSE 
 
 - 互补：[ADR-0001](./0001-stream-session-switch-background-streaming.md)（应用内切会话保留 Bound；本决策管 OS 后台）
 - 壳模型：[`docs/design/tauri_gui_mvp_design.md`](../design/tauri_gui_mvp_design.md)
-- 主要落地（实现时）：`mobile-tauri/src-tauri/gen/android/app/src/main/java/edu/crabmate/MainActivity.kt`、新增 `StreamKeepAliveService.kt`、`AndroidManifest.xml`、`frontend/src/mobile_remote.rs`、`frontend/src/app/chat/composer_stream/mod.rs`、`foreground_resume.rs`、`callbacks/assemble.rs`、`frontend/src/app/approval_modal.rs`
+- 主要落地（实现时）：`mobile-tauri/src-tauri/gen/android/app/src/main/java/edu/crabmate/MainActivity.kt`、新增 `StreamKeepAliveService.kt`、`AndroidManifest.xml`、`frontend/src/mobile_remote.rs`、`frontend/src/app/chat/composer/stream/mod.rs`、`foreground_resume.rs`、`callbacks/assemble.rs`、`frontend/src/app/approval_modal.rs`

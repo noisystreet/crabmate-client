@@ -299,7 +299,7 @@ TUI 侧判据：`serve/chat_stream.rs:5-8` 已 `use crabmate::cm_sse_protocol::�
 | `ChatStreamCallbacks`（`Rc<dyn Fn>` 组合）+ `send_chat_stream` | 与 wasm `fetch` 同处 `chat_stream/mod.rs` |
 | WASM `fetch` / `ReadableStream` 帧读取 | 浏览器运行时（`body_reader.rs`） |
 | `Locale` 参数与错误文案 | i18n 不回退；`handle_sse_block` 3 处调用留端 |
-| 工具**跨帧累积** | 两端 `TOOL_CALL_ARGS` / `TOOL_CALL_END` 均为显式空实现；实际累积在 `app/chat/composer_stream/callbacks/builders/tool_callbacks.rs`，写 `RwSignal<HashMap<…>>` |
+| 工具**跨帧累积** | 两端 `TOOL_CALL_ARGS` / `TOOL_CALL_END` 均为显式空实现；实际累积在 `app/chat/composer/stream/callbacks/builders/tool_callbacks.rs`，写 `RwSignal<HashMap<…>>` |
 
 **风险控制**：`sse_dispatch::` 实测 **27 个** frontend 消费文件（约 47 处引用）、`TiktokenPromptTokensSnapshot` **10 个**（不含定义处）。为免大范围改 import，`frontend/src/sse_dispatch/mod.rs` 保留为 `pub use crabmate_client_api::sse_dispatch::*;` 转发壳，消费方路径 `crate::sse_dispatch::X` 不变（含 `CommandApprovalData`）。S6c 后 frontend 仅 `parser_v2.rs` 一处经 `V2Parser` 调用共享解析，调用面已收窄到 1 个实现点。
 
@@ -461,7 +461,7 @@ override，随**下一条**消息进 `permission_level`，`off` 清除；**不�
 
 ### 4.18 会话模式词表（S13 已落地；仅词表与判定）
 
-`ask` / `plan` / `act` 是 serve 契约里 `session_mode` 的合法取值，与 §4.16 的权限等级同属「契约词表」，但此前散在九处：Web 侧七处 `matches!(m.as_str(), "ask" | "plan" | "act")`（`user_prefs_sync` ×2、`session_mode_defaults`、`status_session_mode_seg`、`session_hydrate`、`composer_stream/mod`、`foreground_resume`），TUI 侧 `tui_mode/settings.rs` 的 `SESSION_MODES` 常量与 `main.rs` 里又一遍内联 `matches!`。
+`ask` / `plan` / `act` 是 serve 契约里 `session_mode` 的合法取值，与 §4.16 的权限等级同属「契约词表」，但此前散在九处：Web 侧七处 `matches!(m.as_str(), "ask" | "plan" | "act")`（`user_prefs_sync` ×2、`session_mode_defaults`、`status_session_mode_seg`、`session_hydrate`、`composer/stream/mod`、`foreground_resume`），TUI 侧 `tui_mode/settings.rs` 的 `SESSION_MODES` 常量与 `main.rs` 里又一遍内联 `matches!`。
 
 现在词表在 `crabmate_client_api::session_mode`：`SESSION_MODES`（顺序即 UI 顺序）+ `is_known_mode(&str)`。**判定与改造前逐字等价** —— 不 trim、不折叠大小写；Web 那七处保持各自的「先 `trim().to_ascii_lowercase()` 再判定」，TUI CLI 保持严格比较。下沉的目的是让词表有唯一出处，不是顺手放宽输入。
 
@@ -481,7 +481,7 @@ override，随**下一条**消息进 `permission_level`，`off` 清除；**不�
 | 项 | 规则 |
 |----|------|
 | `TurnPhase` | `Idle` / `Attaching` / `Streaming`（带 `StreamSubPhase`）/ `Draining` / `Terminal`（带 `TurnOutcome`）；除 `Idle` 外都记 `attach_generation` —— 迟到的旧 attach 事件靠代际比对丢弃，不靠时间戳 |
-| `TurnLifecycleEvent` | 壳侧喂入的六种语义事件：`AttachPrepared` / `HttpStreamOpened` / `SseControl` / `ShellReleased` / `UserAbortRequested` / `TimelineModelFinal`；`StreamControlEvent` 因被 `SseControl` 直接持有而一并迁入（前端 `composer_stream::stream_control_reducer` 保留同路径 re-export） |
+| `TurnLifecycleEvent` | 壳侧喂入的六种语义事件：`AttachPrepared` / `HttpStreamOpened` / `SseControl` / `ShellReleased` / `UserAbortRequested` / `TimelineModelFinal`；`StreamControlEvent` 因被 `SseControl` 直接持有而一并迁入（前端 `composer::stream::stream_control_reducer` 保留同路径 re-export） |
 | `apply_turn_lifecycle` | 纯归约：给定状态 + 事件 → 新状态。无 IO、无 `js_sys`；信号读写与 dispatch 时机全留壳侧 |
 | `turn_lifecycle_coarse_busy` | `Attaching` / `Streaming` / `Draining` 三态；**不含** loading 占位与 abort 槽 |
 | `turn_lifecycle_model_ui_busy` | 状态栏「模型生成中」：`Attaching` / `Draining` / `Streaming` 的 `ModelOutput` 子阶段，且 `model_timeline_final` 之后一律 `false`（工具可能仍忙，但「模型在生成」已经不成立） |
@@ -543,7 +543,7 @@ override，随**下一条**消息进 `permission_level`，`off` 清除；**不�
 | Desktop 生命周期 | 托盘、单实例 | `desktop-tauri` |
 | Android Keystore / 返回键 | Kotlin 桥 | `Secure*Store.kt`、`MainActivity.kt` |
 | WASM `fetch` / AbortSignal / LS | 浏览器运行时 | `frontend/src/api/browser.rs`、`chat_stream/mod.rs`、`body_reader.rs` |
-| SSE **钩子实现**（非解析） | 产品 UI（写信号 / 终端态） | `app/chat/composer_stream/callbacks/**`、`sse_dispatch` 的钩子实现、`tui_mode/*` |
+| SSE **钩子实现**（非解析） | 产品 UI（写信号 / 终端态） | `app/chat/composer/stream/callbacks/**`、`sse_dispatch` 的钩子实现、`tui_mode/*` |
 | TTY 审批 / reedline | 终端交互 | `approval_tty.rs`、`crabmate-tui` main |
 | 工作区文件树 / clone SSE | 仅 Web | `http.rs` file/dir、`http_workspace_clone.rs` |
 

@@ -450,11 +450,11 @@ pub(super) fn dedupe_loading_tail_against_commentary_rows(
 #[cfg(test)]
 mod ownership_tests {
     use super::*;
-    use crate::app::chat::composer_stream::callbacks::turn_layout::text_ownership;
-    use crate::app::chat::composer_stream::callbacks::turn_layout::turn_row_queue::{
+    use crate::app::chat::composer::stream::callbacks::turn_layout::text_ownership;
+    use crate::app::chat::composer::stream::callbacks::turn_layout::turn_row_queue::{
         FINAL_ANSWER_ROW_ID, TurnRowQueue,
     };
-    use crate::app::chat::composer_stream::turn_canonical::TurnCanonicalState;
+    use crate::app::chat::composer::stream::turn_canonical::TurnCanonicalState;
     use crate::sse_dispatch::TurnSegmentStartInfo;
     use crate::storage::StoredMessageState;
 

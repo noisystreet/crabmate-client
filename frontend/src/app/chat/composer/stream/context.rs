@@ -16,7 +16,7 @@ use leptos::prelude::*;
 use crate::chat_session_state::ChatSessionSignals;
 use crate::i18n::Locale;
 
-use super::super::handles::ComposerStreamShell;
+use super::super::super::handles::ComposerStreamShell;
 use super::stream_sse_scratch::StreamSseScratch;
 
 /// 纯判定：`session_sync` 全局槽是否允许写入。

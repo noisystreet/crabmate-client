@@ -4,7 +4,7 @@
 //!
 //! - **`sessions` / `active_id`**：侧栏、合成器、持久化 `Effect`、工具/导出等；流式助手正文增量默认进 [`Self::stream_text_overlay`]，收尾时合并回会话，**不一定**每 token 触发 `sessions` 无效化。
 //! - **`stream_transport`**：[`ChatStreamTransport`] 单 **`RwSignal`** 收敛 **attach 代际** + **Idle / 已绑定会话**（内含 **`job_id`**）；[`ChatSessionSignals::clear_stream_resume_handles`] 将车道置回 Idle 并重置 [`Self::stream_last_sse_event_seq`]；[`ChatSessionSignals::bind_stream_to_session`] 在 bump 后写入 Bound。SSE `id:` 序号单独为 **`stream_last_sse_event_seq`**，避免热路径上整包传输状态无效化。与 **`stream_text_overlay`** 的联合象限见 [`StreamLaneOverlayPhase`] / [`ChatSessionSignals::stream_lane_overlay_phase_untracked`]。
-//! - **代际门闩**：每次发起新 `/chat/stream` attach 时递增 [`ChatStreamTransport::attach_generation`]；[`crate::app::chat::composer_stream::context::ChatStreamCallbackCtx`] 捕获该值，回调内若与当前不一致则视为陈旧。
+//! - **代际门闩**：每次发起新 `/chat/stream` attach 时递增 [`ChatStreamTransport::attach_generation`]；[`crate::app::chat::composer::stream::context::ChatStreamCallbackCtx`] 捕获该值，回调内若与当前不一致则视为陈旧。
 //! - **`session_sync`**：服务端 `conversation_id` / revision，与 `POST /chat/branch` 等对齐。
 //! - **`session_hydrate_nonce` / `reasoning_preserved` / `conversation_prompt_tokens`**：拉取会话正文与水合时的补偿字段；后者供底栏展示 prompt token 粗估。
 //! - **`stream_text_overlay`**：尾条 `loading` 助手消息的流式正文/思维链旁路缓冲（字段见 [`ChatSessionSignals`]）。**只读展示**须经 [`crate::stream_text_overlay::message_text_for_display_including_stream_overlay`]（`parent_session_id` 为该消息所在会话 id），勿仅对 `StoredMessage` 调 [`crate::message_format::message_text_for_display_ex`]。
@@ -16,7 +16,7 @@
 //! | 方法 | 典型调用方 |
 //! |------|-----------|
 //! | [`Self::update_sessions_hydration`] | `app::chat::hydrate::session` |
-//! | [`Self::update_sessions_composer`] | `app::chat::composer_wires`、`session_ops::patch_active_session`（经 `sessions`） |
+//! | [`Self::update_sessions_composer`] | `app::chat::composer::wires`、`session_ops::patch_active_session`（经 `sessions`） |
 //! | [`Self::update_sessions_stream_sse`] | `composer_stream::callbacks::stream_session_access` |
 //! | [`Self::update_sessions_branch`] | `chat_actions`、`POST /chat/branch` 成功后 revision |
 //! | [`Self::update_sessions_message_row`] | `message_row_actions`（再生/分支截断） |
@@ -354,13 +354,13 @@ impl ChatSessionSignals {
             .unwrap_or_else(|| self.active_id.get())
     }
 
-    /// 当前全局 attach 代际（**不**订阅 UI）；与 [`crate::app::chat::composer_stream::context::ChatStreamCallbackCtx::attach_generation`] 比对。
+    /// 当前全局 attach 代际（**不**订阅 UI）；与 [`crate::app::chat::composer::stream::context::ChatStreamCallbackCtx::attach_generation`] 比对。
     #[must_use]
     pub fn stream_attach_generation_untracked(self) -> u64 {
         self.stream_transport.get_untracked().attach_generation
     }
 
-    /// 记录本轮 attach 时 SSE 回调应写入的会话（须与 [`crate::app::chat::composer_stream::make_attach_chat_stream`] 内 [`crate::app::chat::composer_stream::context::ChatStreamCallbackCtx::bound_stream_session_id`] 使用同一字符串）。
+    /// 记录本轮 attach 时 SSE 回调应写入的会话（须与 [`crate::app::chat::composer::stream::make_attach_chat_stream`] 内 [`crate::app::chat::composer::stream::context::ChatStreamCallbackCtx::bound_stream_session_id`] 使用同一字符串）。
     ///
     /// `attach_generation` **须**为同轮 [`Self::bump_stream_attach_generation`] 的返回值。
     #[inline]
@@ -401,7 +401,7 @@ impl ChatSessionSignals {
         }
     }
 
-    /// 发起新一轮流式 attach 时调用，返回**本轮**代际值（写入 [`crate::app::chat::composer_stream::context::ChatStreamCallbackCtx::attach_generation`]）。
+    /// 发起新一轮流式 attach 时调用，返回**本轮**代际值（写入 [`crate::app::chat::composer::stream::context::ChatStreamCallbackCtx::attach_generation`]）。
     #[inline]
     pub fn bump_stream_attach_generation(self) -> u64 {
         let mut out = 0u64;

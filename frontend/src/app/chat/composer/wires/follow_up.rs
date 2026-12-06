@@ -1,14 +1,14 @@
-//! 截断再生与失败助手重试：单一 `Effect` 消费 [`ComposerStreamFollowUp`](super::super::composer::follow_up::ComposerStreamFollowUp)。
+//! 截断再生与失败助手重试：单一 `Effect` 消费 [`ComposerStreamFollowUp`](super::super::super::composer::follow_up::ComposerStreamFollowUp)。
 
 use std::sync::Arc;
 
 use leptos::prelude::*;
 
-use super::super::composer::follow_up::ComposerStreamFollowUp;
-use super::super::composer_stream::AttachChatStreamArc;
-use super::super::handles::ComposerStreamShell;
-use super::super::scroll::follow::engage_follow_and_scroll_bottom;
-use super::super::stream::follow_up_gates::RegenAttachGate;
+use super::super::super::composer::follow_up::ComposerStreamFollowUp;
+use super::super::super::handles::ComposerStreamShell;
+use super::super::super::scroll::follow::engage_follow_and_scroll_bottom;
+use super::super::super::stream::follow_up_gates::RegenAttachGate;
+use super::super::stream::AttachChatStreamArc;
 use super::helpers::{begin_stream_shell_turn, start_user_stream_turn};
 use crate::app::chat::scroll::shell::ChatScrollShellSignals;
 use crate::app::session::ops::{

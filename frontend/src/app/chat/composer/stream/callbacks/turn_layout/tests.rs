@@ -384,7 +384,7 @@ fn late_tool_order_tool_then_empty_loading_tail() {
 
 #[test]
 fn should_clear_overlay_during_tool_phase_when_commentary_owns_text() {
-    use crate::app::chat::composer_stream::turn_canonical::TurnCanonicalState;
+    use crate::app::chat::composer::stream::turn_canonical::TurnCanonicalState;
     use crate::sse_dispatch::TurnSegmentStartInfo;
 
     let mut turn = TurnCanonicalState::new();

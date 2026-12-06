@@ -10,10 +10,10 @@ use crate::i18n;
 use crate::i18n::Locale;
 use crate::storage::{StoredMessage, StoredMessageState};
 
-use super::super::composer_stream::AttachChatStreamArc;
-use super::super::handles::ComposerStreamShell;
-use super::super::scroll::follow::engage_follow_and_scroll_bottom;
-use super::super::scroll::shell::ChatScrollShellSignals;
+use super::super::super::handles::ComposerStreamShell;
+use super::super::super::scroll::follow::engage_follow_and_scroll_bottom;
+use super::super::super::scroll::shell::ChatScrollShellSignals;
+use super::super::stream::AttachChatStreamArc;
 
 pub(super) fn user_line_and_clarify_from_shell(
     shell: &ComposerStreamShell,

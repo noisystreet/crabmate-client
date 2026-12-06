@@ -7,7 +7,7 @@ use leptos::prelude::*;
 use wasm_bindgen::JsCast;
 use wasm_bindgen::closure::Closure;
 
-use crate::app::chat::composer_stream::foreground_resume::{
+use crate::app::chat::composer::stream::foreground_resume::{
     ForegroundStreamResumeArgs, hydrate_after_background, spawn_foreground_stream_resume,
 };
 use crate::app::chat::handles::ComposerStreamShell;

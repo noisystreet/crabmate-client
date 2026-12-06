@@ -11,14 +11,14 @@ Proposed
 **现状架构事实**（`frontend/`）：
 
 - **单流模型**：[`ChatStreamTransport`](../../frontend/src/chat_session_state.rs) 是单个 `RwSignal`，同一时刻至多一个 `/chat/stream` attach；`TurnLifecycleState`、`stream_text_overlay`、`session_sync` 均为全局单例。
-- **写回不串会话**：SSE 回调按 attach 时绑定的 `bound_stream_session_id` 定位 `sessions` 记录写入（[`stream_session_access.rs`](../../frontend/src/app/chat/composer_stream/callbacks/stream_session_access.rs)），正文本身不会写进错误会话。
+- **写回不串会话**：SSE 回调按 attach 时绑定的 `bound_stream_session_id` 定位 `sessions` 记录写入（[`stream_session_access.rs`](../../frontend/src/app/chat/composer/stream/callbacks/stream_session_access.rs)），正文本身不会写进错误会话。
 - **水合被推迟**：流式或 overlay 未收尾时 `defers_conversation_hydration_untracked()` 为真，切换会话不会与水合竞态。
 - **新工作有全局门闸**：发送 / 分支 / 再生在忙时均被拦截，流式期间其它会话不能发起新 attach。
 
 **根因（代码事实）**：
 
-1. [`apply_shell_after_active_session_changed`](../../frontend/src/app/chat/composer/mod.rs) 在每次 `active_id` 变更时**无条件调用 `clear_stream_resume_handles()`**，把 Bound 车道打回 Idle 并清零 SSE 序号。后果：页面后台化后回前台时 [`spawn_foreground_stream_resume`](../../frontend/src/app/chat/composer_stream/foreground_resume.rs) 读不到 `stream_bound_resume_handles_untracked()` → 流无法软续传，后台半成品、loading 卡死；同时破坏「Bound 会话 == attach 快照」调试不变量。
-2. [`on_cid` / `on_conv_rev`](../../frontend/src/app/chat/composer_stream/callbacks/assemble.rs) 总是写入全局 `session_sync` 槽。用户切到 B 后，A 的流仍把 A 的 `conversation_id`/`revision` 写进全局槽；若 B 为纯本地会话，流结束后无人重置，B 的下一次发送会在 attach 处读到 **A 的 conversation_id**（[`composer_stream/mod.rs`](../../frontend/src/app/chat/composer_stream/mod.rs)）→ 错写 A 的服务器会话，即「状态错位 / 分支再生异常」。
+1. [`apply_shell_after_active_session_changed`](../../frontend/src/app/chat/composer/mod.rs) 在每次 `active_id` 变更时**无条件调用 `clear_stream_resume_handles()`**，把 Bound 车道打回 Idle 并清零 SSE 序号。后果：页面后台化后回前台时 [`spawn_foreground_stream_resume`](../../frontend/src/app/chat/composer/stream/foreground_resume.rs) 读不到 `stream_bound_resume_handles_untracked()` → 流无法软续传，后台半成品、loading 卡死；同时破坏「Bound 会话 == attach 快照」调试不变量。
+2. [`on_cid` / `on_conv_rev`](../../frontend/src/app/chat/composer/stream/callbacks/assemble.rs) 总是写入全局 `session_sync` 槽。用户切到 B 后，A 的流仍把 A 的 `conversation_id`/`revision` 写进全局槽；若 B 为纯本地会话，流结束后无人重置，B 的下一次发送会在 attach 处读到 **A 的 conversation_id**（[`composer/stream/mod.rs`](../../frontend/src/app/chat/composer/stream/mod.rs)）→ 错写 A 的服务器会话，即「状态错位 / 分支再生异常」。
 3. 侧栏没有任何「哪个会话仍在生成」的指示。
 
 **约束**：
@@ -90,7 +90,7 @@ pub(crate) fn resume_handles_clear_allowed(&self) -> bool {
 
 ### 阶段 2 — 全局 `session_sync` 槽与活跃会话隔离
 
-- `frontend/src/app/chat/composer_stream/context.rs`：新增纯门闸函数 + `ChatStreamCallbackCtx::is_bound_session_active()`：
+- `frontend/src/app/chat/composer/stream/context.rs`：新增纯门闸函数 + `ChatStreamCallbackCtx::is_bound_session_active()`：
 
 ```rust
 /// 纯判定：`session_sync` 全局槽是否允许写入。
@@ -112,7 +112,7 @@ pub(super) fn is_bound_session_active(&self) -> bool {
 }
 ```
 
-- 为控制 `assemble::build_chat_stream_callbacks` 的 CCN（提取后回到上限内），`on_cid` / `on_conv_rev` 的闭包工厂拆至**新增文件** `frontend/src/app/chat/composer_stream/callbacks/builders/stream_sync_callbacks.rs`（`make_on_conversation_id_builder` / `make_on_conversation_revision_builder`）：全局槽更新包上 `if stream_ctx.is_bound_session_active()`；会话记录写入（`update_bound_session`）保持无条件。
+- 为控制 `assemble::build_chat_stream_callbacks` 的 CCN（提取后回到上限内），`on_cid` / `on_conv_rev` 的闭包工厂拆至**新增文件** `frontend/src/app/chat/composer/stream/callbacks/builders/stream_sync_callbacks.rs`（`make_on_conversation_id_builder` / `make_on_conversation_revision_builder`）：全局槽更新包上 `if stream_ctx.is_bound_session_active()`；会话记录写入（`update_bound_session`）保持无条件。
 - 单测：`session_sync_global_gate` 三分支（未过期且绑定 == 活跃 → 写；绑定 ≠ 活跃 → 不写；过期 → 不写）。
 
 **配套修复（审查发现）**：回前台 resume 的 `conversation_id` 修正。后台流期间全局 `session_sync` 槽已被切换 Effect 重推导为其它会话，原 `spawn_foreground_stream_resume` 从全局槽取 `conversation_id` 会把绑定会话的流续到错误会话。改为 `ChatStreamCallbackCtx::bound_session_server_conversation_id()` 优先取**绑定会话记录**（`context.rs`），全局槽仅作回退（`foreground_resume.rs`）。
@@ -152,4 +152,4 @@ pub(super) fn is_bound_session_active(&self) -> bool {
 ## 关联
 
 - Issue: [#28](https://github.com/noisystreet/crabmate-client/issues/28)
-- 主要改动文件：`frontend/src/app/chat/composer/mod.rs`、`frontend/src/chat_session_state.rs`、`frontend/src/app/chat/composer_stream/context.rs`、`frontend/src/app/chat/composer_stream/callbacks/builders/stream_sync_callbacks.rs`（新增）、`frontend/src/app/sidebar_nav/session_rail.rs`、`frontend/src/app/sidebar_nav/session_row_press.rs`、`frontend/src/session_ops.rs`、`frontend/src/app/sidebar_nav/context_menus.rs`、`frontend/src/app/app_shell_effects/session_delete_hotkey.rs`、`frontend/src/session_modal_row.rs`、`frontend/src/i18n/`、`frontend/styles/shell-ds.css`
+- 主要改动文件：`frontend/src/app/chat/composer/mod.rs`、`frontend/src/chat_session_state.rs`、`frontend/src/app/chat/composer/stream/context.rs`、`frontend/src/app/chat/composer/stream/callbacks/builders/stream_sync_callbacks.rs`（新增）、`frontend/src/app/sidebar_nav/session_rail.rs`、`frontend/src/app/sidebar_nav/session_row_press.rs`、`frontend/src/session_ops.rs`、`frontend/src/app/sidebar_nav/context_menus.rs`、`frontend/src/app/app_shell_effects/session_delete_hotkey.rs`、`frontend/src/session_modal_row.rs`、`frontend/src/i18n/`、`frontend/styles/shell-ds.css`

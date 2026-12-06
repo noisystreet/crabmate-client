@@ -175,7 +175,7 @@ pub(in super::super) fn make_on_timeline_log(
 
 #[cfg(test)]
 mod tests {
-    use crate::app::chat::composer_stream::callbacks::TurnLayout;
+    use crate::app::chat::composer::stream::callbacks::TurnLayout;
 
     #[test]
     fn final_response_tail_match_defers_finalize_in_post_tool_phase() {
