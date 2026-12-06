@@ -210,6 +210,19 @@ impl UiState {
         self.ws_root_deadline.is_some_and(|at| now >= at)
     }
 
+    /// 侧栏停在「（未加载 · r 重试）」那一格：没就绪、没在拉、**也没有原因**。
+    ///
+    /// 那一格的文案（`ws_sidebar::workspace_sidebar_rows`）说的是「没人拉过」，所以它只对
+    /// 「这条 lane 从头到尾没被拉过」成立。真出现「拉过但没结果」时它就成了一句假话，而
+    /// 且是唯一让人只能手按 `r` 的死角 —— 调用方据此自己补一次拉取
+    /// （`LaneApp::self_heal_ws_root`），不必等用户发现。
+    ///
+    /// 判据与绘制同源（三个字段都在这里读），各写一份就会漂成「画面说未加载、程序却认为
+    /// 已经拉过」。
+    pub fn ws_root_never_fetched(&self) -> bool {
+        !self.ws_ready && !self.ws_root_pending && self.ws_root_err.is_none()
+    }
+
     /// 根目录列表成功到达：整体替换树并刷新右栏标题的工作区名。
     pub fn ws_root_replace(&mut self, data: WorkspaceDirData) {
         let p = data.path.trim();
