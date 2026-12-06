@@ -8,7 +8,7 @@ use leptos_dom::helpers::event_target_value;
 use wasm_bindgen::JsCast;
 use web_sys::HtmlTextAreaElement;
 
-use super::composer_slash_menu::{
+use super::slash_menu::{
     ComposerSlashMenu, SlashMenuSignals, handle_slash_menu_keydown, install_slash_menu_effects,
     keydown_is_ime_composing,
 };

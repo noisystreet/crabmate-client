@@ -65,6 +65,8 @@ On release: move `[Unreleased]` entries into a new version section and tag (e.g.
 
 ### Changed
 
+- **The chat composer modules move into `chat/composer/`; the `composer_` prefix is gone.**
+
 - **The chat domain's transcript renderers move into `chat/transcript/`; behaviour is unchanged.**
 
 - **Workspace file writes use the contract request type; the hand-written mirror is gone.**

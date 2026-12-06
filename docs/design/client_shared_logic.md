@@ -224,7 +224,7 @@ GitHub：`X-CrabMate-GitHub-Token` 目前主要在 frontend（+ 壳钥匙串槽�
 | 端 | 路径 |
 |----|------|
 | tui | `crates/crabmate-tui/src/slash.rs`、`tui_mode/controls.rs` |
-| frontend | `frontend/src/app/chat/composer_slash_control.rs`、`composer_slash_menu.rs` |
+| frontend | `frontend/src/app/chat/composer/slash_control.rs`、`composer/slash_menu.rs` |
 
 共享层分三件，端内只留 handler 与文案：
 

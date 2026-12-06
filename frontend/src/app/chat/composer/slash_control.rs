@@ -44,7 +44,7 @@ use crate::storage::StoredMessage;
 /// issue #444 之后三端都有 handler，已升级为共享 `Head`（查 `slash_caps`）：
 /// 留着就是第二份名单，`/version` 那种「能敲但 help 不写」的漂移会再来一次。
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(super) enum WebOnly {
+pub(in crate::app::chat) enum WebOnly {
     ApiBase,
     Clear,
     ApiKey,
@@ -55,10 +55,11 @@ impl WebOnly {
     ///
     /// 这三条名字曾散在四处（判定表 / 菜单 push ×3 / 测试数组 / 展示侧保留词），
     /// 我在补菜单时漏掉 `/api-base` 就是那么发生的。
-    pub(super) const ALL: &'static [Self] = &[Self::ApiBase, Self::Clear, Self::ApiKey];
+    pub(in crate::app::chat) const ALL: &'static [Self] =
+        &[Self::ApiBase, Self::Clear, Self::ApiKey];
 
     /// 规范 head 名（不含 `/`）；无连字符写法是别名，不在本表里。
-    pub(super) fn as_str(self) -> &'static str {
+    pub(in crate::app::chat) fn as_str(self) -> &'static str {
         match self {
             Self::ApiBase => "api-base",
             Self::Clear => "clear",
@@ -149,7 +150,7 @@ fn desktop_summary(head: Head, loc: Locale) -> &'static str {
 /// 端独占的查 [`web_only_head`]。两边都由测试与分派表夹住 —— 改一处漏一处会有测试失败，
 /// 而不是变成「拦下来没人实现」或「实现了却敲不出来」。
 #[must_use]
-pub(super) fn is_web_control_slash(trimmed: &str) -> bool {
+pub(in crate::app::chat) fn is_web_control_slash(trimmed: &str) -> bool {
     let Some(head) = slash_head(trimmed) else {
         return false;
     };
@@ -160,7 +161,7 @@ pub(super) fn is_web_control_slash(trimmed: &str) -> bool {
 }
 
 #[derive(Clone, Copy)]
-pub(super) struct WebSlashControlCtx {
+pub(in crate::app::chat) struct WebSlashControlCtx {
     pub chat: ChatSessionSignals,
     pub locale: RwSignal<Locale>,
     pub draft: RwSignal<String>,
@@ -174,7 +175,7 @@ pub(super) struct WebSlashControlCtx {
 }
 
 /// 尝试处理控制斜杠：返回 `true` 表示已消费（勿走 LLM）。
-pub(super) fn try_handle_web_control_slash(
+pub(in crate::app::chat) fn try_handle_web_control_slash(
     text: &str,
     shell: &ComposerStreamShell,
     ctx: WebSlashControlCtx,

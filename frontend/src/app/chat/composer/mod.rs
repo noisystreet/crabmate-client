@@ -1,6 +1,23 @@
 //! 输入区与流式对话：草稿缓冲、发送 / 停止、重试 / 截断再生、新会话。
 //!
 //! `/chat/stream` 的 SSE 回调装配见 [`super::composer_stream`]；流式接线实现见 [`super::composer_wires`]。
+//!
+//! 本目录自 `chat/` 顶层搬入（#662）：`mod.rs` 是原先的 `composer.rs`，九个叶子去掉了
+//! `composer_` 前缀。`composer_stream/` 与 `composer_wires/` 仍留在 chat 顶层（`callbacks/`
+//! 的层级改动面大，单独 PR 搬）。
+//!
+//! 可见性按「谁真的要用」收：被 chat 层消费的叶子用 `pub(super) mod`，`file_drop` 沿用
+//! 原来的 `pub(crate)`（`workspace` 域也在用），只有 `mirror` 留在组内使用。
+
+pub(crate) mod file_drop;
+pub(super) mod follow_up;
+pub(super) mod image_upload;
+pub(super) mod input_stack;
+mod mirror;
+pub(super) mod pending_images;
+pub(super) mod slash_control;
+pub(super) mod slash_menu;
+pub(super) mod uploading_images;
 
 use leptos::html::Textarea;
 use leptos::prelude::*;
@@ -14,9 +31,9 @@ use crate::chat_session_state::ChatSessionSignals;
 use crate::clarification_form::PendingClarificationForm;
 use crate::storage::ChatSession;
 
-use super::composer_image_upload::clear_chat_image_uploads;
-use super::composer_input_stack::autosize_composer_textarea;
-use super::composer_mirror::composer_workspace_at_refs_html;
+use image_upload::clear_chat_image_uploads;
+use input_stack::autosize_composer_textarea;
+use mirror::composer_workspace_at_refs_html;
 
 pub(crate) use super::composer_wires::wire_chat_composer_streams;
 

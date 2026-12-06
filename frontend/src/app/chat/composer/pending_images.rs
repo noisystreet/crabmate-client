@@ -8,7 +8,7 @@ use leptos::task::spawn_local;
 use wasm_bindgen::JsCast;
 use web_sys::Url;
 
-use super::chat_image_lightbox::{img_opens_lightbox, open_chat_image_lightbox_from_img};
+use super::super::chat_image_lightbox::{img_opens_lightbox, open_chat_image_lightbox_from_img};
 use crate::api::fetch_auth_raster_image_blob_url;
 use crate::app::chat::upload_src::chat_upload_filename;
 use crate::i18n::{self, Locale};

@@ -2,7 +2,8 @@
 //!
 //! 属于 `frontend/src/app/chat/` 域（域划分与目录预算见 `AGENTS.md` 的 Coding Rules 与 `scripts/layout_budget.txt`）；[`ChatSessionSignals`](crate::chat_session_state::ChatSessionSignals) 仍在 crate 根以便与会话模态等共用。
 //!
-//! 直接子文件按用途分组：`chat_image_*`（图片落盘与灯箱）、`composer*`（输入与流式）、
+//! 直接子文件按用途分组：`chat_image_*`（图片落盘与灯箱）、`composer/`（输入区：`mod.rs` 是原
+//! `composer.rs`，九个叶子已去 `composer_` 前缀）、`composer_stream/` 与 `composer_wires/`（流式回调与接线）、
 //! `scroll*` / `find*` / `stream_*`（滚动、查找、流控）、`transcript/`（transcript 渲染组，模块名保留 `tui_*` 前缀）、
 //! `wire_*`（接线）、`conversation_*`（serve 侧会话的水合、分页与 token 回填）、
 //! `upload_plan` / `upload_src`（上传计划与来源）、`actions`（消息动作）。
@@ -18,16 +19,7 @@ mod chat_image_lightbox;
 mod column;
 mod column_keyboard;
 mod composer;
-pub(crate) mod composer_file_drop;
-mod composer_follow_up;
-mod composer_image_upload;
-mod composer_input_stack;
-mod composer_mirror;
-mod composer_pending_images;
-mod composer_slash_control;
-mod composer_slash_menu;
 mod composer_stream;
-mod composer_uploading_images;
 mod composer_wires;
 pub(crate) mod conversation_hydrate;
 pub(crate) mod conversation_hydrate_timeline;

@@ -11,7 +11,7 @@
 
 ### 1.1 Desktop 聊天易用性骨架（参照物，均已勾选落地）
 
-`frontend/`（Desktop/Web 共用 WASM）围绕会话侧栏、消息区、composer 三处铺开的易用性能力：会话 **排序（置顶/星标）+ 标题过滤 + 跨会话全文搜索命中跳转 + 右键/长按菜单（管理/星标/置顶/导出/删除）+ 键盘删除**（`sidebar_nav/`、`session_list_modal.rs`、`session_search.rs`）；消息区 **回合右键菜单（复制/编辑/重试/再生/分支）+ 就地编辑 + 流式排队 + 代码块复制按钮 + stick-to-bottom + thinking/工具行折叠**（`message_turn_menu.rs`、`user_message_edit.rs`、`composer_follow_up.rs`、`md_code_copy.rs`、`chat_ui_todo.md` P1/P2 全部勾完）；composer **每会话草稿 flush/恢复 + `/` 斜杠浮层（含 skills）+
+`frontend/`（Desktop/Web 共用 WASM）围绕会话侧栏、消息区、composer 三处铺开的易用性能力：会话 **排序（置顶/星标）+ 标题过滤 + 跨会话全文搜索命中跳转 + 右键/长按菜单（管理/星标/置顶/导出/删除）+ 键盘删除**（`sidebar_nav/`、`session_list_modal.rs`、`session_search.rs`）；消息区 **回合右键菜单（复制/编辑/重试/再生/分支）+ 就地编辑 + 流式排队 + 代码块复制按钮 + stick-to-bottom + thinking/工具行折叠**（`message_turn_menu.rs`、`user_message_edit.rs`、`composer/follow_up.rs`、`md_code_copy.rs`、`chat_ui_todo.md` P1/P2 全部勾完）；composer **每会话草稿 flush/恢复 + `/` 斜杠浮层（含 skills）+
 澄清表单**。
 
 ### 1.2 TUI 现状与缺口对照
@@ -21,7 +21,7 @@
 | # | 缺口（TUI 现状） | Desktop 参照 | 影响 |
 |---|---|---|---|
 | G1 | ~~全屏 `tui` 无 `/resume`~~ → **已落地**：断线 / 取消未送达时保留断点，控制斜杠表已有 `/resume`（`tui_mode/resume.rs`、`controls.rs`） | in-app stream resume（矩阵 L62） | 远程断线/取消未送达时全屏只能重开一轮，丢上下文 |
-| G2 | ~~回合进行中 Enter 仅提示并保留输入~~ → **已落地**：忙时 Enter 进排队槽，回合**正常**结束后自动发出；Esc 清队；取消 / 出错则退回输入框（`tui_mode/drafts.rs`） | 忙时排队下一句 + 排队 chip + 结束后自动发出（`composer_follow_up.rs`） | 用户意图被打断，长回合场景需干等或反复重试 |
+| G2 | ~~回合进行中 Enter 仅提示并保留输入~~ → **已落地**：忙时 Enter 进排队槽，回合**正常**结束后自动发出；Esc 清队；取消 / 出错则退回输入框（`tui_mode/drafts.rs`） | 忙时排队下一句 + 排队 chip + 结束后自动发出（`composer/follow_up.rs`） | 用户意图被打断，长回合场景需干等或反复重试 |
 | G3 | ~~composer 为全局单缓冲，不保存/不恢复各会话草稿~~ → **已落地**：按 `conversation_id` 换入换出，`/conv new` 起空白（`tui_mode/drafts.rs`） | 每次切会话 flush 当前草稿、回来恢复（`composer.rs`、`app/session/ops.rs::flush_active_composer_draft`） | 遗留草稿会“串”到下一个会话；切走再回来内容丢失 |
 | G4 | ~~无任何复制路径~~ → **已落地**（`tui_mode/clipboard.rs`）：`/copy [assistant\|user]`（别名 `/yank`）与 `Ctrl+Y`。**残余**：粒度固定为「最近一条非空消息」，不能指定中间某条；鼠标捕获占用了终端原生拖选（需 Shift+拖） | 消息 copy + 代码块「复制」按钮（`md_code_copy.rs`、`tui_actions_bar.rs`） | 终端里想取走一段代码/回复只能手工选中或重打 |
 | G5 | 会话列表：左栏 use/new/refresh + **删除**（`Delete` 先确认 / `Shift+Delete` 直删，`tui_mode/sidebar_keys.rs`）；`/conv new` 已改为**写**服务端会话索引（`serve/sessions.rs`：`GET` → 复用或插入空白行 → 全量 `PUT`，首轮结束回填 `server_conversation_id`，切走回收空白行，首条消息按 Web 规则起名），左栏与 Web/Desktop 同步可见；仍缺重命名（**无 serve 端点**）、标题过滤、跨会话搜索、导出 | 排序 + 标题过滤 + 全文搜索 + 重命名/删除/导出（`session_rail.rs`、`session_list_modal.rs`） | 会话一多靠翻，无过滤手段 |
@@ -110,7 +110,7 @@
 
 > **实现**：队列只留最后一条（连按 Enter = 改主意），Esc 清队（仅在输入框焦点下；侧栏 / 工作区树里 Esc 先用于返回输入框）。Ctrl+C 仍是「取消回合」，语义不变。取消 / 出错的回合**不**自动发出，而是把文本退回输入框（`queued_outcome`）—— 用户在那时按 Ctrl+C 的意图通常是「停下来」，替他再发一句意外消息比多问一次更糟。回合进行中输入框照常可编辑，只有按 Enter 才入队。排队状态目前以 transcript 的一行系统提示呈现（`已排队：回合结束后自动发送（Esc 清队）`），常驻 chip / 状态行指示尚未做。
 
-- **参照**：Desktop `ComposerStreamFollowUp::QueuedUserMessage` + 排队 chip（`composer_follow_up.rs`、`column.rs`）。
+- **参照**：Desktop `ComposerStreamFollowUp::QueuedUserMessage` + 排队 chip（`composer/follow_up.rs`、`column.rs`）。
 - **方案**：回合进行中按 Enter → 文本进入「排队」槽并显示状态行指示（如 `○ 排队中：将自动发送`），回合结束自动 `start_turn` 发出；队列非空时再按 Enter 覆盖或 Esc/Ctrl+C 清队。切换会话/新建时若队列存在先落为草稿（联动 W1.3）再清。
 - **落点**：`state.rs`（新增 `queued_text`）、`mod.rs`（`on_submit`/回合结束回调）、`render.rs`（composer 上方一行指示）。
 - **风险**：与「回合在跑拒绝切会话」（`mod.rs:176-204`）的一致性——队列随会话切换落地草稿即可。

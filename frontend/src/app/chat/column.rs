@@ -8,15 +8,15 @@ use wasm_bindgen::JsCast;
 use wasm_bindgen::prelude::Closure;
 
 use super::column_keyboard::ChatColumnHomeEndNav;
-use super::composer_file_drop::{
+use super::composer::file_drop::{
     ComposerDropHighlight, composer_accept_drag_over, handle_composer_file_drop,
     handle_composer_image_paste,
 };
-use super::composer_follow_up::ComposerStreamFollowUp;
-use super::composer_image_upload::enqueue_chat_image_uploads;
-use super::composer_input_stack::ComposerInputStack;
-use super::composer_pending_images::ComposerPendingImagesRow;
-use super::composer_uploading_images::ComposerUploadingImagesRow;
+use super::composer::follow_up::ComposerStreamFollowUp;
+use super::composer::image_upload::enqueue_chat_image_uploads;
+use super::composer::input_stack::ComposerInputStack;
+use super::composer::pending_images::ComposerPendingImagesRow;
+use super::composer::uploading_images::ComposerUploadingImagesRow;
 use super::handles::{
     ChatColumnShell, ChatComposerPaneSignals, ChatFindOverlaySignals, ChatMessagesPaneSignals,
 };
@@ -236,7 +236,7 @@ fn handle_composer_image_input_change(
     };
     // 先清空 input：同一批文件再选一次也要能触发 change。
     input.set_value("");
-    let picked = super::composer_file_drop::collect_image_files(&list);
+    let picked = super::composer::file_drop::collect_image_files(&list);
     enqueue_chat_image_uploads(picked, locale, pending_images, status_err);
 }
 

@@ -86,7 +86,7 @@ fn svg_common() -> (&'static str, &'static str, &'static str, &'static str, &'st
 
 | 字形 | 用途 | 位置 |
 |---|---|---|
-| `×` | 关闭 | `ide/find_bar.rs:161,254`、`ide/tabs_bar.rs:283`、`chat/composer_pending_images.rs:36`、`chat/find_bar.rs:170`、`chat/chat_image_lightbox.rs:270`（**JS 侧** `set_text_content`）、`tauri_window_controls.rs:45`（`.tauri-win-ctrl-glyph`）——共 **7 处，跨 Rust 与 JS** |
+| `×` | 关闭 | `ide/find_bar.rs:161,254`、`ide/tabs_bar.rs:283`、`chat/composer/pending_images.rs:36`、`chat/find_bar.rs:170`、`chat/chat_image_lightbox.rs:270`（**JS 侧** `set_text_content`）、`tauri_window_controls.rs:45`（`.tauri-win-ctrl-glyph`）——共 **7 处，跨 Rust 与 JS** |
 | `‹` `›` | 左右/前进后退 | `sidebar_nav/mode_actions.rs:112`、`app/mod.rs:128`、`ide/find_bar.rs:96,105`、`ide/menu_bar/file_menu.rs:209`（`.ide-menu-submenu-chevron`） |
 | `▾` | 展开 | `app/workspace/tree.rs:637`、`layout-chat.css:371`（`content:`） |
 | `▸` | 折叠 | `app/workspace/tree.rs:639` |

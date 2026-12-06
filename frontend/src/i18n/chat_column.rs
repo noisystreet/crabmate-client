@@ -511,7 +511,7 @@ pub fn composer_slash_builtin_api_key(l: Locale) -> &'static str {
 }
 
 /// issue #444：菜单项描述按 `Head` 一一对应，新增共享命令时这里与
-/// `composer_slash_menu::builtin_item` 一起被编译器提醒。
+/// `composer::slash_menu::builtin_item` 一起被编译器提醒。
 pub fn composer_slash_builtin_version(l: Locale) -> &'static str {
     match l {
         Locale::ZhHans => "客户端版本（本地，不请求 serve）",

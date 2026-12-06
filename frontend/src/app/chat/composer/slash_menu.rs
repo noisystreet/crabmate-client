@@ -3,21 +3,21 @@
 use crabmate_client_api::slash_caps::{Surface, supported};
 use crabmate_client_api::slash_heads::Head;
 use crabmate_client_api::slash_menu::assemble;
-pub(super) use crabmate_client_api::slash_menu::{
+pub(in crate::app::chat) use crabmate_client_api::slash_menu::{
     MenuItem as SlashMenuItem, MenuKind as SlashItemKind,
 };
 use leptos::html::Textarea;
 use leptos::prelude::*;
 
 use crate::api::{SkillsListData, fetch_skills};
-use crate::app::chat::composer_slash_control::WebOnly;
+use crate::app::chat::composer::slash_control::WebOnly;
 use crate::i18n::{self, Locale};
 
 /// 草稿是否处于「仅 `/` + 可选前缀、尚无空白」的浮层态（与 TUI 同一判定）。
-pub(super) use crabmate_client_api::slash_menu::slash_prefix as slash_skill_prefix;
+pub(in crate::app::chat) use crabmate_client_api::slash_menu::slash_prefix as slash_skill_prefix;
 
 /// IME 组字中：勿拦截方向键/Enter，也勿触发发送。
-pub(super) fn keydown_is_ime_composing(ev: &web_sys::KeyboardEvent) -> bool {
+pub(in crate::app::chat) fn keydown_is_ime_composing(ev: &web_sys::KeyboardEvent) -> bool {
     if ev.is_composing() {
         return true;
     }
@@ -112,7 +112,7 @@ fn build_filtered_menu(
     assemble(prefix, web_builtin_slash_items(locale), skills)
 }
 
-pub(super) fn apply_slash_item(
+pub(in crate::app::chat) fn apply_slash_item(
     draft: RwSignal<String>,
     selected_idx: RwSignal<usize>,
     menu_dismissed: RwSignal<bool>,
@@ -131,7 +131,7 @@ pub(super) fn apply_slash_item(
 }
 
 #[derive(Clone, Copy)]
-pub(super) struct SlashMenuSignals {
+pub(in crate::app::chat) struct SlashMenuSignals {
     pub menu_open: Memo<bool>,
     pub filtered: Memo<Vec<SlashMenuItem>>,
     pub skills_cache: RwSignal<Option<SkillsListData>>,
@@ -239,7 +239,7 @@ fn wire_slash_skills_fetch_effect(
 }
 
 /// 挂载 slash 菜单相关信号与 Effect（工作区失效、拉取目录、选中索引钳制）。
-pub(super) fn install_slash_menu_effects(
+pub(in crate::app::chat) fn install_slash_menu_effects(
     draft: RwSignal<String>,
     locale: RwSignal<Locale>,
     workspace_path: Memo<String>,
@@ -329,7 +329,7 @@ fn slash_accept_selected(
 
 /// 处理浮层打开时的键盘；返回 `true` 表示已消费事件。
 /// 空列表时 Enter 不消费，交还 composer 走发送路径。
-pub(super) fn handle_slash_menu_keydown(
+pub(in crate::app::chat) fn handle_slash_menu_keydown(
     ev: &web_sys::KeyboardEvent,
     slash: SlashMenuSignals,
     draft: RwSignal<String>,
@@ -359,7 +359,7 @@ pub(super) fn handle_slash_menu_keydown(
 }
 
 #[component]
-pub(super) fn ComposerSlashMenu(
+pub(in crate::app::chat) fn ComposerSlashMenu(
     locale: RwSignal<Locale>,
     slash: SlashMenuSignals,
     draft: RwSignal<String>,
@@ -565,7 +565,7 @@ mod tests {
     /// 「有 handler 但菜单没有」，`/version` 就那样在菜单外待了一整个阶段。
     #[test]
     fn menu_covers_every_desktop_head() {
-        use crate::app::chat::composer_slash_control::is_web_control_slash;
+        use crate::app::chat::composer::slash_control::is_web_control_slash;
         use crabmate_client_api::slash_caps::{Surface, supported};
 
         let items = web_builtin_slash_items(Locale::ZhHans);

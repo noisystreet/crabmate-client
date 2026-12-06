@@ -12,9 +12,9 @@ use leptos::prelude::*;
 
 use self::follow_up::{StreamFollowUpWiring, wire_stream_follow_up_effect};
 use self::helpers::{start_user_stream_turn, user_line_and_clarify_from_shell};
-use super::composer_follow_up::ComposerStreamFollowUp;
-use super::composer_image_upload::clear_chat_image_uploads;
-use super::composer_slash_control::{WebSlashControlCtx, try_handle_web_control_slash};
+use super::composer::follow_up::ComposerStreamFollowUp;
+use super::composer::image_upload::clear_chat_image_uploads;
+use super::composer::slash_control::{WebSlashControlCtx, try_handle_web_control_slash};
 use super::composer_stream::{ComposerStreamHandles, make_attach_chat_stream};
 use super::handles::{
     ChatComposerWires, ComposerStreamShell, WireComposerStreamsArgs,
