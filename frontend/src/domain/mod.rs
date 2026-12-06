@@ -1,7 +1,8 @@
 //! 逐域**纯规则层**（#598）。
 //!
-//! 只依赖数据类型本身（`crate::storage` 的 `ChatSession` / `StoredMessage` 等），
-//! **不碰** leptos 信号 / `web_sys` / `js_sys` / IO。因此可以直接在 host target
+//! 只依赖数据类型本身（`crate::storage` 的 `ChatSession` / `StoredMessage` 等）与
+//! **纯**共享 crate（`crabmate_client_api`），**不碰** leptos 信号 / `web_sys` /
+//! `js_sys` / `crate::api`（HTTP、IO）。因此可以直接在 host target
 //! `cargo test` —— `make test-frontend` 跑的就是 `cd frontend && cargo test --lib`。
 //!
 //! # 为什么要这一层
@@ -27,3 +28,6 @@
 //! （Leptos 的 owner 与 `Rc` 捕获约束会惩罚大爆改，见 `crate::app` 的实测记录）。
 
 pub mod session;
+// 第二个域（#606）：工作区目录树的纯规则。DOM 簿记（拖拽深度、刷新 nonce、
+// `subtree_loading` 标志）**不在**这里——那些是 UI 状态，留在 `app/workspace/`。
+pub mod workspace;
