@@ -256,7 +256,7 @@ impl TurnRowQueue {
             created_at: {
                 #[cfg(target_arch = "wasm32")]
                 {
-                    crate::session_ops::message_created_ms()
+                    crate::app::session::ops::message_created_ms()
                 }
                 #[cfg(not(target_arch = "wasm32"))]
                 {
@@ -384,7 +384,7 @@ impl TurnRowQueue {
             created_at: {
                 #[cfg(target_arch = "wasm32")]
                 {
-                    crate::session_ops::message_created_ms()
+                    crate::app::session::ops::message_created_ms()
                 }
                 #[cfg(not(target_arch = "wasm32"))]
                 {
@@ -419,7 +419,7 @@ impl TurnRowQueue {
             created_at: {
                 #[cfg(target_arch = "wasm32")]
                 {
-                    crate::session_ops::message_created_ms()
+                    crate::app::session::ops::message_created_ms()
                 }
                 #[cfg(not(target_arch = "wasm32"))]
                 {

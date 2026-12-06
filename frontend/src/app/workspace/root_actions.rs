@@ -8,16 +8,16 @@ use leptos::task::spawn_local;
 use crate::api::fetch_workspace_git;
 use crate::api::post_workspace_set;
 use crate::api::user_data::put_current_web_sessions;
-use crate::app::workspace::shell::reload_workspace_panel;
-use crate::app_prefs::SidePanelView;
-use crate::chat_session_state::ChatSessionSignals;
-use crate::i18n::{self, Locale};
-use crate::session_export::tauri_pick_workspace_folder;
-use crate::session_workspace_partition::{
+use crate::app::session::export::tauri_pick_workspace_folder;
+use crate::app::session::workspace_partition::{
     begin_workspace_session_persist_block, clear_workspace_session_persist_block,
     ensure_sessions_for_workspace, memory_sessions_match_workspace,
     request_empty_session_after_next_partition, session_persist_allowed,
 };
+use crate::app::workspace::shell::reload_workspace_panel;
+use crate::app_prefs::SidePanelView;
+use crate::chat_session_state::ChatSessionSignals;
+use crate::i18n::{self, Locale};
 use crate::stream_text_overlay::sessions_snapshot_with_stream_overlay_merged;
 use crate::tauri_shell::tauri_shell_available;
 use crate::user_data_bootstrap::{remember_workspace_root, workspace_recent_menu_label};
@@ -161,7 +161,7 @@ fn try_finish_handoff_if_matched(
     loc: Locale,
     force_empty: bool,
 ) -> bool {
-    use crate::session_workspace_partition::{
+    use crate::app::session::workspace_partition::{
         active_session_is_blank_for_workspace, apply_empty_session_in_memory,
         take_pending_empty_session_after_partition,
     };

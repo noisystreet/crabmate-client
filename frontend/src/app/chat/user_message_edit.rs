@@ -5,9 +5,9 @@ use wasm_bindgen::JsCast;
 use web_sys::{HtmlElement, HtmlTextAreaElement};
 
 use crate::app::app_shell_effects::on_mobile_focus_keep_visible;
+use crate::app::session::search::is_safe_dom_token;
 use crate::i18n::{self, Locale};
 use crate::markdown::plaintext_to_safe_html;
-use crate::session_search::is_safe_dom_token;
 
 /// 正在编辑的用户气泡。
 #[derive(Clone, Debug, PartialEq, Eq)]

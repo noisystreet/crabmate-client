@@ -9,10 +9,10 @@ use wasm_bindgen_futures::spawn_local;
 
 use super::super::turn_layout::{ResultOnlyToolStep, TurnLayout};
 use crate::api::{OnToolCallFn, fetch_tool_job_output, fetch_tool_job_status};
+use crate::app::session::ops::{make_message_id, message_created_ms};
 use crate::i18n;
 use crate::i18n::Locale;
 use crate::message_format::tool_stored_text_from_result_info;
-use crate::session_ops::{make_message_id, message_created_ms};
 use crate::sse_dispatch::{ToolJobState, ToolOutputChunkInfo, ToolResultInfo};
 use crate::storage::{StoredMessage, StoredMessageState};
 use crate::timeline_scan::timeline_state_tool;

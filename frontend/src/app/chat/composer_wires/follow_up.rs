@@ -11,8 +11,10 @@ use super::super::scroll_follow::engage_follow_and_scroll_bottom;
 use super::super::stream_follow_up_gates::RegenAttachGate;
 use super::helpers::{begin_stream_shell_turn, start_user_stream_turn};
 use crate::app::chat::scroll_shell::ChatScrollShellSignals;
+use crate::app::session::ops::{
+    flush_composer_draft_to_session, prepare_retry_failed_assistant_turn,
+};
 use crate::chat_session_state::ChatSessionSignals;
-use crate::session_ops::{flush_composer_draft_to_session, prepare_retry_failed_assistant_turn};
 
 /// [`wire_stream_follow_up_effect`] 入参聚合（压低形参个数与 clippy `type_complexity`）。
 pub(super) struct StreamFollowUpWiring {

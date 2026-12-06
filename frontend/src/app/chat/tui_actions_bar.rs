@@ -5,9 +5,9 @@ use leptos::prelude::*;
 use super::composer_follow_up::ComposerStreamFollowUp;
 use super::message_row_actions::MessageRowActionSignals;
 use super::user_message_edit::UserMessageEdit;
+use crate::app::session::ops::write_clipboard_text;
 use crate::chat_session_state::ChatSessionSignals;
 use crate::i18n::Locale;
-use crate::session_ops::write_clipboard_text;
 use crate::storage::StoredMessage;
 use crate::stream_text_overlay::message_text_for_display_including_stream_overlay;
 

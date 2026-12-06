@@ -13,7 +13,7 @@ mod session_row_press;
 
 use leptos::prelude::*;
 
-use crate::session_ops::clamp_session_ctx_menu_pos;
+use crate::app::session::ops::clamp_session_ctx_menu_pos;
 
 use crate::app::shell::ctx::SidebarNavSignals;
 use crate::app::shell::rail::NavRailConnections;

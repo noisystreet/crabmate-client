@@ -6,10 +6,10 @@ use leptos_dom::helpers::event_target_value;
 
 use super::toggle_switch::SettingsToggleSwitch;
 use crate::api::MainLlmDraftSignals;
+use crate::app::session::typography_prefs::{SESSION_CHAT_FONT_SLUGS, SESSION_UI_FONT_SLUGS};
 use crate::app_prefs::THEME_SLUGS;
 use crate::i18n::{self, Locale};
 use crate::icon::{icon_minus, icon_plus};
-use crate::session_typography_prefs::{SESSION_CHAT_FONT_SLUGS, SESSION_UI_FONT_SLUGS};
 use crate::settings_llm_fields::{LlmSavedPresetApplyTarget, LlmSavedPresetPicker};
 
 /// 设置页「当前主模型」选择器（字段仅通过模型列表「+」弹窗配置）。
@@ -818,7 +818,7 @@ fn SettingsSessionTypographyBlock(
                         class="btn btn-secondary btn-icon settings-font-size-stepper-btn"
                         prop:disabled=move || {
                             session_chat_font_size.get()
-                                <= crate::session_typography_prefs::SESSION_CHAT_FONT_SIZE_MIN
+                                <= crate::app::session::typography_prefs::SESSION_CHAT_FONT_SIZE_MIN
                         }
                         prop:aria-label=move || {
                             i18n::settings_session_chat_font_size_decrease(locale.get())
@@ -826,7 +826,7 @@ fn SettingsSessionTypographyBlock(
                         on:click=move |_| {
                             let next = session_chat_font_size.get_untracked() - 1.0;
                             session_chat_font_size.set(
-                                crate::session_typography_prefs::clamp_session_chat_font_size(next),
+                                crate::app::session::typography_prefs::clamp_session_chat_font_size(next),
                             );
                         }
                     >
@@ -846,7 +846,7 @@ fn SettingsSessionTypographyBlock(
                         class="btn btn-secondary btn-icon settings-font-size-stepper-btn"
                         prop:disabled=move || {
                             session_chat_font_size.get()
-                                >= crate::session_typography_prefs::SESSION_CHAT_FONT_SIZE_MAX
+                                >= crate::app::session::typography_prefs::SESSION_CHAT_FONT_SIZE_MAX
                         }
                         prop:aria-label=move || {
                             i18n::settings_session_chat_font_size_increase(locale.get())
@@ -854,7 +854,7 @@ fn SettingsSessionTypographyBlock(
                         on:click=move |_| {
                             let next = session_chat_font_size.get_untracked() + 1.0;
                             session_chat_font_size.set(
-                                crate::session_typography_prefs::clamp_session_chat_font_size(next),
+                                crate::app::session::typography_prefs::clamp_session_chat_font_size(next),
                             );
                         }
                     >

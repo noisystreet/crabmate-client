@@ -15,13 +15,13 @@ use crate::app::ide::tabs::{
     force_close_tabs_for_deleted_entry, ide_tab_basename, retarget_tabs_after_file_move,
     tab_list_path_is_dirty,
 };
+use crate::app::session::export::trigger_download_bytes;
 use crate::app::workspace::context_menu::{
     WorkspaceContextMenuActions, WorkspaceInlineCreateKind, WorkspaceTreeRefreshHint,
 };
 use crate::app::workspace::file_drop::WORKSPACE_UPLOAD_MAX_BYTES;
 use crate::app::workspace::tree::workspace_parent_rel;
 use crate::i18n::Locale;
-use crate::session_export::trigger_download_bytes;
 
 fn refresh_after_create(actions: &WorkspaceContextMenuActions, parent_rel: String) {
     (actions.refresh_after_mutation)(WorkspaceTreeRefreshHint {

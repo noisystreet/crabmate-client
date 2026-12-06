@@ -20,6 +20,10 @@ use crate::api::{
     post_workspace_set,
 };
 use crate::app::chat::handles::ComposerStreamShell;
+use crate::app::session::ops::{
+    export_session_json_for_id, export_session_markdown_for_id, make_message_id,
+    message_created_ms, patch_active_session,
+};
 use crate::app::settings::page::{SettingsSection, open_settings_from_hash};
 use crate::app::shell::runtime_context::try_chat_shell_ctx;
 use crate::app::shell::status::permission_chip::{
@@ -29,10 +33,6 @@ use crate::app::shell::status::session_mode_seg::apply_session_mode_selection;
 use crate::chat_session_state::ChatSessionSignals;
 use crate::domain::session::clear_session_local;
 use crate::i18n::{self, Locale};
-use crate::session_ops::{
-    export_session_json_for_id, export_session_markdown_for_id, make_message_id,
-    message_created_ms, patch_active_session,
-};
 use crate::storage::StoredMessage;
 
 /// Web 端**真正独占**的斜杠 head（TUI 没有 handler，故不在 `slash_heads` 里）。

@@ -343,8 +343,8 @@ fn wire_phase4c_chat_and_workspace_chrome(
         WireChatDomainEffectsArgs::from_app_and_stream_shell(app, chat_stream_shell.clone()),
     );
 
-    crate::session_workspace_partition::wire_workspace_session_storage_partition(
-        crate::session_workspace_partition::WireWorkspaceSessionPartitionArgs {
+    crate::app::session::workspace_partition::wire_workspace_session_storage_partition(
+        crate::app::session::workspace_partition::WireWorkspaceSessionPartitionArgs {
             initialized: app.initialized,
             workspace_data: app.workspace.workspace_data,
             chat: app.chat,
@@ -354,7 +354,7 @@ fn wire_phase4c_chat_and_workspace_chrome(
         },
     );
 
-    crate::session_workspace_bind::wire_session_bound_workspace_effects(
+    crate::app::session::workspace_bind::wire_session_bound_workspace_effects(
         app.initialized,
         app.chat,
         app.to_workspace_panel(),

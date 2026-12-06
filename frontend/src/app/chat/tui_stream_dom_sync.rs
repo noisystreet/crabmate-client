@@ -22,9 +22,9 @@ use super::user_message_edit::{UserMessageEdit, mount_user_message_editor};
 use super::workspace_image_hydrate::{
     revoke_workspace_image_blobs, schedule_workspace_image_hydrate,
 };
+use crate::app::session::search::normalize_search_query;
 use crate::chat_session_state::ChatSessionSignals;
 use crate::i18n::Locale;
-use crate::session_search::normalize_search_query;
 use crate::sse_dispatch::ToolJobState;
 use crate::storage::ChatSession;
 use crate::stream_text_overlay::StreamTextOverlay;

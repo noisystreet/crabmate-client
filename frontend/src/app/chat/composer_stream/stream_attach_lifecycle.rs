@@ -7,9 +7,9 @@ use std::rc::Rc;
 
 use leptos::prelude::*;
 
+use crate::app::session::ops::approval_session_id;
 use crate::chat_session_state::ChatSessionSignals;
 use crate::i18n::Locale;
-use crate::session_ops::approval_session_id;
 
 use crate::app::chat::composer_stream::context::ChatStreamCallbackCtx;
 use crate::app::chat::composer_stream::shell_abort::{
@@ -25,7 +25,7 @@ pub(crate) struct StreamAttachPrepared {
     pub(super) attach_generation: u64,
     /// 已登记到 [`crate::app::app_signals::StreamControlSignals::abort_cell`] 的控制器所暴露的信号。
     pub(super) abort_signal: web_sys::AbortSignal,
-    /// 与 [`ChatStreamCallbackCtx::approval_session_store_id`] 同源，须原样传入 `send_chat_stream`（不可再次调用 [`approval_session_id`](crate::session_ops::approval_session_id)）。
+    /// 与 [`ChatStreamCallbackCtx::approval_session_store_id`] 同源，须原样传入 `send_chat_stream`（不可再次调用 [`approval_session_id`](crate::app::session::ops::approval_session_id)）。
     pub(super) approval_session_id: String,
 }
 

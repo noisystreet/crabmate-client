@@ -11,9 +11,9 @@ use super::tui_actions_bar::{
     TuiTurnActionHandlers, dispatch_tui_turn_action, turn_menu_action_keys,
 };
 use crate::a11y::is_context_menu_open_key;
+use crate::app::session::ops::clamp_session_ctx_menu_pos;
 use crate::chat_session_state::ChatSessionSignals;
 use crate::i18n::{self, Locale};
-use crate::session_ops::clamp_session_ctx_menu_pos;
 use crate::storage::StoredMessage;
 
 const LONG_PRESS_MS: u32 = 480;

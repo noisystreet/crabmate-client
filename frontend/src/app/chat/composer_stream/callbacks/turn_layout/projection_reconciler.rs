@@ -6,11 +6,11 @@
 
 use crabmate::cm_turn_layout::{ASSISTANT_COMMENTARY, TurnProjection, project_turn_projection};
 
+use crate::app::session::ops::{make_message_id, message_created_ms};
 use crate::message_loading::{
     is_finalized_plain_assistant, is_loading_plain_assistant, is_loading_streaming_assistant_id,
     is_plain_assistant_message, stored_message_is_loading,
 };
-use crate::session_ops::{make_message_id, message_created_ms};
 use crate::storage::{StoredMessage, StoredMessageState};
 
 use super::super::super::turn_canonical::TurnCanonicalState;

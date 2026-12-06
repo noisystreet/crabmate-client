@@ -7,7 +7,7 @@ use crate::app::chat::scroll_follow::{
     disengage_follow_and_scroll_top, engage_follow_and_scroll_bottom,
 };
 use crate::app::chat::scroll_shell::ChatScrollShellSignals;
-use crate::session_ops::messages_scroller_has_non_collapsed_selection;
+use crate::app::session::ops::messages_scroller_has_non_collapsed_selection;
 
 /// Home/End 所需滚动与自动跟底信号（`Copy`，可安全捕获进闭包）。
 pub(crate) type ChatColumnHomeEndNav = ChatScrollShellSignals;

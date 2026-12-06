@@ -1,10 +1,10 @@
 use leptos::prelude::*;
 
-use crate::i18n;
-use crate::session_ops::{
+use crate::app::session::ops::{
     SessionContextAnchor, delete_session_after_confirm, export_session_json_for_id,
     export_session_markdown_for_id, set_session_pinned, set_session_starred,
 };
+use crate::i18n;
 
 use crate::app::shell::runtime_context::expect_chat_shell_ctx;
 

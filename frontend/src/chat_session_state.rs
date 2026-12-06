@@ -27,9 +27,9 @@ use std::sync::Arc;
 use leptos::prelude::GetUntracked;
 use leptos::prelude::*;
 
+use crate::app::session::sync::SessionSyncState;
 use crate::conversation_hydrate::TiktokenPromptTokensSnapshot;
 use crate::message_loading::{is_stream_attach_loading_conflict, messages_have_loading_tool};
-use crate::session_sync::SessionSyncState;
 use crate::sse_dispatch::ToolJobState;
 use crate::storage::ChatSession;
 use crate::stream_text_overlay::StreamTextOverlay;

@@ -6,7 +6,7 @@ use std::rc::Rc;
 use gloo_timers::callback::Timeout;
 use leptos::prelude::*;
 
-use crate::session_ops::{SessionContextAnchor, clamp_session_ctx_menu_pos};
+use crate::app::session::ops::{SessionContextAnchor, clamp_session_ctx_menu_pos};
 
 const LONG_PRESS_MS: u32 = 480;
 const MOVE_CANCEL_PX: f64 = 14.0;

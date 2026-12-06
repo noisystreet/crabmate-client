@@ -10,10 +10,10 @@ use wasm_bindgen::JsCast;
 
 use crate::api::fetch_workspace_changelog;
 use crate::app::focusable_menu::FocusableModalPanel;
+use crate::app::session::sync::SessionSyncState;
 use crate::i18n::{self, load_locale_from_storage};
 use crate::md_code_copy::try_copy_md_code_block;
 use crate::message_render::fragment_to_chat_safe_html;
-use crate::session_sync::SessionSyncState;
 
 use crate::app::shell::ctx::ChangelistModalSignals;
 

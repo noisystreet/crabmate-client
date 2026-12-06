@@ -3,9 +3,9 @@
 use leptos::prelude::*;
 
 use crate::app::focusable_menu::{FocusableModalBackdrop, FocusableModalPanel};
+use crate::app::session::modal_row::{SessionModalRow, SessionModalRowBundle};
+use crate::app::session::sort::sorted_sessions_clone;
 use crate::i18n;
-use crate::session_modal_row::{SessionModalRow, SessionModalRowBundle};
-use crate::session_sort::sorted_sessions_clone;
 
 use crate::app::shell::ctx::SessionListModalSignals;
 use crate::app::shell::runtime_context::expect_chat_shell_ctx;

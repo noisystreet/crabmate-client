@@ -29,10 +29,10 @@ use super::scroll_shell::{
 use super::tui_actions_bar::TuiTurnActionHandlers;
 use super::tui_stream_view::ChatTuiStreamView;
 use super::user_message_edit::UserMessageEdit;
+use crate::app::session::ops::flush_composer_draft_to_session;
 use crate::chat_session_state::ChatSessionSignals;
 use crate::i18n;
 use crate::icon::{Icon, IconStyle};
-use crate::session_ops::flush_composer_draft_to_session;
 
 type ScrollSentinelCallback =
     Closure<dyn Fn(Vec<wasm_bindgen::JsValue>, web_sys::IntersectionObserver)>;

@@ -5,8 +5,8 @@
 use leptos::prelude::*;
 use leptos_dom::helpers::window_event_listener;
 
+use crate::app::session::ops::{delete_session_after_confirm, delete_session_immediate};
 use crate::chat_session_state::ChatSessionSignals;
-use crate::session_ops::{delete_session_after_confirm, delete_session_immediate};
 
 use super::escape::keyboard_event_target_is_text_entry;
 

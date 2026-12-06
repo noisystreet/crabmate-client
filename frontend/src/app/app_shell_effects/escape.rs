@@ -7,8 +7,8 @@ use wasm_bindgen::JsCast;
 use crate::app::app_signals::IdeChromeSignals;
 use crate::app::approval_modal::{ApprovalModalSignals, deny_pending_approval};
 use crate::app::ide::confirm::{IdeConfirmSignals, dismiss_ide_confirm};
+use crate::app::session::ops::SessionContextAnchor;
 use crate::app::settings::page::navigate_to_chat;
-use crate::session_ops::SessionContextAnchor;
 
 /// 供全局 **`Escape`** 处理器按固定顺序关闭的模态/抽屉句柄。
 #[derive(Clone, Copy)]

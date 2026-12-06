@@ -2,8 +2,8 @@
 
 use wasm_bindgen::JsCast;
 
+use crate::app::session::ops::write_clipboard_text;
 use crate::i18n::Locale;
-use crate::session_ops::write_clipboard_text;
 
 /// 若点击落在 `[data-md-copy-code]` 上则复制对应 `pre` 文本并消费事件。
 pub fn try_copy_md_code_block(ev: &web_sys::MouseEvent, locale: Locale) -> bool {

@@ -2,7 +2,7 @@
 
 use leptos::prelude::*;
 
-use crate::session_ops::SessionContextAnchor;
+use crate::app::session::ops::SessionContextAnchor;
 
 #[derive(Clone, Copy)]
 pub struct SidebarSignals {

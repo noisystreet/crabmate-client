@@ -8,7 +8,7 @@ pub(crate) enum ComposerStreamFollowUp {
     /// 无待发动作。
     #[default]
     Idle,
-    /// 重试当前失败助手气泡：由 [`crate::session_ops::prepare_retry_failed_assistant_turn`] 解析后再 `attach`。
+    /// 重试当前失败助手气泡：由 [`crate::app::session::ops::prepare_retry_failed_assistant_turn`] 解析后再 `attach`。
     RetryFailedAssistant { failed_asst_id: String },
     /// 用户线截断后再生：已备好 `(user_text, imgs, loading_asst_id)`，条件满足即 `attach`。
     RegenerateAfterTruncate {
