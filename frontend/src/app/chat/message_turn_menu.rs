@@ -7,7 +7,7 @@ use gloo_timers::callback::Timeout;
 use leptos::prelude::*;
 use wasm_bindgen::JsCast;
 
-use super::tui_actions_bar::{
+use super::transcript::tui_actions_bar::{
     TuiTurnActionHandlers, dispatch_tui_turn_action, turn_menu_action_keys,
 };
 use crate::a11y::is_context_menu_open_key;

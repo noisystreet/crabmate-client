@@ -2,7 +2,7 @@
 
 由聊天 Markdown 模块体检整理。修复后逐项勾选（`- [x]`）或移除。
 
-**范围**：`frontend/src/markdown.rs`（normalize → pulldown-cmark → ammonia）、`frontend/src/markdown/sanitize.rs`（任务列表 / `language-*` 白名单）、`frontend/src/app/chat/tui_line_markdown.rs`（流式按块冻结）、`frontend/src/message_render.rs`、`frontend/styles/layout-chat.css`（`.chat-tui-line` / `.msg-md-prose`）。变更集模态与聊天主列共用 `to_safe_html`；闭合 transcript 块已复用 `.msg-md-prose`。
+**范围**：`frontend/src/markdown.rs`（normalize → pulldown-cmark → ammonia）、`frontend/src/markdown/sanitize.rs`（任务列表 / `language-*` 白名单）、`frontend/src/app/chat/transcript/tui_line_markdown.rs`（流式按块冻结）、`frontend/src/message_render.rs`、`frontend/styles/layout-chat.css`（`.chat-tui-line` / `.msg-md-prose`）。变更集模态与聊天主列共用 `to_safe_html`；闭合 transcript 块已复用 `.msg-md-prose`。
 
 **非目标**（不要当缺口做）：
 

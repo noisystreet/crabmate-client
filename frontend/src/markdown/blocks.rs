@@ -2,9 +2,9 @@
 //!
 //! 这里不产生任何 HTML、不依赖 `web-sys`，也**不接收 `markdown_render`** —— 那个开关只影响
 //! 渲染侧的 Markdown 解析与纯文本转义，与「切到哪一行才该冻结」无关。
-//! HTML 生成留在 `crate::app::chat::tui_line_markdown`，终端渲染留在 `crabmate-tui`。
+//! HTML 生成留在 `crate::app::chat::transcript::tui_line_markdown`，终端渲染留在 `crabmate-tui`。
 //!
-//! 迁自 `app/chat/tui_line_markdown.rs` 的 `BlockAbsorbState`（issue #600）：行为逐字不变，
+//! 迁自 `app/chat/transcript/tui_line_markdown.rs` 的 `BlockAbsorbState`（issue #600）：行为逐字不变，
 //! 只是把「判定」与「`closed_md_html(..)`」拆开，使切分规则可以脱离 HTML 断言。
 
 /// CommonMark 围栏：行首最多 3 空格 + 至少 3 个 `` ` `` 或 `~`。

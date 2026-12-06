@@ -3,7 +3,7 @@
 //! 属于 `frontend/src/app/chat/` 域（域划分与目录预算见 `AGENTS.md` 的 Coding Rules 与 `scripts/layout_budget.txt`）；[`ChatSessionSignals`](crate::chat_session_state::ChatSessionSignals) 仍在 crate 根以便与会话模态等共用。
 //!
 //! 直接子文件按用途分组：`chat_image_*`（图片落盘与灯箱）、`composer*`（输入与流式）、
-//! `scroll*` / `find*` / `stream_*`（滚动、查找、流控）、`tui_*`（transcript 渲染）、
+//! `scroll*` / `find*` / `stream_*`（滚动、查找、流控）、`transcript/`（transcript 渲染组，模块名保留 `tui_*` 前缀）、
 //! `wire_*`（接线）、`conversation_*`（serve 侧会话的水合、分页与 token 回填）、
 //! `upload_plan` / `upload_src`（上传计划与来源）、`actions`（消息动作）。
 //!
@@ -48,17 +48,7 @@ mod session_storage;
 mod stream_follow_up_gates;
 mod stream_user_abort;
 mod stream_visibility_resume;
-mod tui_actions_bar;
-mod tui_body_chunks;
-mod tui_body_dom;
-mod tui_body_parse_cache;
-mod tui_diff_render;
-mod tui_line_markdown;
-mod tui_stream_dom_sync;
-mod tui_stream_view;
-mod tui_thinking_block;
-mod tui_tool_process;
-mod tui_transcript_sync;
+mod transcript;
 pub(crate) mod turn_lifecycle;
 pub(crate) mod upload_plan;
 pub(crate) mod upload_src;
