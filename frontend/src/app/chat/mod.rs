@@ -13,41 +13,29 @@
 //! 搬进本域会让几乎所有域反向依赖 `app::chat` —— 那是「上帝模块」，不是清晰边界（#643 的取舍）。
 
 pub(crate) mod actions;
-mod chat_image_blob_io;
-mod chat_image_filename;
-mod chat_image_lightbox;
 mod column;
 mod column_keyboard;
 mod composer;
 mod composer_stream;
 mod composer_wires;
 mod find;
-mod find_bar;
-mod find_highlight;
-mod foreground_stream_action;
 mod handles;
 pub(crate) mod hydrate;
+mod image;
 mod message_row_actions;
 mod message_turn_menu;
 mod scroll;
-mod scroll_follow;
-mod scroll_shell;
 mod session_storage;
-mod stream_follow_up_gates;
-mod stream_user_abort;
-mod stream_visibility_resume;
+mod stream;
 mod transcript;
 pub(crate) mod turn_lifecycle;
-pub(crate) mod upload_plan;
-pub(crate) mod upload_src;
+pub(crate) mod upload;
 mod user_message_edit;
-mod user_upload_images;
-pub(crate) mod wire_chat_domain;
-pub(crate) mod wire_chat_session_lifecycle;
+pub(crate) mod wire;
 pub use handles::{ChatColumnShell, ComposerStreamShell};
 
 pub(crate) use handles::ChatComposerWires;
 
 pub(crate) use column::chat_column_view;
-pub(crate) use find_bar::ChatFindBar;
+pub(crate) use find::bar::ChatFindBar;
 pub(crate) use hydrate::session_hydrate::bump_session_hydrate_nonce;

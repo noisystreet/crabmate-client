@@ -8,7 +8,7 @@ use std::sync::Arc;
 
 use leptos::prelude::*;
 
-use super::scroll_shell::ChatScrollShellSignals;
+use super::scroll::shell::ChatScrollShellSignals;
 use crate::app::app_signals::{AppSignals, StreamControlSignals};
 use crate::chat_session_state::{ChatSessionSignals, ChatStreamBusyMemos};
 use crate::clarification_form::PendingClarificationForm;

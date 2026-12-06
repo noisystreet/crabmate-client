@@ -20,10 +20,10 @@ use crate::storage::{ChatSession, StoredMessage};
 use crate::stream_text_overlay::{StreamTextOverlay, stream_overlay_take_into_stored_message};
 use leptos::prelude::{GetUntracked, RwSignal};
 
-use super::composer_stream::{
+use super::super::composer_stream::{
     abort_in_flight_stream, mark_user_cancelled, spawn_post_chat_stream_cancel,
 };
-use super::handles::ComposerStreamShell;
+use super::super::handles::ComposerStreamShell;
 
 /// 新一轮 `/chat/stream` 已排队且已 `push` 新尾条 `loading` 助手时，将**同会话内**其它仍处 `loading` 的助手占位收口为「已中断」，
 /// 避免上一轮被 `abort` 后迟到回调与 [`crate::chat_session_state::ChatSessionSignals::stream_attach_generation_untracked`] 门闩叠加留下僵尸尾泡。

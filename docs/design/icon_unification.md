@@ -86,7 +86,7 @@ fn svg_common() -> (&'static str, &'static str, &'static str, &'static str, &'st
 
 | 字形 | 用途 | 位置 |
 |---|---|---|
-| `×` | 关闭 | `ide/find_bar.rs:161,254`、`ide/tabs_bar.rs:283`、`chat/composer/pending_images.rs:36`、`chat/find_bar.rs:170`、`chat/chat_image_lightbox.rs:270`（**JS 侧** `set_text_content`）、`tauri_window_controls.rs:45`（`.tauri-win-ctrl-glyph`）——共 **7 处，跨 Rust 与 JS** |
+| `×` | 关闭 | `ide/find_bar.rs:161,254`、`ide/tabs_bar.rs:283`、`chat/composer/pending_images.rs:36`、`chat/find/bar.rs:170`、`chat/image/lightbox.rs:270`（**JS 侧** `set_text_content`）、`tauri_window_controls.rs:45`（`.tauri-win-ctrl-glyph`）——共 **7 处，跨 Rust 与 JS** |
 | `‹` `›` | 左右/前进后退 | `sidebar_nav/mode_actions.rs:112`、`app/mod.rs:128`、`ide/find_bar.rs:96,105`、`ide/menu_bar/file_menu.rs:209`（`.ide-menu-submenu-chevron`） |
 | `▾` | 展开 | `app/workspace/tree.rs:637`、`layout-chat.css:371`（`content:`） |
 | `▸` | 折叠 | `app/workspace/tree.rs:639` |
@@ -95,7 +95,7 @@ fn svg_common() -> (&'static str, &'static str, &'static str, &'static str, &'st
 | `−` | 最小化 | `tauri_window_controls.rs:29`、`settings_sections.rs:693` |
 | `…` | 更多 | `ide_layout.rs:112`、`chat/transcript/tui_stream_dom_sync.rs:747` |
 | `◈` | 装饰 | `layout-chat.css:365`（`content:`） |
-| `↑` `↓` | 查找上下条 | `chat/find_bar.rs:142,161` |
+| `↑` `↓` | 查找上下条 | `chat/find/bar.rs:142,161` |
 | `—` | 空值占位 | `status_bar.rs:304`、`i18n/settings_mcp.rs:216-217` |
 
 关键观察：**28 处内联 SVG 里没有任何「关闭」图标**——所有关闭按钮都用文本 `×`。也就是说机制 1 与机制 3 之间没有可复用的替代关系，`×` 是「当前无 SVG 可换」的现状，而不是「有 SVG 却用文本」的退化。
@@ -243,7 +243,7 @@ fn svg_common() -> (&'static str, &'static str, &'static str, &'static str, &'st
 - **保留字形**（含 3 处对文档清单的修正 + 审查阶段补登记的同类项）：
   1. `…` @ `ide_layout.rs:112` —— 文档记为「更多」图标有误，实测是加载省略号且为 `role="status"` 的**唯一可访问名**，换 SVG 会令读屏失去内容 → 保留。
   2. `…` @ `chat/transcript/tui_stream_dom_sync.rs:747` —— 文档清单此处有误，实测是 `#[test]` 内的测试桩数据 → 保留。
-  3. `×` @ `chat/chat_image_lightbox.rs:270` —— 命令式 `web_sys` 建 DOM。原文档（第 158 行）记为「WASM 外的 JS 片段、可能访问不到组件」**有误**：该函数是 WASM 内的 Rust，与 Leptos 同 crate、组件可达。但实测替换代价高于收益，故仍保留文本，理由见下方「第 3 步补：原生 DOM 路径复评」。
+  3. `×` @ `chat/image/lightbox.rs:270` —— 命令式 `web_sys` 建 DOM。原文档（第 158 行）记为「WASM 外的 JS 片段、可能访问不到组件」**有误**：该函数是 WASM 内的 Rust，与 Leptos 同 crate、组件可达。但实测替换代价高于收益，故仍保留文本，理由见下方「第 3 步补：原生 DOM 路径复评」。
   4. `●`（脏标记，本质小圆点）、`—`（空值占位，排版符号）、CSS `content` 的 `◈`（`layout-chat.css:365`）与 `▾`（`layout-chat.css:371`，伪元素放不下 SVG）。
   5. 文档盘点未列、审查阶段一并登记为「保留」的同类项：`▸` @ [chat/tui_tool_process.rs](../../frontend/src/app/chat/transcript/tui_tool_process.rs)（**HTML 字符串**经 `set_inner_html` 注入，无元素句柄；`layout-chat.css` 靠 `transform: rotate(90deg)` 表达展开态，复评见下）、` ✓` @ [settings/mcp_status.rs](../../frontend/src/app/settings/mcp_status.rs)（保存成功反馈文案的后缀排版符号）、`⚙️` 等工具卡 emoji @ [i18n/tool_cards.rs](../../frontend/src/i18n/tool_cards.rs)（工具种类的彩色 emoji 体系，属另一议题）。
 
@@ -251,7 +251,7 @@ fn svg_common() -> (&'static str, &'static str, &'static str, &'static str, &'st
 
 第 3 步把两处判为「保留」时给的**理由是错的**（「在 WASM 外 / 访问不到 Leptos」）。本轮复评按实际代码重新定论，结论不变但依据更换：
 
-- **`×` @ [chat_image_lightbox.rs](../../frontend/src/app/chat/chat_image_lightbox.rs)**（`btn.set_text_content(Some("×"))`）：`build_overlay` 是 WASM 内的 Rust 函数（`doc.create_element("button")` + `set_text_content`），**组件可达**。可用且仅有三条替换路径，各有一处硬伤：
+- **`×` @ [chat_image_lightbox.rs](../../frontend/src/app/chat/image/lightbox.rs)**（`btn.set_text_content(Some("×"))`）：`build_overlay` 是 WASM 内的 Rust 函数（`doc.create_element("button")` + `set_text_content`），**组件可达**。可用且仅有三条替换路径，各有一处硬伤：
   1. `leptos::mount::mount_to(btn_html_element, || icon_x(""))` —— 复用组件、零重复，但返回的 `UnmountHandle` 类型参数是 `icon_x` 的 `impl IntoView::State`，**无法命名**，因而存不进 `LightboxBind` 以随灯箱关闭而释放；只能 `.forget()`，即每次打开灯箱永久泄漏一个 reactive `Owner`。
   2. `create_element_ns(svg_ns, "svg")` 手搭 —— 又把属性模板抄了第二份（门禁也看不到，因为它不是字面 `<svg`），正是本方案要消除的东西。
   3. `set_inner_html("<svg …>")` 字符串常量 —— 同上，第二份模板来源。

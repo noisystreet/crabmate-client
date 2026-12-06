@@ -702,7 +702,7 @@ fn clear_conversation_prompt_tokens_if_no_server_conversation(chat: ChatSessionS
 pub(crate) fn try_load_older_messages_for_active_session(
     chat: ChatSessionSignals,
     locale: Locale,
-    scroll_shell: super::super::scroll_shell::ChatScrollShellSignals,
+    scroll_shell: super::super::scroll::shell::ChatScrollShellSignals,
     status_err: RwSignal<Option<String>>,
 ) {
     if chat.history_loading_older.get_untracked() {

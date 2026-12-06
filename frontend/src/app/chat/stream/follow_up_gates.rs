@@ -1,4 +1,4 @@
-//! 主发送与「截断再生 / 失败重试」共用的**显式门闩**（与 [`super::composer_wires`] 配合）。
+//! 主发送与「截断再生 / 失败重试」共用的**显式门闩**（与 [`super::super::composer_wires`] 配合）。
 //!
 //! 将原先散在 `if` 链中的布尔组合收进具名类型，便于单测与排障时对照字段语义。
 
@@ -6,7 +6,7 @@ use leptos::prelude::Get;
 
 use crate::chat_session_state::ChatSessionSignals;
 
-use super::handles::ComposerStreamShell;
+use super::super::handles::ComposerStreamShell;
 
 /// 截断再生 `attach` 前：壳层 busy / 工具忙 / 中止槽占用 / 其它助手 Loading 的快照（**不计**当前尾条 `asst_id` 自身占位）。
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]

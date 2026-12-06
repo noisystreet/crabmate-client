@@ -3,7 +3,7 @@
 use std::sync::Arc;
 
 use crate::app::chat::transcript::tui_line_markdown::TuiBodyChunks;
-use crate::app::chat::upload_src::{chat_upload_filename, safe_chat_upload_path};
+use crate::app::chat::upload::src::{chat_upload_filename, safe_chat_upload_path};
 use crate::i18n::{self, Locale};
 use crate::markdown::plaintext_to_safe_html;
 

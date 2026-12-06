@@ -10,10 +10,10 @@ use wasm_bindgen::closure::Closure;
 use crate::app::chat::composer_stream::foreground_resume::{
     ForegroundStreamResumeArgs, hydrate_after_background, spawn_foreground_stream_resume,
 };
-use crate::app::chat::foreground_stream_action::{
+use crate::app::chat::handles::ComposerStreamShell;
+use crate::app::chat::stream::foreground_action::{
     ForegroundStreamAction, ForegroundStreamDecisionInput, foreground_stream_action_after_hidden,
 };
-use crate::app::chat::handles::ComposerStreamShell;
 use crate::chat_session_state::ChatSessionSignals;
 use crate::i18n::Locale;
 use crate::message_loading::messages_have_loading_tool;

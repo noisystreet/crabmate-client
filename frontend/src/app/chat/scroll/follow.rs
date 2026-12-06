@@ -1,6 +1,6 @@
 //! StickToBottom **内容侧**：Pinned 时内容变高则 snap 到底。
 //!
-//! 状态图与用户意图（wheel / pointer / 近底 re-pin）见 [`super::scroll_shell`]。
+//! 状态图与用户意图（wheel / pointer / 近底 re-pin）见 [`super::shell`]。
 //!
 //! | API | 作用 |
 //! |-----|------|
@@ -14,7 +14,7 @@ use leptos::prelude::*;
 use leptos_dom::helpers::request_animation_frame;
 use std::cell::Cell;
 
-use crate::app::chat::scroll_shell::{ChatScrollShellSignals, stick_pin, stick_unpin};
+use crate::app::chat::scroll::shell::{ChatScrollShellSignals, stick_pin, stick_unpin};
 use crate::app::session::ops::messages_scroller_has_non_collapsed_selection;
 use crate::chat_session_state::ChatSessionSignals;
 use crate::storage::ChatSession;

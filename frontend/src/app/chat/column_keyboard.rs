@@ -3,10 +3,10 @@
 use leptos::prelude::*;
 use wasm_bindgen::JsCast;
 
-use crate::app::chat::scroll_follow::{
+use crate::app::chat::scroll::follow::{
     disengage_follow_and_scroll_top, engage_follow_and_scroll_bottom,
 };
-use crate::app::chat::scroll_shell::ChatScrollShellSignals;
+use crate::app::chat::scroll::shell::ChatScrollShellSignals;
 use crate::app::session::ops::messages_scroller_has_non_collapsed_selection;
 
 /// Home/End 所需滚动与自动跟底信号（`Copy`，可安全捕获进闭包）。

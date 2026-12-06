@@ -523,7 +523,7 @@ pub(crate) fn message_body_chunks_cached(
                 ctx.markdown_render,
                 ctx.locale,
             );
-            super::super::user_upload_images::append_user_upload_images(
+            super::super::upload::user_images::append_user_upload_images(
                 &mut chunks,
                 &message.image_urls,
                 ctx.locale,
@@ -535,7 +535,7 @@ pub(crate) fn message_body_chunks_cached(
             message_finalize_open_block(message),
             ctx.markdown_render,
         );
-        super::super::user_upload_images::append_user_upload_images(
+        super::super::upload::user_images::append_user_upload_images(
             &mut chunks,
             &message.image_urls,
             ctx.locale,

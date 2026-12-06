@@ -45,7 +45,7 @@
 ### 2026-09-13 复核新增
 
 - [x] 排队芯片点 × 把排队正文写回草稿并回填输入框（复用 `queued_draft_to_park`，不再丢弃）：`frontend/src/app/chat/column.rs`
-- [x] 查找导航 Enter / Shift+Enter（下一 / 上一条匹配）：`frontend/src/app/chat/find_bar.rs`
+- [x] 查找导航 Enter / Shift+Enter（下一 / 上一条匹配）：`frontend/src/app/chat/find/bar.rs`
 
 ## P3 · 体积敏感
 

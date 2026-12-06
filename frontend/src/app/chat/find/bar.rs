@@ -9,7 +9,7 @@ use crate::app::shell::runtime_context::expect_chat_shell_ctx;
 use crate::i18n::{self, Locale};
 use crate::icon::{icon_arrow_down, icon_arrow_up, icon_x};
 
-use super::composer::slash_menu::keydown_is_ime_composing;
+use super::super::composer::slash_menu::keydown_is_ime_composing;
 
 enum ChatFindNavDir {
     Prev,

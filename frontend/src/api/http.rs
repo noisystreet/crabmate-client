@@ -6,7 +6,7 @@ use wasm_bindgen::JsCast;
 use wasm_bindgen_futures::JsFuture;
 use web_sys::{Request, RequestInit, Response};
 
-use crate::app::chat::upload_src::relative_auth_image_src;
+use crate::app::chat::upload::src::relative_auth_image_src;
 use crate::i18n::{self, Locale};
 
 use crabmate::cm_api_contract::StatusShellView;

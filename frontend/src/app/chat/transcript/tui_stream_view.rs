@@ -14,8 +14,8 @@ use super::super::message_turn_menu::{
     MessageTurnContextMenuLayer, MessageTurnMenuAnchor, build_message_turn_press_handlers,
     try_open_message_turn_menu_from_keydown,
 };
-use super::super::scroll_shell::ChatScrollShellSignals;
-use super::super::stream_follow_up_gates::user_edit_save_blocked;
+use super::super::scroll::shell::ChatScrollShellSignals;
+use super::super::stream::follow_up_gates::user_edit_save_blocked;
 use super::super::user_message_edit::{
     UserEditClick, mount_user_message_editor, try_handle_user_edit_click, try_sync_user_edit_draft,
 };

@@ -17,7 +17,7 @@ use crate::app::chat::composer_stream::shell_abort::{
 };
 use crate::app::chat::composer_stream::stream_sse_scratch::StreamSseScratch;
 use crate::app::chat::handles::ComposerStreamShell;
-use crate::app::chat::stream_user_abort::finalize_superseded_assistant_loading_rows_except;
+use crate::app::chat::stream::user_abort::finalize_superseded_assistant_loading_rows_except;
 
 /// [`prepare_stream_attach`] 的产物：`spawn_local` 内发起 HTTP/SSE 与代际校验共用。
 pub(crate) struct StreamAttachPrepared {

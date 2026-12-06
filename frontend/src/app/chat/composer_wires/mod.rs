@@ -20,8 +20,8 @@ use super::handles::{
     ChatComposerWires, ComposerStreamShell, WireComposerStreamsArgs,
     WireComposerStreamsSessionSlice, WireComposerStreamsStreamSlice,
 };
-use super::stream_follow_up_gates::{ComposerSendDecision, decide_composer_send};
-use super::stream_user_abort::apply_user_abort_of_inflight_stream;
+use super::stream::follow_up_gates::{ComposerSendDecision, decide_composer_send};
+use super::stream::user_abort::apply_user_abort_of_inflight_stream;
 use crate::app::session::ops::{flush_active_composer_draft, flush_composer_draft_to_session};
 use crate::app::session::sync::SessionSyncState;
 use crate::chat_session_state::ChatSessionSignals;
@@ -202,7 +202,7 @@ pub(crate) fn wire_chat_composer_streams(args: WireComposerStreamsArgs) -> ChatC
         tool_timeline_busy_ui,
     });
 
-    super::stream_visibility_resume::wire_stream_visibility_resume(
+    super::stream::visibility_resume::wire_stream_visibility_resume(
         initialized,
         chat,
         locale,

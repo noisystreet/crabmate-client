@@ -13,7 +13,7 @@
 //! | 4c | 工作区路径插入 composer、流式壳、聊天列 `wire_*`（与 4a 共用 `refresh_workspace`）。 |
 //! | 5 | 本窗口的连接状态 / 未读上报给桌面壳（左栏「连接」区读它）。 |
 //!
-//! 聊天主列内部顺序见 [`crate::app::chat::wire_chat_domain`]。
+//! 聊天主列内部顺序见 [`crate::app::chat::wire::chat_domain`]。
 
 use std::sync::Arc;
 
@@ -34,10 +34,10 @@ use crate::app::app_shell_effects::{
 use crate::app::app_signals::AppSignals;
 use crate::app::approval_modal::ApprovalModalSignals;
 use crate::app::chat::ChatComposerWires;
-use crate::app::chat::{
-    ComposerStreamShell,
-    wire_chat_domain::{WireChatDomainEffectsArgs, wire_chat_domain_effects},
-    wire_chat_session_lifecycle::{
+use crate::app::chat::ComposerStreamShell;
+use crate::app::chat::wire::{
+    chat_domain::{WireChatDomainEffectsArgs, wire_chat_domain_effects},
+    chat_session_lifecycle::{
         WireChatSessionLifecycleEffectsArgs, wire_chat_session_lifecycle_effects,
     },
 };

@@ -11,7 +11,7 @@ Android 官方壳是薄 WebView：业务 UI 在包内 WASM，`/chat/stream` SSE 
 **现状（代码事实）**：
 
 - 审批只存在于前台 UI：[`approval_modal.rs`](../../frontend/src/app/approval_modal.rs) 在 `on_approval` 时写入 `pending_approval`；提交走 [`submit_chat_approval`](../../frontend/src/api/http.rs)（`POST /chat/approval`）。无系统通知、无原生 HTTP 客户端。
-- 切后台后的唯一恢复路径是 [`wire_stream_visibility_resume`](../../frontend/src/app/chat/stream_visibility_resume.rs)：`visibilitychange` hidden 时尽量 flush 会话；visible 时按 [`foreground_stream_action_after_hidden`](../../frontend/src/app/chat/foreground_stream_action.rs) 决定 `None` / `Resume` / `Hydrate`。`AbortController` 仍在则视为流活着，**不**强杀重挂。
+- 切后台后的唯一恢复路径是 [`wire_stream_visibility_resume`](../../frontend/src/app/chat/stream/visibility_resume.rs)：`visibilitychange` hidden 时尽量 flush 会话；visible 时按 [`foreground_stream_action_after_hidden`](../../frontend/src/app/chat/stream/foreground_action.rs) 决定 `None` / `Resume` / `Hydrate`。`AbortController` 仍在则视为流活着，**不**强杀重挂。
 - 该路径是「死了再救」。Android 在 Home / 锁屏 / 厂商杀进程后，WebView 常被 `pauseTimers` 或进程被回收，SSE 中断；用户不知道正在等审批，回 App 才 hydrate/resume，工具调用可能已超时或卡死。
 - [`ADR-0001`](./0001-stream-session-switch-background-streaming.md) 解决的是**应用内**切会话时保留 Bound 重连句柄，不覆盖 **OS 把 Activity 送入后台**。
 
@@ -28,7 +28,7 @@ Android 官方壳是薄 WebView：业务 UI 在包内 WASM，`/chat/stream` SSE 
 
 采用「**发送时拉起 `dataSync` 前台服务 + SSE 仍由 WebView 消费 + 审批到达时升级系统通知**」。点通知只把已有 `MainActivity`（`singleTask`）拉回前台，用户在现有审批弹窗里 `POST /chat/approval`。
 
-保留 [`visibilitychange` 软续传](../../frontend/src/app/chat/stream_visibility_resume.rs) 作为保活失败时的退路，**不删除**。
+保留 [`visibilitychange` 软续传](../../frontend/src/app/chat/stream/visibility_resume.rs) 作为保活失败时的退路，**不删除**。
 
 ### 范围（v1 必做）
 

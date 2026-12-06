@@ -1,5 +1,11 @@
 //! 主区会话内查找：匹配 id 列表、光标与首条滚入视图。
 
+//! 自 `chat/` 顶层搬入（#666）：`find_bar` → [`bar`]，`find_highlight` → [`highlight`]；
+//! 本 `mod.rs` 就是原来的 `find.rs`，`chat::find::…` 路径不变。
+
+pub(super) mod bar;
+pub(super) mod highlight;
+
 use leptos::prelude::*;
 use leptos::task::spawn_local;
 
