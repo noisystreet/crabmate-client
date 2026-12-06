@@ -22,7 +22,7 @@
 |---|---|---|---|
 | G1 | ~~全屏 `tui` 无 `/resume`~~ → **已落地**：断线 / 取消未送达时保留断点，控制斜杠表已有 `/resume`（`tui_mode/resume.rs`、`controls.rs`） | in-app stream resume（矩阵 L62） | 远程断线/取消未送达时全屏只能重开一轮，丢上下文 |
 | G2 | ~~回合进行中 Enter 仅提示并保留输入~~ → **已落地**：忙时 Enter 进排队槽，回合**正常**结束后自动发出；Esc 清队；取消 / 出错则退回输入框（`tui_mode/drafts.rs`） | 忙时排队下一句 + 排队 chip + 结束后自动发出（`composer_follow_up.rs`） | 用户意图被打断，长回合场景需干等或反复重试 |
-| G3 | ~~composer 为全局单缓冲，不保存/不恢复各会话草稿~~ → **已落地**：按 `conversation_id` 换入换出，`/conv new` 起空白（`tui_mode/drafts.rs`） | 每次切会话 flush 当前草稿、回来恢复（`composer.rs`、`session_ops.rs::flush_active_composer_draft`） | 遗留草稿会“串”到下一个会话；切走再回来内容丢失 |
+| G3 | ~~composer 为全局单缓冲，不保存/不恢复各会话草稿~~ → **已落地**：按 `conversation_id` 换入换出，`/conv new` 起空白（`tui_mode/drafts.rs`） | 每次切会话 flush 当前草稿、回来恢复（`composer.rs`、`app/session/ops.rs::flush_active_composer_draft`） | 遗留草稿会“串”到下一个会话；切走再回来内容丢失 |
 | G4 | ~~无任何复制路径~~ → **已落地**（`tui_mode/clipboard.rs`）：`/copy [assistant\|user]`（别名 `/yank`）与 `Ctrl+Y`。**残余**：粒度固定为「最近一条非空消息」，不能指定中间某条；鼠标捕获占用了终端原生拖选（需 Shift+拖） | 消息 copy + 代码块「复制」按钮（`md_code_copy.rs`、`tui_actions_bar.rs`） | 终端里想取走一段代码/回复只能手工选中或重打 |
 | G5 | 会话列表：左栏 use/new/refresh + **删除**（`Delete` 先确认 / `Shift+Delete` 直删，`tui_mode/sidebar_keys.rs`）；`/conv new` 已改为**写**服务端会话索引（`serve/sessions.rs`：`GET` → 复用或插入空白行 → 全量 `PUT`，首轮结束回填 `server_conversation_id`，切走回收空白行，首条消息按 Web 规则起名），左栏与 Web/Desktop 同步可见；仍缺重命名（**无 serve 端点**）、标题过滤、跨会话搜索、导出 | 排序 + 标题过滤 + 全文搜索 + 重命名/删除/导出（`session_rail.rs`、`session_list_modal.rs`） | 会话一多靠翻，无过滤手段 |
 | G6 | ~~切换会话后 transcript 从空开始~~ → **已落地**：切换 / 启动回放 `GET /conversation/messages` 的**最新一页**；`/older`（别名 `/history`，也在 `/` 补全菜单里）按 `before_index` 前插更早一页（80 条/页），并**同时平移**工具行映射 / 搜索命中 / 搜索锚点（`tui_mode/history.rs`、`tui_mode/state/history_page.rs`、`tui_mode/body_cache.rs`）。**残余**：视口未补偿（前插后画面整体下移一页高度），滚动锚定留待下一个 PR | 会话水合 + 顶部「加载更早」prepend（`session_hydrate.rs`、`tui_stream_view.rs`） | 续聊时看不到前文，须先切到别的壳回顾 |
@@ -171,7 +171,7 @@
 
 #### W2.2 会话重命名/删除（G5 的一部分）— 删除已落地，重命名待端点
 
-- **参照**：Desktop 行内重命名 + 删除确认（`session_modal_row.rs`、`session_ops.rs`）。
+- **参照**：Desktop 行内重命名 + 删除确认（`app/session/modal_row.rs`、`app/session/ops.rs`）。
 - **已落地**：左栏 `Delete` 进入确认态（`y` 确认、其它键取消）、`Shift+Delete` 免确认直删，在途回合拒绝删除——对齐 Desktop 的两级快捷键（`tui_mode/sidebar_keys.rs`，纯逻辑有单测）。删除走契约钉的 `DELETE /conversation/{conversation_id}`（幂等 204）；repl 另有 `/conv delete [<id>|current]`（`slash.rs`），只删服务端记录、不动 Web 侧栏索引。
 - **未做**：行内重命名——**仍缺 serve 端点**，客户端不能自造 `PUT`；左栏也没有过滤/搜索（见 G5 / W1.5）。
 - **依赖**：重命名需 Server 先提供端点并在 `contract_pin.md` 钉住；不得猜路径。
@@ -185,7 +185,7 @@
 
 #### W2.4 会话导出（Markdown / JSON）— **已落地**
 
-- **参照**：Desktop `session_export.rs`（`cm_chat_export projection=display`；Markdown 与 CLI 同规则）。
+- **参照**：Desktop `app/session/export.rs`（`cm_chat_export projection=display`；Markdown 与 CLI 同规则）。
 - **命令**：`/conv export [json|markdown|both] [--out <路径>] [--id <id>]`（repl 与全屏 `tui` 同一套；格式词与 Web `/export` 同名同义，缺省 `json`）。
 - **口径**：信封与 Markdown 骨架直接来自契约 crate（`DisplayChatSessionFile` / `markdown_from_role_bodies`），逐条过滤沿用 `conversation_messages::replay_rows`（跳过 `system` 卡片与首轮工作区注入、工具名从调用侧 `tool_calls` 回填、工具正文折成一行 ≤200 字摘要）；**思考并进紧随其后的助手正文**（展示投影没有 thinking role）。
 - **全量**：端点 80 条/页，故导出是「逐页往回拉到 `window_start_index == 0`」，上限 `EXPORT_MAX_PAGES = 200`（≈16k 条），超限**报错**而不截断。客户端翻页 vs 服务端全量端点这一项按**客户端翻页**结案：不改 Server 契约。

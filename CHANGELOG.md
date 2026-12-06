@@ -55,6 +55,8 @@ On release: move `[Unreleased]` entries into a new version section and tag (e.g.
 
 ### Changed
 
+- **`frontend/src` root modules move into `app/` domains; the root shrinks 57 → 26.**
+
 - **Markdown block splitting moves out of the renderer: the splitter emits blocks, not HTML.**
 
 - **SSE frame splitting moves into the shared client-api, so both shells share one state machine.**

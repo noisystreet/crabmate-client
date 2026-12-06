@@ -31,11 +31,11 @@
 
 - [x] slash 浮层打开且无匹配项时 Enter 被吞（`prevent_default` 后 accept 空转），以 `/` 开头的正文无法键盘发送且无反馈：`frontend/src/app/chat/composer_slash_menu.rs`。已修：无选中项时 Enter 不消费，交还 composer 走发送路径（Tab 仍吞掉防焦点跳出）。
 
-- [x] IDE 标签纯切换（内容已在缓冲、不丢失）也弹「放弃未保存更改」确认，确认框语义与行为不符，且每次带脏切换都被强制拦截：`frontend/src/ide_tabs.rs`（`try_switch_tab`）。已修：`switch_to` 先把编辑器内容 persist 回原标签，纯切换无损，移除确认（打开新文件路径同型确认一并移除；关闭标签的确认保留——persist 后标签被删，内容确会丢失）。
+- [x] IDE 标签纯切换（内容已在缓冲、不丢失）也弹「放弃未保存更改」确认，确认框语义与行为不符，且每次带脏切换都被强制拦截：`frontend/src/app/ide/tabs.rs`（`try_switch_tab`）。已修：`switch_to` 先把编辑器内容 persist 回原标签，纯切换无损，移除确认（打开新文件路径同型确认一并移除；关闭标签的确认保留——persist 后标签被删，内容确会丢失）。
 
 - [x] MCP 配置加载失败被静默吞掉（`if let Ok` 忽略 Err，仅 probing 复位、无错误反馈）：`frontend/src/app/settings_mcp_status.rs`（`spawn_reload_mcp`）。已修：Err 写入设置页 `feedback` 通道展示。
 
-- [x] `ide_confirm_user` 并发第二个确认请求仍使第一个等待方静默返回 `false`（id 机制已防误取他人结果，但请求不排队）：`frontend/src/ide_confirm.rs`。已修：`pending` 改 FIFO 请求队列，UI 只消费队首，应答按队首 `id` 回写，等待方按自身 `id` 匹配结果。
+- [x] `ide_confirm_user` 并发第二个确认请求仍使第一个等待方静默返回 `false`（id 机制已防误取他人结果，但请求不排队）：`frontend/src/app/ide/confirm.rs`。已修：`pending` 改 FIFO 请求队列，UI 只消费队首，应答按队首 `id` 回写，等待方按自身 `id` 匹配结果。
 
 
 ## P1 · 对比度与焦点可见性
@@ -67,7 +67,7 @@
 
 - [x] 跳转行输入非法（非数字/超界）静默 no-op：`frontend/src/app/ide_find_bar.rs`。已修（2026-10-07）：`submit_goto_line` 先按 `ide_text` 计算总行数（空文本记 1 行），解析失败写 `ide_goto_invalid`、行号 `0` 或超上界写 `ide_goto_out_of_range`（文案带当前总行数），合法才跳转并关面板；面板内新增 `error` 信号，`on:input` 清错，经 `<Show>` 渲染 `.ide-goto-error`（`role="alert"`）；输入非法时不再「静默关闭」。
 
-- [x] 嵌套空目录展开后无空态提示（根级有，子目录没有）：`frontend/src/workspace_tree.rs`。已修（2026-10-07）：`workspace_tree_dir_children_view` 在加载 / 错误分支之后，若 `nested` 为空且无挂起的行内新建（`pending_here`），渲染一条 `.workspace-tree-empty-note`（i18n `workspace_tree_empty_dir`）。
+- [x] 嵌套空目录展开后无空态提示（根级有，子目录没有）：`frontend/src/app/workspace/tree.rs`。已修（2026-10-07）：`workspace_tree_dir_children_view` 在加载 / 错误分支之后，若 `nested` 为空且无挂起的行内新建（`pending_here`），渲染一条 `.workspace-tree-empty-note`（i18n `workspace_tree_empty_dir`）。
 
 - [x] 标签 `For` 的 key 含 `idx`，任意关闭/钉住都会令其后所有标签 DOM 重建、键盘焦点丢失，`prop:id` 随之漂移：`frontend/src/app/ide_tabs_bar.rs`。已修（2026-10-11）：根因是原 `<For key=|(idx, tab)| format!("{}:{}:{}", idx, …)>` 把**位置**编进 key——关闭使后续索引左移、钉住触发 `reorder_tabs_pinned_first` 重排，key 随之变化，`keyed` 便销毁重建其后标签 DOM（焦点丢失），且 `prop:id` / `data-testid` 是创建期快照 `ide-tab-{index}`，重排后与实际索引漂移。改为 `<ForEnumerate each=|| tabs.tabs.get() key=|tab| tab.path.clone()>`：key 只含稳定身份（`path` 全局唯一），关闭/钉住仅移动 DOM 节点、不重建
       children；组件改收 `index: ReadSignal<usize>`（`ForEnumerate` 在节点移动时也会 `set_index`），`is_active` / `is_dirty` / `prop:id` / `data-testid` / 各 `on:*` 全部改用**实时**索引，`prop:id` 与 `data-testid` 合并为一个 `Memo<String>`（`ide-tab-{index}`）随重排更新，键盘方向键 `get_element_by_id("ide-tab-{next}")` 因而始终命中正确按钮。`pinned` 因 key 不变时 children 不重跑，改由按 `path` 从 `tabs`

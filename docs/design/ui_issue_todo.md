@@ -57,11 +57,11 @@ Leptos 视图），已就地豁免。
 
 - [ ] 标签栏仅 `overflow-x:auto`，多标签溢出不自动滚到活动标签：`frontend/styles/ide-layout.css`。
 
-- [ ] 磁盘同步对多个脏标签逐个弹确认，无法一次性「全部取消」：`frontend/src/ide_disk_sync.rs`。
+- [ ] 磁盘同步对多个脏标签逐个弹确认，无法一次性「全部取消」：`frontend/src/app/ide/disk_sync.rs`。
 
-- [ ] 语法高亮语言表缺 `.css/.html/.kt/.java` 等常见后缀（文件树图标分类已含）：`frontend/src/ide_syntax_highlight.rs`。
+- [ ] 语法高亮语言表缺 `.css/.html/.kt/.java` 等常见后缀（文件树图标分类已含）：`frontend/src/app/ide/syntax_highlight.rs`。
 
-- [ ] 手动「刷新列表」清空 `subtree_expanded`，已展开目录全部折叠：`frontend/src/workspace_shell.rs`。
+- [ ] 手动「刷新列表」清空 `subtree_expanded`，已展开目录全部折叠：`frontend/src/app/workspace/shell.rs`。
 
 ## P2 · 空态与确认
 
@@ -77,17 +77,17 @@ Leptos 视图），已就地豁免。
 
 ## P3 · 次要
 
-- [ ] `save_busy/load_busy` 期间 Ctrl+S 被静默吞掉：`frontend/src/ide_save.rs`。
+- [ ] `save_busy/load_busy` 期间 Ctrl+S 被静默吞掉：`frontend/src/app/ide/save.rs`。
 
-- [ ] 同步期间关闭标签，快照索引写回可能命中错误标签：`frontend/src/ide_disk_sync.rs`。
+- [ ] 同步期间关闭标签，快照索引写回可能命中错误标签：`frontend/src/app/ide/disk_sync.rs`。
 
-- [ ] `ide_find` 每次按键对全文 lowercase 并分配，大文件下查找输入可能卡顿：`frontend/src/ide_find.rs`。
+- [ ] `ide_find` 每次按键对全文 lowercase 并分配，大文件下查找输入可能卡顿：`frontend/src/app/ide/find.rs`。
 
 - [ ] composer `resize: vertical` 与 autosize 两个高度机制打架：`frontend/styles/layout-chat.css`、`frontend/src/app/chat/composer_input_stack.rs`。
 
 - [ ] transcript 整区 `aria-live="polite"`，工具行频繁 status 更新持续触发读屏播报（权衡项）：`frontend/src/app/chat/tui_stream_view.rs`。
 
-- [ ] 文件树不支持树内拖拽移动（能力矩阵未承诺，可选增强）：`frontend/src/workspace_file_drop.rs`。
+- [ ] 文件树不支持树内拖拽移动（能力矩阵未承诺，可选增强）：`frontend/src/app/workspace/file_drop.rs`。
 
 - [ ] 状态栏上下文水位的回落延迟到回合末才可见（`context_trim` 回合中途到达，`axis.used` 回合末才刷新）；若需中途即可见，须为重算灰段固定开销 `F` 另想办法（ADR-0005 备选 C）：`frontend/src/app/shell/status/context.rs`。
 

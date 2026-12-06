@@ -284,7 +284,7 @@ TUI 侧判据：`serve/chat_stream.rs:5-8` 已 `use crabmate::cm_sse_protocol::�
 
 | 端 | 路径 |
 |----|------|
-| frontend | `frontend/src/workspace_tree.rs` → `workspace_child_rel` / `workspace_parent_rel`（现为 `pub use` 转发） |
+| frontend | `frontend/src/app/workspace/tree.rs` → `workspace_child_rel` / `workspace_parent_rel`（现为 `pub use` 转发） |
 | tui | `crates/crabmate-tui/src/tui_mode/workspace_tree.rs` → `ws_child_rel` / `ws_parent_rel`（现为 `pub use` 转发） |
 
 共享：`crabmate_client_api::workspace_rel::{child_rel, parent_rel}`——两端原本**逐字等价**的两条纯函数
