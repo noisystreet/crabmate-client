@@ -1,6 +1,6 @@
 //! 灯箱另存为文件名：只保留安全的单段光栅名。
 
-use crate::chat_upload_src::{chat_upload_filename, safe_chat_upload_path};
+use crate::app::chat::upload_src::{chat_upload_filename, safe_chat_upload_path};
 use crate::markdown::workspace_image::is_workspace_raw_img_src;
 
 const DEFAULT_NAME: &str = "image.png";

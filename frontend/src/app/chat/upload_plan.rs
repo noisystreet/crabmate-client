@@ -137,7 +137,7 @@ pub(crate) fn remove_item(items: &mut Vec<ChatUploadItem>, id: u64) {
 pub(crate) fn upload_delete_targets(urls: &[String]) -> Vec<String> {
     let mut out: Vec<String> = Vec::new();
     for url in urls {
-        if crate::chat_upload_src::safe_chat_upload_path(url).is_none() {
+        if crate::app::chat::upload_src::safe_chat_upload_path(url).is_none() {
             continue;
         }
         if !out.contains(url) {
