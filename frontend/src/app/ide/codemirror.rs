@@ -11,8 +11,8 @@ use wasm_bindgen::closure::Closure;
 use wasm_bindgen::prelude::*;
 use web_sys::HtmlElement;
 
-use crate::ide_editor_prefs::ide_editor_font_family_css;
-use crate::ide_syntax_highlight::ide_syntax_lang_for_path;
+use crate::app::ide::editor_prefs::ide_editor_font_family_css;
+use crate::app::ide::syntax_highlight::ide_syntax_lang_for_path;
 
 const CM_MOUNT_MAX_RETRIES: u32 = 12;
 const CM_SCRIPT_REL: &str = "vendor/ide-codemirror.js";
@@ -289,7 +289,7 @@ impl IdeEditorHost {
 }
 
 fn lang_wire_id(path: Option<&str>) -> Option<&'static str> {
-    use crate::ide_syntax_highlight::IdeSyntaxLang::{
+    use crate::app::ide::syntax_highlight::IdeSyntaxLang::{
         C, Cpp, Go, JavaScript, Json, Markdown, Python, Rust, Shell, Toml, TypeScript, Yaml,
     };
     match ide_syntax_lang_for_path(path)? {
@@ -669,7 +669,8 @@ mod tests {
 
     #[test]
     fn ide_editor_pane_does_not_use_nonreactive_cm_available() {
-        let src = include_str!("app/ide/editor_pane.rs");
+        // 与本文件同目录（`app/ide/`）：搬家后必须用相对文件名，`include_str!` 按**文件位置**解析。
+        let src = include_str!("editor_pane.rs");
         assert!(
             !src.contains("cm_available"),
             "missing banner must subscribe to IdeCmScriptState, not cm_available()"

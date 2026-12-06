@@ -1,4 +1,4 @@
-//! 聊天域接线：会话切换、草稿同步、滚底、查找、composer 流式等 `wire_*` 从 `app/mod.rs` 迁出，落实 **`docs/frontend/ARCHITECTURE.md`** 阶段 **B（壳与域分离）**。
+//! 聊天域接线：会话切换、草稿同步、滚底、查找、composer 流式等 `wire_*` 从 `app/mod.rs` 迁出，属「壳与域分离」的产物（#597 起的域目录迁移；规则见 `AGENTS.md` 的 Coding Rules）。
 //!
 //! 会话列表与活动 id 仅经 [`ChatDomainWiringSignals::chat`]（[`ChatSessionSignals`]）传递，**不**在 [`WireChatDomainEffectsArgs`] 中重复平铺 `sessions` / `active_id`。
 //!

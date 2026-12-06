@@ -2,7 +2,7 @@
 
 use leptos::prelude::*;
 
-use crate::ide_confirm::{IdeConfirmPrompt, IdeConfirmResult};
+use crate::app::ide::confirm::{IdeConfirmPrompt, IdeConfirmResult};
 
 #[derive(Clone, Copy)]
 pub struct IdeChromeSignals {
@@ -37,8 +37,8 @@ impl IdeChromeSignals {
         }
     }
 
-    pub fn confirm_signals(&self) -> crate::ide_confirm::IdeConfirmSignals {
-        crate::ide_confirm::IdeConfirmSignals {
+    pub fn confirm_signals(&self) -> crate::app::ide::confirm::IdeConfirmSignals {
+        crate::app::ide::confirm::IdeConfirmSignals {
             pending: self.confirm_pending,
             result: self.confirm_result,
         }

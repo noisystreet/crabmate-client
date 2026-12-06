@@ -10,12 +10,12 @@ use crate::api::{
     fetch_workspace_file_download, post_workspace_dir, post_workspace_file_move,
     post_workspace_file_write_opts,
 };
-use crate::i18n::Locale;
-use crate::ide_save::spawn_create_and_open_file;
-use crate::ide_tabs::{
+use crate::app::ide::save::spawn_create_and_open_file;
+use crate::app::ide::tabs::{
     force_close_tabs_for_deleted_entry, ide_tab_basename, retarget_tabs_after_file_move,
     tab_list_path_is_dirty,
 };
+use crate::i18n::Locale;
 use crate::session_export::trigger_download_bytes;
 use crate::workspace_context_menu::{
     WorkspaceContextMenuActions, WorkspaceInlineCreateKind, WorkspaceTreeRefreshHint,
@@ -346,7 +346,7 @@ pub fn commit_inline_create(
                     })
                 };
                 spawn_create_and_open_file(
-                    crate::ide_save::IdeSaveContext {
+                    crate::app::ide::save::IdeSaveContext {
                         tabs,
                         ide_path: editor.ide_path,
                         ide_text: editor.ide_text,

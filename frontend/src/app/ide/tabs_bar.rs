@@ -4,13 +4,13 @@ use leptos::prelude::*;
 use leptos::task::spawn_local;
 
 use crate::a11y::{context_menu_keydown_anchor, tablist_index_after_key};
-use crate::i18n::{self, Locale};
-use crate::icon::icon_x;
-use crate::ide_confirm::IdeConfirmSignals;
-use crate::ide_tabs::{
+use crate::app::ide::confirm::IdeConfirmSignals;
+use crate::app::ide::tabs::{
     IdeTab, IdeTabsEditorSignals, IdeTabsHandle, close_all_tabs, close_other_tabs_at, close_tab_at,
     ide_tab_basename, toggle_tab_pinned, try_switch_tab,
 };
+use crate::i18n::{self, Locale};
+use crate::icon::icon_x;
 use wasm_bindgen::JsCast;
 
 fn tab_keydown_target_is_tab(ev: &web_sys::KeyboardEvent) -> bool {

@@ -3,7 +3,7 @@
 use leptos::prelude::*;
 
 use crate::app::changelist_modal::ChangelistModalBodyState;
-use crate::ide_confirm::{IdeConfirmPrompt, IdeConfirmResult, IdeConfirmSignals};
+use crate::app::ide::confirm::{IdeConfirmPrompt, IdeConfirmResult, IdeConfirmSignals};
 
 #[derive(Clone, Copy)]
 pub struct ModalSignals {

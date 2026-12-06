@@ -4,8 +4,8 @@ use leptos::prelude::*;
 use leptos_dom::helpers::event_target_value;
 
 use crate::app::app_signals::IdeEditorSignals;
+use crate::app::ide::editor_prefs::IDE_EDITOR_FONT_SLUGS;
 use crate::i18n::{self, Locale};
-use crate::ide_editor_prefs::IDE_EDITOR_FONT_SLUGS;
 
 #[component]
 pub(super) fn IdeSettingsFontBlock(

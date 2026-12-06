@@ -4,8 +4,8 @@ use leptos::prelude::*;
 
 use crate::app::app_signals::ModalSignals;
 use crate::app::focusable_menu::{FocusableModalBackdrop, FocusableModalPanel};
+use crate::app::ide::confirm::{IdeConfirmPrompt, resolve_ide_confirm};
 use crate::i18n::{self, Locale};
-use crate::ide_confirm::{IdeConfirmPrompt, resolve_ide_confirm};
 
 fn prompt_message(pending: Option<IdeConfirmPrompt>) -> String {
     pending.map(|p| p.message).unwrap_or_default()

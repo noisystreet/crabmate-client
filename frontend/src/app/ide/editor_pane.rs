@@ -3,10 +3,10 @@
 use leptos::prelude::*;
 
 use crate::app::app_signals::IdeEditorSignals;
-use crate::i18n::{self, Locale};
-use crate::ide_codemirror::{
+use crate::app::ide::codemirror::{
     IdeCmScriptState, IdeCmWireSignals, IdeEditorHost, wire_ide_codemirror,
 };
+use crate::i18n::{self, Locale};
 
 #[component]
 pub fn IdeEditorPane(

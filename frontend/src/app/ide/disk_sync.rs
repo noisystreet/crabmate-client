@@ -4,9 +4,9 @@ use leptos::prelude::*;
 use leptos::task::spawn_local;
 
 use crate::api::fetch_workspace_file;
+use crate::app::ide::confirm::{IdeConfirmSignals, ide_confirm_user};
+use crate::app::ide::tabs::{IdeTabsEditorSignals, IdeTabsHandle};
 use crate::i18n::{self, Locale};
-use crate::ide_confirm::{IdeConfirmSignals, ide_confirm_user};
-use crate::ide_tabs::{IdeTabsEditorSignals, IdeTabsHandle};
 
 /// 拉取磁盘内容：错误/未变直接跳过；脏标签需用户确认后重载。
 async fn fetch_disk_reload_candidate(

@@ -6,9 +6,9 @@ use leptos::prelude::*;
 use leptos::task::spawn_local;
 
 use crate::api::{post_workspace_file_write, post_workspace_file_write_opts};
+use crate::app::ide::confirm::{IdeConfirmSignals, ide_confirm_user};
+use crate::app::ide::tabs::IdeTabsHandle;
 use crate::i18n::{self, Locale};
-use crate::ide_confirm::{IdeConfirmSignals, ide_confirm_user};
-use crate::ide_tabs::IdeTabsHandle;
 
 /// 保存/新建时共用的编辑器与标签信号。
 #[derive(Clone, Copy)]
@@ -193,7 +193,7 @@ pub fn spawn_create_and_open_file(
         let loc = locale.get_untracked();
         match post_workspace_file_write_opts(rel.clone(), String::new(), true, false, loc).await {
             Ok(()) => {
-                crate::ide_tabs::apply_fetch_to_new_tab(
+                crate::app::ide::tabs::apply_fetch_to_new_tab(
                     ctx.tabs,
                     rel,
                     String::new(),
