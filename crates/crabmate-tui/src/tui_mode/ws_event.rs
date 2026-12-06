@@ -93,7 +93,9 @@ impl LaneApp<'_> {
                     self.st.ws_root_replace(data);
                     Vec::new()
                 };
-                // 保留展开态时子缓存已作废，逐个重拉（worker 串行，父目录先到）。
+                // 保留展开态时子缓存已作废，逐个重拉。注意这些子请求是**直发并发的**
+                // （`fetch_ws_dir`，见 `read_jobs`），到达顺序与发起顺序无关；缓存按 rel
+                // 写，所以顺序不影响正确性，只是中间态可能先画出子目录。
                 for rel in refetch {
                     self.fetch_ws_dir(rel);
                 }
