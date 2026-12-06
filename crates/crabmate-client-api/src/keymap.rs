@@ -260,10 +260,10 @@ pub enum Intent {
     ToggleView,
     /// 复制：聊天视图里是最近一条助手回复，文件视图里是当前文件路径。
     ///
-    /// **一个意图、两个 [`Scope`]**（[`Scope::Chat`] / [`Scope::Editor`]），不是两个 id：
-    /// TUI 只有一个 `TopHotkey::Copy`，在 handler 内按 `editor.open` 分流
-    /// （`hotkey_docs.rs::ctrl_y_documents_both_views` 钉的就是这两行措辞）。拆成两个 id
-    /// 等于在共享层制造「同一动作两个名字」，正是本 issue 要消灭的那种分叉。
+    /// 登记在 [`Scope::Global`]：TUI 只有一个 `TopHotkey::Copy`（`hotkeys::of` 的顶层表），
+    /// handler 内部按 `editor.open` 分流成两种含义（`hotkey_docs.rs` 的
+    /// `ctrl_y_documents_both_views` 钉的就是这两行措辞）。所以「两种含义」是**视图分流**，
+    /// 不是两个 scope —— 拆成两条会让分发代码以为要按焦点查两次。
     CopyReplyOrPath,
     /// 重新打开收起过的澄清问卷（没答完等于没回答）。
     ReopenClarify,
@@ -464,6 +464,17 @@ pub const MAX_LANE_SHORTCUT: u8 = 8;
 /// 下同键不同义（`Ctrl+W`）。两种都不算冲突，由单测按 `(键位, 分组, 端)` 判唯一。
 pub const BINDINGS: &[Binding] = &[
     // ---- Global：任何焦点都能按 ----
+    //
+    // 键位选择的理由（原记在 TUI 的 `hotkeys.rs`，随「表是唯一来源」搬到这里，
+    // 否则接入之后那份理由就没人读了）：
+    // - **F 系分工**：F2 = 面板内保存、F3 = 状态栈、F4 = 跳到在等审批的连接、F6 = 设置、
+    //   F7 = 重开澄清问卷。F5 的通用语义是「刷新」，不占它 —— 占了用户会以为「按了没反应」。
+    // - **`Ctrl+T` 切视图**不挂 F 系（理由同上），也不碰 `Ctrl+B` / `Ctrl+A`：那是
+    //   tmux / screen 的前缀键，在复用器里根本到不了这里。
+    // - **`Ctrl+N` 与 `Alt+→` 是同一条实现**（同一个 `switch_lane(1)`）：两个键给同一结果，
+    //   才不必记两套语义。
+    // - **`Alt+方向` / `Alt+数字` 精确匹配 ALT**：裸方向键归输入框与列表，`Alt+Shift+数字`
+    //   是另一回事。上限 8 与两端的 `MAX_LANES` 同值，更靠后的数字键不必认。
     b(
         Chord::bare(Key::F(6)),
         Intent::SettingsPanel,
@@ -554,6 +565,22 @@ pub const BINDINGS: &[Binding] = &[
         Scope::Global,
         Surfaces::BOTH,
     ),
+    // `Ctrl+Y`：TUI 侧是**与焦点无关**的顶层热键（`hotkeys::of` 命中后，handler 再按
+    // `editor.open` 分流「复制回复 / 复制路径」），所以登记在 Global 而不是 Chat/Editor
+    // 两个 scope —— 各挂一条会让人以为要在两处分别分发，而 TUI 只有一处判定。
+    b(
+        Chord::new(Key::Char('y'), Mods::CTRL),
+        Intent::CopyReplyOrPath,
+        Scope::Global,
+        Surfaces::BOTH,
+    ),
+    // F7：重开澄清问卷。同样是焦点无关的顶层键（问卷被 Esc 收起后仍要能叫回来）。
+    b(
+        Chord::bare(Key::F(7)),
+        Intent::ReopenClarify,
+        Scope::Global,
+        Surfaces::TUI,
+    ),
     b(
         Chord::bare(Key::Esc),
         Intent::DismissTopLayer,
@@ -561,12 +588,6 @@ pub const BINDINGS: &[Binding] = &[
         Surfaces::BOTH,
     ),
     // ---- Chat：输入框 + transcript ----
-    b(
-        Chord::new(Key::Char('y'), Mods::CTRL),
-        Intent::CopyReplyOrPath,
-        Scope::Chat,
-        Surfaces::BOTH,
-    ),
     b(
         Chord::new(Key::Char('c'), Mods::CTRL),
         Intent::CancelTurn,
@@ -610,12 +631,6 @@ pub const BINDINGS: &[Binding] = &[
     b(
         Chord::new(Key::Char('w'), Mods::CTRL),
         Intent::FocusWorkspaceTree,
-        Scope::Chat,
-        Surfaces::TUI,
-    ),
-    b(
-        Chord::bare(Key::F(7)),
-        Intent::ReopenClarify,
         Scope::Chat,
         Surfaces::TUI,
     ),
@@ -690,12 +705,6 @@ pub const BINDINGS: &[Binding] = &[
         Intent::FindInFile,
         Scope::Editor,
         Surfaces::BOTH,
-    ),
-    b(
-        Chord::new(Key::Char('y'), Mods::CTRL),
-        Intent::CopyReplyOrPath,
-        Scope::Editor,
-        Surfaces::TUI,
     ),
     // 同键不同义：`Ctrl+W` 在 Chat 是「进工作区树」（TUI），在 Editor 是「关闭标签」（Desktop）。
     b(

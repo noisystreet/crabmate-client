@@ -13,6 +13,8 @@ On release: move `[Unreleased]` entries into a new version section and tag (e.g.
 
 ### Added
 
+- **The TUI reads its global hotkeys from the shared keymap, not a match chain.**
+
 - **A shared keymap lists the cross-client shortcuts in one table.**
 
 - **TUI starts lanes from `tui-connections.toml` and pins each lane's model / LLM base.**
