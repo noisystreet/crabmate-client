@@ -29,6 +29,21 @@ fn base_info(api_base: &str) -> StatusInfo {
     }
 }
 
+/// 屏幕列区间 `[start, end)` 上的文字（按**显示列**累加，不按字节或字符下标）。
+///
+/// 命中区间的断言都用它：右缘运行态与 `↑N` 里有宽字符，按字符数会偏一列，而偏差
+/// 恰恰是「点偏一列」那类回归的形状。
+fn text_in_cols(text: &str, start: u16, end: u16) -> String {
+    let (mut col, mut hit) = (0usize, String::new());
+    for ch in text.chars() {
+        if col >= start as usize && col < end as usize {
+            hit.push(ch);
+        }
+        col += UnicodeWidthStr::width(ch.to_string().as_str());
+    }
+    hit
+}
+
 /// `view` 段恒在：聊天 `chat`、文件视图 `file`。
 ///
 /// 段消失或时隐时现等于「想点的时候找不到」—— 它是状态栏上唯一的视图指示，
@@ -559,10 +574,15 @@ fn perm_segment_sits_right_after_view() {
 }
 
 #[test]
-fn perm_segment_is_absent_when_the_level_is_unknown() {
-    // 老 serve（404）与"还没拉到"都算未知：整段消失，不回落成配置默认档。
+fn perm_segment_stays_with_a_placeholder_when_the_level_is_unknown() {
+    // 老 serve（404）、这次读失败、刚切完会话还没重拉 —— 都算未知：段**常驻**、值画占位，
+    // 而不是整段消失（消失会让第二行跳跃、菜单入口时隐时现）。
     let text = status_text(&base_info("http://127.0.0.1:8080"), 200);
-    assert!(!text.contains("perm"), "{text}");
+    assert!(text.contains("perm —"), "未知也要占位常驻：{text}");
+    assert!(
+        !text.contains("perm approved"),
+        "未知不是「配置默认档」：不猜档位：{text}"
+    );
 }
 
 #[test]
@@ -584,14 +604,19 @@ fn segment_cols_points_at_the_perm_columns() {
     let (start, end) = segment_cols(&info, width, PERM_LABEL).expect("perm 段在");
     // 命中区间必须正好是画出来的那几个字：列区间与画面同源，鼠标点击才有意义。
     // 按**显示列**累加而不是 `chars` 下标 —— 右缘运行态含宽字符，按字符数会偏。
-    let (mut col, mut hit) = (0usize, String::new());
-    for ch in text.chars() {
-        if col >= start as usize && col < end as usize {
-            hit.push(ch);
-        }
-        col += UnicodeWidthStr::width(ch.to_string().as_str());
-    }
-    assert_eq!(hit, "perm approved");
+    assert_eq!(text_in_cols(&text, start, end), "perm approved");
+}
+
+/// 未知档时 `perm` 段**仍在**、仍占列、仍可点：常驻不能只是「画出来」而命中区没了 ——
+/// 那样「切会话后找不到选档入口」只是从「看不见」变成「点不动」。
+#[test]
+fn segment_cols_points_at_the_placeholder_perm_segment() {
+    // `base_info` 没有权限投影（老 serve / 这次没读到 / 刚切完会话）。
+    let info = base_info("http://127.0.0.1:8080");
+    let width = 200;
+    let text = status_text(&info, width);
+    let (start, end) = segment_cols(&info, width, PERM_LABEL).expect("未知档也有 perm 段");
+    assert_eq!(text_in_cols(&text, start, end), "perm —");
 }
 
 #[test]

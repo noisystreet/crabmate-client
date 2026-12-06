@@ -36,6 +36,9 @@ pub struct StatusInfo {
     /// `None` = 不知道（老 serve 没有 `/permission`，或还没拉到）。**不要**回落到
     /// `permission_level_default` 之类的配置值来填这个空：那是"没会话意图时会落到哪"，不是
     /// "此刻是哪"，两者在角色上限收窄时并不相同。
+    ///
+    /// `None` 时 `perm` 段**仍常驻**，值是占位 `—`（`status::PERM_UNKNOWN_TEXT`）：可见的
+    /// 「不知道」好过整段消失（后者既让状态栈跳行，也让档位菜单的入口时隐时现）。
     pub permission: Option<String>,
     /// 权限等级**意图**（本地切换选的那一档，尚未被服务端确认时与上面那个不同）。
     ///

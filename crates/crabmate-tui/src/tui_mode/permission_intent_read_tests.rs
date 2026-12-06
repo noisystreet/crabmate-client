@@ -4,7 +4,8 @@
 //! 行消失，而且再也回不来。链条是：`Ctrl+C` 本身不动权限状态 → 回合收尾拿到
 //! `conversation_id` → `adopt_turn_conversation` 按会话重拉 `/permission` → 这次读取失败
 //! （404 / 超时 / 空 level 都归成 `None`）→ `on_serve_status` 整体替换 `serve_defaults`，
-//! 把上一份投影一起冲掉 → `status_values` 两侧都空 → 整段不画。
+//! 把上一份投影一起冲掉 → `status_values` 两侧都空 → 整段不画（**当时**的行为；现在
+//! `perm` 段恒在，未知画占位 `—`，见 `status::PERM_UNKNOWN_TEXT` —— 这条只说明「读数为什么会丢」）。
 //!
 //! 两条修复各守一半：`keep_known_view` 让「这次没读到」保留旧值；`adopt_turn_conversation`
 //! 在投影缺失时同样重拉（原先只在 `conversation_id` 变化时才发），让失败能自愈。

@@ -78,6 +78,17 @@ mod priority {
 /// `perm` 段的文案标签。渲染、栈内行号与鼠标命中三处共用，避免改动时漏掉一处。
 pub(super) const PERM_LABEL: &str = "perm";
 
+/// `perm` 段在「意图与生效都拿不到」时的**占位值**（段本身恒在）。
+///
+/// 与 `ctx` 的占位同为 `—`：段消失的代价有两份 —— 状态栈第二行随刷新跳动（`serve` 上下挪
+/// 一格），以及档位菜单的入口时隐时现（点这一段才开得出菜单；未知时它自己会说明原因）。
+/// 后者正是「切会话后想改档位却找不到那一行」的来源。
+///
+/// 占位**不是**猜档位：`—` 明说「不知道」，仍然不拿 `permission_level_default` 顶替 ——
+/// 那是「没有会话意图时会落到哪」，不是「此刻是哪」。语义照旧由
+/// [`super::status_info::perm_value`] 给（它仍返回 `None` 表达未知），占位只在这一层加。
+pub(super) const PERM_UNKNOWN_TEXT: &str = "—";
+
 /// `mode` 段的文案标签（`ask` / `plan` / `act` 的会话模式）。
 ///
 /// 提成常量而不是就地写 `"mode"`：纵向状态栈要按 label 把 `mode` 与 `think` 排进同一行
@@ -297,21 +308,21 @@ pub(super) fn environment_segments(info: &StatusInfo, budget: usize) -> Vec<Segm
         value: view_text(info.editor_open),
         priority: priority::VIEW_MODE,
     });
-    // 第 2 段是 `perm`，但**它不是恒在的**：`None` = 意图与实测都拿不到（老 serve / 未拉到
-    // user-data）→ 整段不 push，第二行让给 `serve`。画成某个具体档位等于把「不知道」说成
-    // 「没权限」。显示口径（含「写未确认时不并列」）在 `status_info::perm_value`，
-    // 与 Desktop 底栏 chip 共用同一套判定。
-    if let Some(value) = super::status_info::perm_value(
-        info.permission_intent.as_deref(),
-        info.permission.as_deref(),
-        info.permission_pending,
-    ) {
-        out.push(Segment {
-            label: PERM_LABEL,
-            value,
-            priority: priority::PERM,
-        });
-    }
+    // 第 2 段是 `perm`，**恒在**：`status_info::perm_value` 拿不到值（老 serve 没有
+    // `/permission`、这次读失败、刚切会话还没重拉）时画占位 `—`，而不是整段消失 ——
+    // 与 `ctx`（无实测画 `—`）、`role`（缺值画 `默认`）同一条规矩。段消失的两种后果：
+    // 状态栈第二行随刷新跳动（`serve` 上下挪一格），以及「想点的时候找不到」那个入口
+    // （点这一段才开得出档位菜单）。占位不是猜档位，理由见 [`PERM_UNKNOWN_TEXT`]。
+    out.push(Segment {
+        label: PERM_LABEL,
+        value: super::status_info::perm_value(
+            info.permission_intent.as_deref(),
+            info.permission.as_deref(),
+            info.permission_pending,
+        )
+        .unwrap_or_else(|| PERM_UNKNOWN_TEXT.to_string()),
+        priority: priority::PERM,
+    });
     out.push(Segment {
         label: "serve",
         value: serve_value(&info.api_base, budget),

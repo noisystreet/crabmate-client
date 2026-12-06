@@ -66,21 +66,24 @@ fn expanded_lists_every_segment_one_per_line() {
     let t = texts(&stack_lines_with(&i, 24, &pal(), false, true));
     assert_eq!(
         t.len(),
-        1 + 6,
-        "view/serve/model/mode/role/ctx + 运行指示（fixture 没有 think，mode 独占该行）：{t:?}"
+        1 + 7,
+        "view/perm/serve/model/mode/role/ctx + 运行指示（fixture 没有 think，mode 独占该行）：{t:?}"
     );
     // 第 1 行是 `view`（`chat` 也算）：它是「主区现在是不是文件视图」的唯一指示，
     // 也是这一段的点击入口 —— 隐掉就等于「想点的时候找不到」。
-    // 这个 fixture 没有 `perm`（未拉到 user-data → 整段不 push），所以第 2 行是 `serve`。
     assert!(t[0].starts_with("view"), "{t:?}");
     assert!(t[0].contains("chat"), "{t:?}");
-    assert!(t[1].starts_with("serve"), "{t:?}");
-    assert!(t[2].starts_with("model"), "{t:?}");
+    // 第 2 行是 `perm`，**恒在**：这个 fixture 没有权限投影，于是值是占位 `—`
+    // （段消失会让第二行随刷新跳动，菜单入口也会时隐时现）。
+    assert!(t[1].starts_with("perm"), "{t:?}");
+    assert!(t[1].contains('—'), "{t:?}");
+    assert!(t[2].starts_with("serve"), "{t:?}");
+    assert!(t[3].starts_with("model"), "{t:?}");
     // `mode` 在 `role` 之上：`think` 与它同排（左右各半），`role` 落到下一行。
-    assert!(t[3].starts_with("mode"), "{t:?}");
-    assert!(t[4].starts_with("role"), "{t:?}");
+    assert!(t[4].starts_with("mode"), "{t:?}");
+    assert!(t[5].starts_with("role"), "{t:?}");
     // `ctx` 段恒在（无实测时值是占位 `—`）：段消失会让人误判「功能没生效」。
-    assert!(t[5].starts_with("ctx"), "{t:?}");
+    assert!(t[6].starts_with("ctx"), "{t:?}");
     // 连接计数（`连接 [n/8] ▲k`）**不在这里**：它长在左栏 lane 区的标题行，
     // 与 `/lane attach`、`F4` 跳转同一个落点。状态栈再画一遍只是第二份读数。
     assert!(
@@ -89,14 +92,14 @@ fn expanded_lists_every_segment_one_per_line() {
     );
     // 运行指示贴**最底**（desktop 的 chips → run indicator 顺序）；切回合时
     // 只有这一行变，上面的段不跟着挪。
-    assert!(t[6].contains("空闲"), "运行指示应在最下一行：{t:?}");
+    assert!(t[7].contains("空闲"), "运行指示应在最下一行：{t:?}");
     // 与各段的值同列：第一列（label 列）留空，运行态从第二列起。
     assert!(
-        t[6].starts_with(&" ".repeat(LABEL_COL_W)),
+        t[7].starts_with(&" ".repeat(LABEL_COL_W)),
         "运行指示应缩进到第二列：{t:?}"
     );
     assert_eq!(
-        UnicodeWidthStr::width(t[6].as_str()),
+        UnicodeWidthStr::width(t[7].as_str()),
         LABEL_COL_W + UnicodeWidthStr::width("○ 空闲"),
         "第二列起排，不该再补到列宽：{t:?}"
     );
@@ -110,16 +113,17 @@ fn expanded_lists_every_segment_one_per_line() {
 fn values_start_at_one_column() {
     let i = info();
     let t = texts(&stack_lines_with(&i, 24, &pal(), false, true));
-    // 第 1 行是 `view`（短值 `chat`），数值段从 `serve` 起：环境事实仍必须对齐同一列。
-    assert!(t[1].starts_with("serve 127"), "{t:?}");
-    assert!(t[3].starts_with("mode  plan"), "短标签要补齐：{t:?}");
-    assert!(t[4].starts_with("role  coder"), "短标签要补齐：{t:?}");
+    // 第 1 行是 `view`（短值 `chat`），第 2 行是 `perm`（占位 `—`），数值段从 `serve` 起：
+    // 环境事实仍必须对齐同一列。
+    assert!(t[2].starts_with("serve 127"), "{t:?}");
+    assert!(t[4].starts_with("mode  plan"), "短标签要补齐：{t:?}");
+    assert!(t[5].starts_with("role  coder"), "短标签要补齐：{t:?}");
     // 定宽列的真正判据：值起始列逐行相等（这几段全是 ASCII，字节偏移即列）。
     for (line, value) in [
-        (&t[1], "127.0.0.1:8080"),
-        (&t[2], "gpt-x"),
-        (&t[3], "plan"),
-        (&t[4], "coder"),
+        (&t[2], "127.0.0.1:8080"),
+        (&t[3], "gpt-x"),
+        (&t[4], "plan"),
+        (&t[5], "coder"),
     ] {
         let col = line
             .find(value)
@@ -381,11 +385,11 @@ fn think_shares_the_mode_row_half_each() {
         t[mode_row + 1].starts_with("role"),
         "role 应在 mode/think 那一行之后：{t:?}"
     );
-    // 段数 7、行数 6：合并真的省了一行，而不是把 think 藏掉了。
+    // 段数 8、行数 7：合并真的省了一行，而不是把 think 藏掉了。
     assert_eq!(
         t.len(),
-        1 + 6,
-        "view/serve/model/[mode|think]/role/ctx + 运行指示：{t:?}"
+        1 + 7,
+        "view/perm/serve/model/[mode|think]/role/ctx + 运行指示：{t:?}"
     );
 }
 
@@ -426,6 +430,29 @@ fn segment_row_index_is_the_line_that_shows_the_level() {
     assert!(row.to_string().contains("read"), "{row:?}");
     // 折叠态只剩运行行：没有 perm 行，也就没有可点区域。
     assert!(segment_row_index(&i, 24, true, super::super::status::PERM_LABEL).is_none());
+}
+
+/// 未知档时 `perm` 行仍可点：段常驻不只是「画出来」，行号与列区间也得在 ——
+/// 否则「切会话后找不到选档入口」只是从「看不见」变成「点不动」。
+#[test]
+fn perm_row_stays_clickable_when_the_level_is_unknown() {
+    // `info()` 没有权限投影（老 serve / 这次没读到 / 刚切完会话）。
+    let i = info();
+    let idx = segment_row_index(&i, 24, false, PERM_LABEL).expect("未知档也有 perm 行");
+    assert_eq!(idx, 1, "`perm` 仍是第 2 行");
+    let lines = stack_lines_with(&i, 24, &pal(), false, true);
+    assert!(
+        lines[idx as usize].to_string().contains('—'),
+        "{:?}",
+        lines[idx as usize]
+    );
+    // 独占整行（不与 `mode` / `think` 同排）：列区间就是整行。
+    assert_eq!(
+        segment_cols_in_row(&i, 24, false, PERM_LABEL),
+        Some((0, 24))
+    );
+    // 折叠态仍一段都不画：这条与段是否常驻无关。
+    assert!(segment_row_index(&i, 24, true, PERM_LABEL).is_none());
 }
 
 /// `think` 段同样可点（切思考开关）：行号指向画着「开/关」的那一行。

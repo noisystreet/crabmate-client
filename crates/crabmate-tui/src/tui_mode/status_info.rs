@@ -94,14 +94,18 @@ impl LaneApp<'_> {
     }
 }
 
-/// 状态行 `perm` 段显示什么。`None` = 整段不显示。
+/// 状态行 `perm` 段显示什么。`None` = 意图与生效都拿不到。
+///
+/// **`None` 不再等于「整段不显示」**：`perm` 段恒在（`status::environment_segments`），
+/// 拿不到值时画占位 `—`（`status::PERM_UNKNOWN_TEXT`）—— 段消失会让状态栈第二行随刷新
+/// 跳动，也让档位菜单的入口时隐时现。占位只是「不知道」的显式形状，仍然不猜档位。
 ///
 /// 与 Desktop `chip_text`（`frontend/src/app/status_permission_chip.rs`）同一口径，
 /// 只去掉本地化标签（TUI 一贯显示线格式）：
 /// - 意图与生效相同 → 单值；
 /// - 不同 → `意图→生效`（服务端允许意图高于生效，两个都要显示，否则用户以为切换没生效）；
 /// - 没有意图 → 生效档；
-/// - 两者都不知道 → 不显示（**不**拿 `permission_level_default` 顶替：那是「没意图时会
+/// - 两者都不知道 → `None`（**不**拿 `permission_level_default` 顶替：那是「没意图时会
 ///   落到哪」，不是「此刻是哪」）。
 ///
 /// `effective` 该传什么由 [`super::permission_intent::status_values`] 决定 —— 不是所有
