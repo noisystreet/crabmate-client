@@ -1,6 +1,6 @@
 # 多端 Client 共用逻辑抽取（规划）
 
-> **状态**：S1–S4 **已落地**；hash 交接键名、S5 health JSON 子集、**斜杠名字表**、**端点路径常量（`paths`）**、**通用 HTTP 错误文案（`messages`）** 均已落地；**S6（SSE / AG-UI 纯解析下沉）S6a–S6e 已落地**（S6a `prompt_tokens`、S6b `sse_dispatch`、S6c `ag_ui_parser`、S6d TUI 分类器适配器、S6e 帧切分，见 §4.11 / §6）；**S7a（chat body 可选块取值规则）已落地**（见 §4.12 / §6）；**S11（上下文用量口径）已落地**（见 §4.15）；**S12（权限等级词表）已落地**（仅词表与路径构造，见 §4.9 / §4.16）  
+> **状态**：S1–S4 **已落地**；hash 交接键名、S5 health JSON 子集、**斜杠名字表**、**端点路径常量（`paths`）**、**通用 HTTP 错误文案（`messages`）** 均已落地；**S6（SSE / AG-UI 纯解析下沉）S6a–S6e 已落地**（S6a `prompt_tokens`、S6b `sse_dispatch`、S6c `ag_ui_parser`、S6d TUI 分类器适配器、S6e 帧切分，见 §4.11 / §6）；**S7a（chat body 可选块取值规则）已落地**（见 §4.12 / §6）；**S11（上下文用量口径）已落地**（见 §4.15）；**S12（权限等级词表）已落地**（仅词表与路径构造，见 §4.9 / §4.16）；**跨端键位表 `keymap`（#649）已落地**（意图 / 分组 / 端 / 键位，见 §3 与 §12）  
 > **范围**：`frontend`（WASM）、`crabmate-connect`（Desktop/Android 壳）、`crabmate-tui`（远程终端）之间的重复逻辑（原 `crabmate-tui-core` 已并入 `crabmate-tui` `src/serve/`，见 §2 注记）  
 > **关联**：[remote_cli_tui.md](./remote_cli_tui.md)、[tauri_gui_mvp_design.md](./tauri_gui_mvp_design.md)、[contract_pin.md](./contract_pin.md)、产品面对照 [client_capability_matrix.md](./client_capability_matrix.md)；Server [`client_shell_split.md`](https://github.com/noisystreet/CrabMate/blob/main/docs/design/client_shell_split.md)
 
@@ -67,6 +67,22 @@ frontend & tui (serve/) ──┴── crabmate（protocol feature；crates.io 
 已有行带着该 cid 就原样返回，否则插一行并绑定，所以每轮都可以无脑触发）。Web 侧的 `ensure_at_least_one`
 属同一族但时机不同（加载空桶时补一条空白行），本次未合并。
 
+**2026-12**：跨端快捷键的**键位**下沉为 `crabmate-client-api::keymap`（#649）。此前本文 §12 把
+「键位」列为「各端自有」，代价是 Desktop 设置页的「快捷键」段落到 2026-12 仍只写着
+`Esc` / `End` / `Tab` 三条 —— 它是一段手写 i18n 文案，与 `app/lane_hotkeys.rs` /
+`app/layout_toggle_hotkey.rs` / `app_shell_effects/ide_hotkeys.rs` 里的真实绑定早已脱钩，
+而 TUI 一侧有 `hotkey_docs.rs` 的穷尽 match 守着（加变体不补措辞编译不过）。共享层只收
+「意图 + 键位 + 分组 + 端」四件事：**事件类型**（crossterm / `web_sys`）与**措辞**
+（TUI 中文常量 / Desktop `i18n`）仍留端 —— 收事件类型会把 crossterm 拖进 WASM 依赖图，
+而 `web_sys` 被 `check-boundaries.sh` 明令禁止；措辞一端一个语言环境，且终端有独占条目
+（滚轮、退格关预览），根本没有 Web 对应物。
+同键不同义靠 `Scope` 区分（`Ctrl+W` 在 Chat 是「进工作区树」、在 Editor 是「关标签」），
+同义不同键落在同一 `Intent` 的两行上（换行：TUI `Alt+Enter`、Desktop `Shift+Enter`，
+因为终端收不到 `Shift+Enter`）。
+分组名同源但**不等数**：`Scope` 比 TUI 的 `HotkeyGroup` 多一组 `SessionList` —— 删会话要求
+「焦点在列表」而不是「焦点在对话区」（塞进 `Chat` 会让输入框里按 `Delete` 变成删会话），
+说明页把它并进「对话」显示即可，分发不能合并。
+
 ---
 
 ## 3. 拟建布局
@@ -110,6 +126,7 @@ frontend/                # wasm fetch 适配器 + UI；S1–S4 已用 client-api
 | `client_llm_presets`（S10） | LLM 网关预设表（7 条 `id`+`url`）+ URL→id / 下标 / 显示名投影；`server` 必在首项、`custom` 必在末项为不变量 |
 | `context_axis`（S11） | 上下文用量口径：`ContextAxis`（`used` / `fixed` / `raw_cap` / `baseline_estimate`）、固定开销拆分、`ContextUsedWatermark`（滚动水位 + 压缩回落）、紧凑 token 文本、告警阈值 |
 | `permission`（S12） | 五档权限等级线格式词表（`LEVELS`）、默认档（`DEFAULT_LEVEL`）、钳制展示顺序（`CLAMP_ORDER`）与 `normalize_level` 归一；**不含**任何等级比较 / 钳制规则（判定在 serve） |
+| `keymap`（#649） | 跨端快捷键的**键位契约**：`Intent`（动作）/ `Scope`（在哪儿按，含「列表焦点」）/ `Surface`（哪些端）/ `Chord`（归一化键位，精确匹配修饰键）与 `BINDINGS` 表、`lookup` / `bindings_for`；**不含**事件类型（crossterm / `web-sys`）与措辞（各端自备 i18n），见 §12 |
 
 ---
 
@@ -661,7 +678,7 @@ pub fn tool_display_line(input: &ToolDisplayInput<'_>) -> Option<String>;
 |---|---|
 | 命令集（`Head`）、usage 签名、显示顺序 | `help::ENTRIES` + `entries(Surface)`，按 `slash_caps` 过滤 |
 | 摘要文本 | 共享层给中文；Desktop 用既有 i18n 覆盖同 `head`，缺翻译回落中文 |
-| 键位 | 各端自有（TUI 在 `hotkey_docs`；Web 键位不同） |
+| 键位 | `keymap`（#649）：`BINDINGS` 是两端**唯一**的键位来源（意图 + 键位 + 分组 + 端），`/help` 与设置页的「快捷键」只提供措辞 |
 | 端独占命令 | 各端补（TUI 的 `/lane` 子命令细节；Web 的 `/api-base` / `/api-key` / `/clear`） |
 | 区域操作 | TUI 是键盘导航，Web 是鼠标，没有共同形态 |
 
