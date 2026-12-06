@@ -56,14 +56,30 @@ impl LaneApp<'_> {
             .send(WorkerJob::RefreshWorkspace { keep, generation })
             .is_err()
         {
-            // worker 已退出：回滚在途标记，否则后续 `r` 会被去重逻辑永久吞掉。
-            // 期限也要一起撤：留着它会在 45 s 后再报一次「超时没回包」，而真正的原因
-            //（worker 没了）上一行已经说过了。
-            self.st.ws_root_pending = false;
-            self.st.ws_root_deadline = None;
+            // worker 已退出：走 `ws_root_failed` 而不是手写 `pending = false` ——
+            // 手写那版会留下一个**没人拉、也没人说为什么**的侧栏（`（未加载 · r 重试）`），
+            // 用户读到的是「没发生过」。`ws_root_failed` 一并撤期限并（没就绪时）把原因写进
+            // 侧栏，那一格从此不再是死角。
+            self.st.ws_root_failed("worker 已退出");
             self.st
                 .push_line(LineKind::System, "刷新工作区失败：worker 已退出");
         }
+    }
+
+    /// 侧栏停在「（未加载 · r 重试）」时自己补一次根拉取。
+    ///
+    /// 那一格的语义是「没人拉过」，可它也可能是**拉过但被静默清空**的残留 —— 后者以前只有
+    /// 用户手按 `r` 能救。程序自己有能力做同一件事，就让程序做。
+    ///
+    /// **不会变成请求风暴**：发出即 `ws_root_pending = true`（那一格立刻不成立），此后只有
+    /// 三种结局 —— 成功（`ws_ready`）/ 失败（写 `ws_root_err`）/ 取消或超期（同样写 reason），
+    /// 三条都离开这一格。只有「有人又把状态清成空的」才会再补一次，而那本身就是要修的异常。
+    pub(super) fn self_heal_ws_root(&mut self) {
+        if !self.st.ws_root_never_fetched() {
+            return;
+        }
+        self.st.ws_begin_root_fetch();
+        self.refresh_workspace(false);
     }
 
     /// 根目录列表结果：`keep` 时保留展开态并重拉子目录，否则整体重置。
@@ -104,3 +120,9 @@ impl LaneApp<'_> {
         }
     }
 }
+
+// 「侧栏未加载」那一格的自愈与 send 失败原因：另置文件（本文件与 `workspace_tree.rs`
+// 都贴着 920 行门禁）。
+#[cfg(test)]
+#[path = "ws_liveness_tests.rs"]
+mod liveness_tests;

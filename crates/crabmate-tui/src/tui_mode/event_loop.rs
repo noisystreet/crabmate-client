@@ -209,6 +209,8 @@ impl TuiApp<'_> {
             }
             // 根目录兜底期限：worker 无声无息死掉时在这里平账（见 `check_ws_deadlines`）。
             self.check_ws_deadlines();
+            // 侧栏停在「（未加载 · r 重试）」时自己补一次（见 `heal_ws_roots`）。
+            self.heal_ws_roots();
             // 回合结束后的会话刷新在这里收敛：各 lane 只置意图位，按窗口合并再发
             // （issue #349）。先发请求、再画当前状态。
             self.flush_session_refresh(Instant::now());
@@ -285,6 +287,20 @@ impl TuiApp<'_> {
         let now = Instant::now();
         for lane in self.lanes.iter_mut() {
             lane.check_ws_root_deadline(now);
+        }
+    }
+
+    /// 侧栏停在「（未加载 · r 重试）」的 lane 自己补一次根拉取。
+    ///
+    /// 与 [`Self::check_ws_deadlines`] 管的是**两个不同的坑**，别混：那边防「回包永远不会来」
+    /// （那个洞有期限兜着，且刻意不自动重发）；这边防「谁都没在拉、也没留下原因」——
+    /// 那一格的文案说「没人拉过」，可它也可能是某次清空留下的残骸，而用户唯一能做的是手按
+    /// `r`。重发的安全性由 `self_heal_ws_root` 自己保证（发出即离开那一格）。
+    ///
+    /// 扫**全部** lane：后台 lane 同样有侧栏，切过去不该看到一片死格。
+    fn heal_ws_roots(&mut self) {
+        for lane in self.lanes.iter_mut() {
+            lane.self_heal_ws_root();
         }
     }
 
