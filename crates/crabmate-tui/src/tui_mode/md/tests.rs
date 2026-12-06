@@ -5,7 +5,7 @@
 
 use ratatui::style::Color;
 
-use super::md_links::link_style;
+use super::links::link_style;
 use super::*;
 use unicode_width::{UnicodeWidthChar, UnicodeWidthStr};
 

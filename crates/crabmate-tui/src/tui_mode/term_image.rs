@@ -21,7 +21,7 @@
 //!    退回半块；确知已开 `allow-passthrough` 可用 `CM_TUI_IMAGE=kitty` 强制。
 //! 2. 探测结果目前只被 `/background` 消费：`Kitty` 走真像素，其余档退到「每格
 //!    底色」（不依赖终端协议）。transcript 里的 Markdown 图片**仍**降级成
-//!    `[图] alt` 文本（见 `md_image.rs`），不走本模块。
+//!    `[图] alt` 文本（见 `md/inline_image.rs`），不走本模块。
 //!
 //! 颜色深度判定与 [`super::palette`] 共用 [`color_depth`]，避免两处各判一次真彩而漂移。
 
