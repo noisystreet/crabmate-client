@@ -4,20 +4,17 @@
 //! 拆分出本模块以控制 `mod.rs` 单文件行数（fn-nloc 门禁 ≤ 920）与函数复杂度。
 
 // 非回合 job 的取消封装单独成文件：本模块贴着 920 行上限。
-// `#[path]` 与 `settings_panel.rs` 拆子模块的写法一致（`worker.rs` 的子模块默认会去
-// `worker/` 目录找，这里不想为两个函数新开一层目录）。
-#[path = "worker_cancel.rs"]
-mod worker_cancel;
+// 子模块按文件位置解析：早期用 `#[path]` 把 cancel / sink / dispatch 留在平铺层，
+// 理由是「不想为两个函数新开一层目录」；#644 目录化后它们进了 `worker/`，`#[path]` 随之删除。
+mod cancel;
 
 // 全屏 sink（流事件 → UI 事件）也单独成文件：本模块贴着 920 行上限。
-#[path = "worker_sink.rs"]
-mod worker_sink;
+mod sink;
 // job 分派表（`WorkerJob` → 执行器 + 每个 job 的中断终局键）也单独成文件：
 // 本模块贴着 920 行上限，而那张表随 job 数量线性增长。
-#[path = "worker_dispatch.rs"]
-mod worker_dispatch;
+mod dispatch;
 
-use self::worker_sink::UiSink;
+use self::sink::UiSink;
 
 use std::sync::mpsc::{self, Sender};
 use std::sync::{Arc, Mutex};
@@ -39,9 +36,9 @@ use crate::serve::{
     WorkspaceProjectsData, WorkspaceSetError, run_chat_stream_sink,
 };
 
-use self::worker_dispatch::dispatch;
-// `pub(super)`：`interrupt.rs` 与 `worker_cancel.rs` 都靠 `super::InterruptKey` 取它。
-pub(super) use self::worker_dispatch::InterruptKey;
+use self::dispatch::dispatch;
+// `pub(super)`：`interrupt.rs` 与 `cancel.rs` 都靠 `super::InterruptKey` 取它。
+pub(super) use self::dispatch::InterruptKey;
 use super::approve::{APPROVAL_WAIT, ApprovalPrompt, OverlayApprovalGate};
 use super::inbound::Inbound;
 use super::serve_defaults::ServeDefaults;
@@ -620,8 +617,8 @@ mod tests {
     use std::time::{Duration, Instant};
 
     use super::super::test_support::test_client_at;
-    // dispatch 搬去 `worker_dispatch` 后，这两条取消用例仍直接验证 `run_cancellable`。
-    use super::worker_cancel::run_cancellable;
+    // dispatch 搬去 `worker/dispatch.rs` 后，这两条取消用例仍直接验证 `run_cancellable`。
+    use super::cancel::run_cancellable;
     use super::*;
     use crossterm::event::{MouseButton, MouseEventKind};
 

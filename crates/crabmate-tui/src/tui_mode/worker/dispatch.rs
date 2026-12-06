@@ -13,7 +13,7 @@ use tokio::runtime::Runtime;
 
 use crate::serve::ServeClient;
 
-use super::worker_cancel::run_cancellable;
+use super::cancel::run_cancellable;
 use super::{JobCancel, LaneTx, WorkerJob, run_turn_job};
 use crate::tui_mode::worker_jobs::{
     job_config_reload, job_conv_branch, job_conversation_history, job_export_conversation,
