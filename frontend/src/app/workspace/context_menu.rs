@@ -121,7 +121,7 @@ pub fn begin_workspace_inline_create(
 ) {
     chrome.context_menu.set(None);
     if !parent_rel.is_empty() {
-        crate::workspace_tree::ensure_workspace_dir_open(
+        crate::app::workspace::tree::ensure_workspace_dir_open(
             parent_rel.clone(),
             subtree_expanded,
             subtree_cache,
@@ -139,7 +139,7 @@ pub fn begin_workspace_inline_create(
 /// 右键「重命名」：在原文件行位置进入行内改名（仅文件）。
 pub fn begin_workspace_inline_rename(from_rel: String, chrome: WorkspaceTreeChromeSignals) {
     chrome.context_menu.set(None);
-    let parent_rel = crate::workspace_tree::workspace_parent_rel(from_rel.as_str());
+    let parent_rel = crate::app::workspace::tree::workspace_parent_rel(from_rel.as_str());
     chrome.pending_create.set(Some(WorkspacePendingCreate {
         parent_rel,
         kind: WorkspaceInlineCreateKind::File,
@@ -250,14 +250,14 @@ fn save_open_menu_entry_to_device(
     let is_dir = anchor.target_is_dir || anchor.target_rel.is_none();
     menu.set(None);
     if is_dir {
-        crate::workspace_fs_ops::spawn_save_workspace_dir_to_device(
+        crate::app::workspace::fs_ops::spawn_save_workspace_dir_to_device(
             rel,
             locale,
             workspace_err,
             actions.get_value(),
         );
     } else {
-        crate::workspace_fs_ops::spawn_save_workspace_file_to_device(
+        crate::app::workspace::fs_ops::spawn_save_workspace_file_to_device(
             rel,
             locale,
             workspace_err,
@@ -319,7 +319,7 @@ fn confirm_and_delete_from_menu(
         {
             return;
         }
-        crate::workspace_fs_ops::spawn_delete_workspace_entry(
+        crate::app::workspace::fs_ops::spawn_delete_workspace_entry(
             rel,
             is_dir,
             locale,

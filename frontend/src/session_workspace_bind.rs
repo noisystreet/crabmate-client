@@ -49,7 +49,7 @@ pub fn spawn_apply_session_bound_workspace(
         ws.workspace_set_busy.set(true);
         match crate::api::post_workspace_set(Some(path.clone()), loc).await {
             Ok(_) => {
-                crate::workspace_shell::reload_workspace_panel(
+                crate::app::workspace::shell::reload_workspace_panel(
                     ws.workspace_loading,
                     ws.workspace_err,
                     ws.workspace_path_draft,

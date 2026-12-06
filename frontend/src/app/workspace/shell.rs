@@ -11,10 +11,10 @@ use leptos_dom::helpers::WindowListenerHandle;
 use leptos_dom::helpers::window_event_listener;
 
 use crate::api::{WorkspaceData, fetch_workspace};
+use crate::app::workspace::context_menu::WorkspaceTreeRefreshHint;
 use crate::app_prefs::{SidePanelView, clamp_side_width_for_viewport};
 use crate::i18n::Locale;
 use crate::icon::Icon;
-use crate::workspace_context_menu::WorkspaceTreeRefreshHint;
 
 /// 并发 `GET /workspace` 的世代号：新刷新递增，仅「仍为最新」的异步结果写回 UI，避免首屏多路刷新互相覆盖造成路径闪烁。
 static WORKSPACE_PANEL_FETCH_GEN: AtomicU32 = AtomicU32::new(0);
@@ -264,7 +264,7 @@ pub async fn refresh_workspace_panel_after_mutation(
     if let Some(deleted_rel) = hint.deleted_rel.as_deref() {
         let mut expanded = workspace_subtree_expanded.get_untracked();
         let mut cache = workspace_subtree_cache.get_untracked();
-        crate::workspace_tree::workspace_prune_subtree_state(
+        crate::app::workspace::tree::workspace_prune_subtree_state(
             &mut expanded,
             &mut cache,
             deleted_rel,
@@ -274,7 +274,10 @@ pub async fn refresh_workspace_panel_after_mutation(
     }
 
     workspace_subtree_expanded.update(|expanded| {
-        crate::workspace_tree::workspace_expand_ancestor_dirs(expanded, hint.parent_rel.as_str());
+        crate::app::workspace::tree::workspace_expand_ancestor_dirs(
+            expanded,
+            hint.parent_rel.as_str(),
+        );
     });
 
     match fetch_workspace(&crate::api::connection_scope::active_holder(), None, locale).await {

@@ -15,9 +15,9 @@ use crate::session_ops::SessionContextAnchor;
 pub struct ShellEscapeSignals {
     pub session_context_menu: RwSignal<Option<SessionContextAnchor>>,
     pub workspace_context_menu:
-        RwSignal<Option<crate::workspace_context_menu::WorkspaceContextAnchor>>,
+        RwSignal<Option<crate::app::workspace::context_menu::WorkspaceContextAnchor>>,
     pub workspace_pending_create:
-        RwSignal<Option<crate::workspace_context_menu::WorkspacePendingCreate>>,
+        RwSignal<Option<crate::app::workspace::context_menu::WorkspacePendingCreate>>,
     pub sidebar_rail_ctx_menu: RwSignal<Option<(f64, f64)>>,
     pub chat_find_panel_open: RwSignal<bool>,
     pub ide_chrome: IdeChromeSignals,

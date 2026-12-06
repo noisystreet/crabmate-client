@@ -6,11 +6,11 @@ use std::rc::Rc;
 
 use crate::app::github_embed_page::{github_repo_can_open, try_open_github_embed_from_repo};
 use crate::app::settings::page::{SettingsSection, navigate_to_settings};
+use crate::app::workspace::shell::begin_side_column_resize;
 use crate::app_prefs::SidePanelView;
 use crate::chat_session_state::ChatStreamBusyMemos;
 use crate::i18n::{self, Locale};
 use crate::icon::{Icon, icon_chevron_down};
-use crate::workspace_shell::begin_side_column_resize;
 
 use crate::app::shell::status::bar::StatusRunDotButton;
 use crate::app::shell::status::tasks_state::StatusTasksSignals;

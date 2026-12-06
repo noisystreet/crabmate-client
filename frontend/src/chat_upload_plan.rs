@@ -8,7 +8,7 @@
 
 /// 与 Server `upload_max_single_bytes` 的图片分支对齐（8 MiB）。
 ///
-/// 注意它**不是** [`crate::workspace_file_drop::WORKSPACE_UPLOAD_MAX_BYTES`]（16 MiB）：
+/// 注意它**不是** [`crate::app::workspace::file_drop::WORKSPACE_UPLOAD_MAX_BYTES`]（16 MiB）：
 /// 那条路写的是 `/workspace/file/raw`，与 `/upload` 是两套限制，别互相抄。
 pub(crate) const CHAT_IMAGE_MAX_BYTES: u64 = 8 * 1024 * 1024;
 

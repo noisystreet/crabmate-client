@@ -3,8 +3,8 @@
 use leptos::prelude::*;
 
 use super::composer_image_upload::enqueue_chat_image_uploads;
+use crate::app::workspace::tree::CRABMATE_WS_REL_MIME;
 use crate::i18n::{self, Locale};
-use crate::workspace_tree::CRABMATE_WS_REL_MIME;
 
 /// 将绝对 `file://` URI（或本机绝对路径）剥成相对当前工作区根的路径。
 #[must_use]

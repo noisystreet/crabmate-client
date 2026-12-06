@@ -4,11 +4,11 @@
 use leptos::prelude::*;
 use std::sync::Arc;
 
-use crate::i18n::{self, Locale};
-use crate::workspace_context_menu::{
+use crate::app::workspace::context_menu::{
     WorkspaceContextMenuActions, WorkspaceContextMenuLayer, WorkspaceTreeChromeSignals,
 };
-use crate::workspace_tree::{WorkspaceFilesystemTree, WorkspaceFilesystemTreeInput};
+use crate::app::workspace::tree::{WorkspaceFilesystemTree, WorkspaceFilesystemTreeInput};
+use crate::i18n::{self, Locale};
 
 use crate::app::workspace::panel_state::WorkspacePanelSignals;
 
@@ -36,7 +36,7 @@ fn WorkspaceSideCardLoaded(
     on_file_single_click: StoredValue<Arc<dyn Fn(String) + Send + Sync>>,
     ctx_actions: StoredValue<WorkspaceContextMenuActions>,
 ) -> impl IntoView {
-    let blank_press = crate::workspace_tree_press::build_workspace_blank_press_handlers(
+    let blank_press = crate::app::workspace::tree_press::build_workspace_blank_press_handlers(
         ws.workspace_context_menu,
     );
     let on_contextmenu = blank_press.on_contextmenu;

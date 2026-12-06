@@ -7,8 +7,8 @@ use gloo_timers::callback::Timeout;
 use leptos::prelude::*;
 use wasm_bindgen::JsCast;
 
+use crate::app::workspace::context_menu::WorkspaceContextAnchor;
 use crate::session_ops::clamp_session_ctx_menu_pos;
-use crate::workspace_context_menu::WorkspaceContextAnchor;
 
 const LONG_PRESS_MS: u32 = 480;
 const MOVE_CANCEL_PX: f64 = 14.0;

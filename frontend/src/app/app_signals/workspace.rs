@@ -38,9 +38,9 @@ pub struct WorkspaceSignals {
     /// 递增以触发 `GET /user-data/prefs`（首启为 1；失败重试时 +1）。
     pub user_prefs_reload_nonce: RwSignal<u64>,
     pub workspace_context_menu:
-        RwSignal<Option<crate::workspace_context_menu::WorkspaceContextAnchor>>,
+        RwSignal<Option<crate::app::workspace::context_menu::WorkspaceContextAnchor>>,
     pub workspace_pending_create:
-        RwSignal<Option<crate::workspace_context_menu::WorkspacePendingCreate>>,
+        RwSignal<Option<crate::app::workspace::context_menu::WorkspacePendingCreate>>,
 }
 
 impl WorkspaceSignals {
