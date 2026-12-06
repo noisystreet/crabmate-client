@@ -10,6 +10,7 @@ use crate::app::chat::upload_src::relative_auth_image_src;
 use crate::i18n::{self, Locale};
 
 use crabmate::cm_api_contract::StatusShellView;
+use crabmate::cm_api_contract::workspace::{WorkspaceFileWriteBody, WorkspaceFileWriteResponse};
 use crabmate_client_api::{http_error_text, paths};
 
 use super::browser::{
@@ -135,24 +136,16 @@ pub async fn fetch_workspace_file(
     fetch_json("GET", &url, None, loc).await
 }
 
-#[derive(Serialize)]
-struct WorkspaceFileWritePayload {
-    path: String,
-    content: String,
-    #[serde(skip_serializing_if = "std::ops::Not::not")]
-    create_only: bool,
-    #[serde(skip_serializing_if = "std::ops::Not::not")]
-    update_only: bool,
-    #[serde(skip_serializing_if = "std::ops::Not::not")]
-    create_directory: bool,
-    #[serde(skip_serializing_if = "std::ops::Not::not")]
-    parents: bool,
-}
-
-/// `POST /workspace/file` 写入响应。
-#[derive(Debug, Clone, Deserialize)]
-pub struct WorkspaceFileWriteData {
-    pub error: Option<String>,
+/// 序列化 `POST /workspace/file` 的请求体。
+///
+/// 形状直接取契约 `crabmate::cm_api_contract::workspace::WorkspaceFileWriteBody`，
+/// 本仓**不再**自建镜像 —— 手写一份就得跟着契约字段改名/增删同步改，而 frontend 其余
+/// 契约类型（如 `WorkspaceGitStatusResponse`）早就是直接消费契约的。
+///
+/// 差异须知：契约类型的四个 bool 没有 `skip_serializing_if`，`false` 也会显式发出；
+/// 服务端对它们都是 `#[serde(default)]`，缺省与显式 `false` 等价。
+fn workspace_file_write_json(body: &WorkspaceFileWriteBody) -> Result<String, String> {
+    serde_json::to_string(body).map_err(|e| e.to_string())
 }
 
 /// 保存工作区文件（创建或覆盖；与后端 `WorkspaceFileWriteBody` 默认语义一致）。
@@ -172,16 +165,15 @@ pub async fn post_workspace_file_write_opts(
     update_only: bool,
     loc: Locale,
 ) -> Result<(), String> {
-    let body = serde_json::to_string(&WorkspaceFileWritePayload {
+    let body = workspace_file_write_json(&WorkspaceFileWriteBody {
         path,
         content,
         create_only,
         update_only,
         create_directory: false,
         parents: false,
-    })
-    .map_err(|e| e.to_string())?;
-    let r: WorkspaceFileWriteData =
+    })?;
+    let r: WorkspaceFileWriteResponse =
         fetch_json_with_body("POST", "/workspace/file", &body, loc).await?;
     if let Some(e) = r.error {
         return Err(e);
@@ -263,16 +255,15 @@ async fn post_workspace_dir_via_file_route(
     parents: bool,
     loc: Locale,
 ) -> Result<(), String> {
-    let body = serde_json::to_string(&WorkspaceFileWritePayload {
+    let body = workspace_file_write_json(&WorkspaceFileWriteBody {
         path,
         content: String::new(),
         create_only: false,
         update_only: false,
         create_directory: true,
         parents,
-    })
-    .map_err(|e| e.to_string())?;
-    let r: WorkspaceFileWriteData =
+    })?;
+    let r: WorkspaceFileWriteResponse =
         fetch_json_with_body("POST", "/workspace/file", &body, loc).await?;
     if let Some(e) = r.error {
         return Err(e);
@@ -887,7 +878,8 @@ async fn blob_object_url(resp: Response) -> Option<String> {
 
 #[cfg(test)]
 mod tests {
-    use super::http_error_detail_from_body;
+    use super::{http_error_detail_from_body, workspace_file_write_json};
+    use crabmate::cm_api_contract::workspace::WorkspaceFileWriteBody;
 
     #[test]
     fn http_error_detail_truncates_utf8_safely() {
@@ -896,5 +888,31 @@ mod tests {
 
         assert!(detail.ends_with('…'));
         assert!(detail.is_char_boundary(detail.len()));
+    }
+
+    /// 契约类型没有 `skip_serializing_if`，所以四个 bool 即使为 `false` 也会显式发出。
+    ///
+    /// 这是改用契约类型后唯一可见的差异（服务端对它们是 `#[serde(default)]`，
+    /// 缺省与显式 `false` 等价）。钉住它，免得以后有人把「报文里多了
+    /// `create_only:false`」当成回归去「修」。
+    #[test]
+    fn file_write_body_serializes_flags_explicitly() {
+        let json = workspace_file_write_json(&WorkspaceFileWriteBody {
+            path: "src/lib.rs".to_string(),
+            content: "fn main() {}".to_string(),
+            create_only: false,
+            update_only: true,
+            create_directory: false,
+            parents: false,
+        })
+        .expect("序列化不应失败");
+        let v: serde_json::Value = serde_json::from_str(&json).expect("应为合法 JSON");
+
+        assert_eq!(v["path"], "src/lib.rs");
+        assert_eq!(v["content"], "fn main() {}");
+        assert_eq!(v["update_only"], true);
+        assert_eq!(v["create_only"], false);
+        assert_eq!(v["create_directory"], false);
+        assert_eq!(v["parents"], false);
     }
 }

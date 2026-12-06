@@ -63,6 +63,8 @@ On release: move `[Unreleased]` entries into a new version section and tag (e.g.
 
 ### Changed
 
+- **Workspace file writes use the contract request type; the hand-written mirror is gone.**
+
 - **Workspace-tree pure rules move into `domain/workspace.rs`; the duplicated error entry is gone.**
 
 - **`frontend/src` root modules move into `app/` domains; the root shrinks 57 → 26.**
