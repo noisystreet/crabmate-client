@@ -21,7 +21,6 @@ use super::ws_sidebar::{sessions_content, workspace_content};
 
 // 浮层（审批 / 设置面板）拆到 `overlay.rs`：它们自成一套模板，也把本文件的行数
 // 从 920 门禁线附近拉开，给后续 B4 / B5 的改动留余量。
-#[path = "overlay.rs"]
 pub(super) mod overlay;
 use overlay::render_approval_overlay;
 // 面板内容必须按弹层内宽生成（否则居中后错位），所以把同一个矩形计算暴露给
@@ -49,20 +48,17 @@ const MAX_COMPOSER_ROWS: usize = 4;
 // `StatusInfo`（状态栏 / 状态栈的显示快照）单独成文件：它是纯数据 + 口径文档，与「怎么画」
 // 无关；而 `render.rs` 正贴着 920 行的文件门禁 —— `ws` 段（#425）加一个字段就撞线。
 // `pub use` 保持 `render::StatusInfo` 这条既有路径不变，调用点零改动。
-#[path = "status_view.rs"]
 mod status_view;
 pub use status_view::StatusInfo;
 
 // `BodyRow`（物理行 + 链接热区）单独成文件：`render.rs` 贴着 920 行文件门禁，
 // 而它只是数据结构与命中查询，与「怎么画」关系松散（与下面的 `prefix` 同一手法）。
-#[path = "body_row.rs"]
 mod body_row;
 pub use body_row::BodyRow;
 
 // 前缀（文本 / 显示列数 / 配色）单独成文件：前缀文本同时是折行预算的一部分，三件事
 // 必须一起改。与 `overlay` 同一布局（`#[path]` 子模块），`mod.rs` 不必为此多一行 ——
 // 它已贴着 920 行文件门禁。
-#[path = "prefix.rs"]
 mod prefix;
 pub(crate) use prefix::{TOOL_PROGRESS_MARK, prefix_for, prefix_style, prefix_width};
 // 这两个只被 `render_tests` 直接引用（生产路径经 `prefix_for` 间接用到），故只在测试
@@ -888,23 +884,19 @@ pub(super) fn render_input(frame: &mut Frame, st: &UiState, area: Rect, cursor_a
 }
 
 #[cfg(test)]
-#[path = "render_tests.rs"]
 mod tests;
 
 // 颜色级断言单独成文件：`render_tests.rs` 已 859 行，且按关注点分开
 // （结构与宽度的说不该和 buffer 颜色的混在一处）。
 #[cfg(test)]
-#[path = "render_color_tests.rs"]
 mod color_tests;
 
 // 系统行的前缀 / 配色断言：`render_tests.rs` 叠上 #410 的链接热区测试后已到 912 行，
 // 再放这三支就顶过 920 行门禁，故按关注点再拆一个文件（与 `color_tests` 同一手法）。
 #[cfg(test)]
-#[path = "render_system_tests.rs"]
 mod system_tests;
 
 // 左栏**过滤态**的断言（issue #423）：标题条数 / 过滤词 / 无匹配占位行 / 提示行切换。
 // `render_tests.rs` 早已贴着门禁，故与上面两支同一手法再拆一个文件。
 #[cfg(test)]
-#[path = "render_filter_tests.rs"]
 mod filter_tests;
