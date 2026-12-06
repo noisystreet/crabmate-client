@@ -2,6 +2,10 @@
 //!
 //! 抽成独立模块有两个理由：一是把「哪些请求必须排队」和「哪些可以并发」分开写清楚，
 //! 二是压住 `mod.rs` 的行数（fn-nloc 门禁 ≤920）。
+//!
+//! 覆盖三条只读路径：展开子目录（`fetch_ws_dir`）、打开文件（`fetch_ws_file`）、
+//! **刷新工作区根**（`refresh_ws_root`）。最后一条原先漏在 worker 队列里，于是回合进行中
+//! 按 `r` 毫无反应 —— 与目录 / 文件是同一类退化，只是触发频率更低（#658）。
 
 use super::LaneApp;
 use super::state::LineKind;
@@ -79,6 +83,52 @@ impl LaneApp<'_> {
                 result,
             });
         });
+        true
+    }
+
+    /// 拉取工作区**根**目录列表（`GET /workspace`），与目录展开 / 文件查看同一条直发路径。
+    ///
+    /// `keep` = 保留已展开目录与光标（用户手动 `r` 刷新）；`false` = 整体重置。
+    ///
+    /// 为什么也走直发：根刷新是一次纯读 GET，排进 worker 就排在回合的 SSE 后面 —— 那条流
+    /// 能跑几分钟，期间按 `r` / 变更后自动刷新全都毫无反应（#658）。原先只有目录与文件
+    /// 挪出了队列，根刷新漏在外面。
+    ///
+    /// 返回 `false` = 没能发起（worker 已退出，或不在 runtime 里且通道断了）。
+    /// 无 runtime 时（单测）退回 worker 队列：那里没有并发回合，串行不会有可观察差异，
+    /// 而 `ws_liveness_tests` 正是靠这条路径的 job 通道断言「发了一次」。
+    ///
+    /// 回包带发起时的 `generation`：并发之后顺序不定，切过工作区就把这份结果丢掉。
+    pub(super) fn refresh_ws_root(&mut self, keep: bool) -> bool {
+        let generation = self.st.ws_generation;
+        if let Ok(handle) = tokio::runtime::Handle::try_current() {
+            let client = self.client.clone().into_owned();
+            let out = LaneTx::new(self.id, self.tx.clone());
+            handle.spawn(async move {
+                let result = fetch_workspace_dir(&client, None)
+                    .await
+                    .map_err(|e| e.to_string());
+                let _ = out.send(UiEvent::Workspace {
+                    result,
+                    keep,
+                    generation,
+                });
+            });
+            return true;
+        }
+        if self
+            .job_tx
+            .send(WorkerJob::RefreshWorkspace { keep, generation })
+            .is_err()
+        {
+            // worker 已退出：走 `ws_root_failed` 而不是手写 `pending = false` ——
+            // 手写那版会留下一个**没人拉、也没人说为什么**的侧栏（`（未加载 · r 重试）`），
+            // 用户读到的是「没发生过」。
+            self.st.ws_root_failed("worker 已退出");
+            self.st
+                .push_line(LineKind::System, "刷新工作区失败：worker 已退出");
+            return false;
+        }
         true
     }
 }

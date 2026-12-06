@@ -45,6 +45,8 @@ On release: move `[Unreleased]` entries into a new version section and tag (e.g.
 
 ### Fixed
 
+- **The TUI refreshes its workspace root during a turn instead of queueing behind it.**
+
 - **TUI no longer bounces back to a new session when a session's history fails to load.**
 
 - **TUI's workspace sidebar refetches itself instead of sitting on the bare `r` hint.**

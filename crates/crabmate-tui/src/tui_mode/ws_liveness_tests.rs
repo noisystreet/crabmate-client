@@ -102,3 +102,32 @@ fn a_loaded_tree_is_never_refetched_by_the_heal_path() {
     assert!(!app.st.ws_root_pending);
     assert!(job_rx.try_recv().is_err(), "不必补发");
 }
+
+/// 有 tokio runtime 时（= 生产路径）根刷新**不再**进 worker 队列，改为直发。
+///
+/// 这条钉的是 #658：队列版本会把根刷新排进回合的 SSE 后面，那条流能跑几分钟，期间按 `r`
+/// 与「变更后自动刷新」全都毫无反应。目录展开与打开文件早就是直发，只有根刷新漏着。
+///
+/// 断言方式是「`job_tx` 的接收端收不到东西」——直发路径经过 `handle.spawn`，不碰这条通道。
+#[test]
+fn root_refresh_skips_the_job_queue_when_a_runtime_is_present() {
+    let client = test_client();
+    let mut prefs = test_prefs();
+    let (job_tx, job_rx) = mpsc::channel();
+    let rt = tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()
+        .expect("测试用 runtime");
+
+    rt.block_on(async {
+        let mut app = lane(&client, &mut prefs, job_tx);
+        app.st.ws_begin_root_fetch();
+        app.refresh_workspace(false);
+
+        assert!(
+            job_rx.try_recv().is_err(),
+            "有 runtime 就该直发，不得再排进 worker 队列"
+        );
+        assert!(app.st.ws_root_pending, "在途标记仍由发起方设置，回包时才清");
+    });
+}

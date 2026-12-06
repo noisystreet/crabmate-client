@@ -5,7 +5,7 @@
 
 use super::LaneApp;
 use super::state::{Focus, LineKind};
-use super::worker::{UiEvent, WorkerJob};
+use super::worker::UiEvent;
 use crate::serve::WorkspaceDirData;
 
 impl LaneApp<'_> {
@@ -47,23 +47,13 @@ impl LaneApp<'_> {
 
     /// 拉取根目录列表；`keep` 为 true 时保留已展开目录与光标（用户手动 `r` 刷新）。
     ///
-    /// 发起时把当前的 `ws_generation` 一起交给 worker：根结果也可能晚到（切根前发出的
-    /// 那次），回来时由 [`Self::on_workspace_root`] 的门控丢掉过期的。
+    /// 实际发射在 [`Self::refresh_ws_root`]：与目录展开 / 文件查看同一条**直发**路径，
+    /// 不再排进 worker 队列 —— 否则回合的 SSE 期间按 `r` 毫无反应（#658）。
+    ///
+    /// 发起时把当前的 `ws_generation` 一起带出去：根结果也可能晚到（切根前发出的那次），
+    /// 回来时由 [`Self::on_workspace_root`] 的门控丢掉过期的。
     pub(super) fn refresh_workspace(&mut self, keep: bool) {
-        let generation = self.st.ws_generation;
-        if self
-            .job_tx
-            .send(WorkerJob::RefreshWorkspace { keep, generation })
-            .is_err()
-        {
-            // worker 已退出：走 `ws_root_failed` 而不是手写 `pending = false` ——
-            // 手写那版会留下一个**没人拉、也没人说为什么**的侧栏（`（未加载 · r 重试）`），
-            // 用户读到的是「没发生过」。`ws_root_failed` 一并撤期限并（没就绪时）把原因写进
-            // 侧栏，那一格从此不再是死角。
-            self.st.ws_root_failed("worker 已退出");
-            self.st
-                .push_line(LineKind::System, "刷新工作区失败：worker 已退出");
-        }
+        let _ = self.refresh_ws_root(keep);
     }
 
     /// 侧栏停在「（未加载 · r 重试）」时自己补一次根拉取。
