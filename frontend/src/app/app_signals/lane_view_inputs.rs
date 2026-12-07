@@ -26,6 +26,7 @@ use super::super::context_usage_page::ContextUsagePageViewInput;
 use super::super::settings::page::{SettingsPageFormSignals, SettingsPageViewInput};
 use super::super::workspace::browser_pick_modal::WorkspaceBrowserPickModalSignals;
 use super::super::workspace::clone_modal::WorkspaceCloneModalSignals;
+use super::super::workspace::context_menu::WorkspaceOpenInEditorSignals;
 use super::super::workspace::project_modal::WorkspaceProjectModalSignals;
 use super::super::workspace::root_actions::WorkspaceRootPickHandle;
 use crate::app::ide::settings_page::IdeSettingsPageViewInput;
@@ -84,6 +85,12 @@ impl LaneRuntime {
             changelist_modal_body: self.signals.modal.changelist_modal_body,
             changelist_fetch_nonce: self.signals.modal.changelist_fetch_nonce,
             changelist_body_ref: self.signals.modal.changelist_body_ref,
+            // #320：与工作区右键 / 工具卡「打开此文件」共用同一组信号（同一条 IDE 布局）。
+            open_in_editor: WorkspaceOpenInEditorSignals {
+                nonce: self.signals.shell_ui.ide_open_file_nonce,
+                path: self.signals.shell_ui.ide_open_file_path,
+                narrow: self.signals.shell_ui.is_narrow_viewport,
+            },
         }
     }
 

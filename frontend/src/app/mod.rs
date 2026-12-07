@@ -7,7 +7,7 @@ mod app_bootstrap_phase;
 pub(crate) mod app_shell_effects;
 pub(crate) mod app_signals;
 mod approval_modal;
-mod changelist_modal;
+mod changelist;
 pub(crate) mod chat;
 pub(crate) use chat::turn_lifecycle;
 mod connection_feed;

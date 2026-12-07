@@ -30,7 +30,8 @@ use crate::app::app_signals::AppSignals;
 use crate::app::shell::status::tasks_state::StatusTasksSignals;
 use crate::app::workspace::panel_state::WorkspacePanelSignals;
 
-use crate::app::changelist_modal::ChangelistModalBodyState;
+use crate::app::changelist::ChangelistModalBodyState;
+use crate::app::workspace::context_menu::WorkspaceOpenInEditorSignals;
 
 /// 壳顶栏所需句柄（阶段 B：避免向 `mobile_shell_header_view` 传递整份 [`AppShellCtx`]）。
 #[derive(Clone, Copy)]
@@ -56,6 +57,9 @@ pub struct ChangelistModalSignals {
     pub changelist_modal_body: RwSignal<ChangelistModalBodyState>,
     pub changelist_fetch_nonce: RwSignal<u64>,
     pub changelist_body_ref: NodeRef<Div>,
+    /// 「点变更文件在 IDE 打开」桥接（#320）：与工作区右键 / 工具卡共用同一组信号，
+    /// 窄屏与 Android 远端由 [`WorkspaceOpenInEditorSignals::available`] 排除。
+    pub open_in_editor: WorkspaceOpenInEditorSignals,
 }
 
 /// 会话列表模态所需句柄（阶段 B：避免向 `session_list_modal_view` 传递整份 [`AppShellCtx`]）。

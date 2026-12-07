@@ -1,6 +1,13 @@
 //! 工作区变更预览模态（视图 + fetch / innerHTML 副作用）。
 //!
-//! 拉取结果用 [`ChangelistModalBodyState`] 显式状态机表达：`Idle` / `Loading`（保留上一轮 HTML 与 revision 以匹配旧行为）/ `Ready` / `Failed`。
+//! 拉取结果用 [`ChangelistModalBodyState`] 显式状态机表达：`Idle` / `Loading`（保留上一轮
+//! HTML、revision 与文件列表以匹配旧行为）/ `Ready` / `Failed`。
+//!
+//! **#320 / Wave 2.1**：正文之上多了一块文件列表（[`files`] 子模块），按增 / 改 / 删分区，
+//! 宽屏点路径直接在 IDE 打开。列表来自服务端正文的**过渡期**解析
+//! （[`crate::domain::changelist`]）—— 契约给出结构化 changelog 后那一步整体删除。
+
+mod files;
 
 use gloo_timers::future::TimeoutFuture;
 use leptos::html::Div;
@@ -16,20 +23,27 @@ use crate::md_code_copy::try_copy_md_code_block;
 use crate::message_render::fragment_to_chat_safe_html;
 
 use crate::app::shell::ctx::ChangelistModalSignals;
+use crate::domain::changelist::{ChangelistFile, parse_changelist_markdown};
+
+use self::files::{ChangelistFilesSignals, changelist_files_section};
 
 /// 变更集正文区：与 `GET /workspace/changelog` 请求生命周期一致的状态机。
 #[derive(Clone, Debug, Default)]
 pub enum ChangelistModalBodyState {
     #[default]
     Idle,
-    /// 请求在途；`retain_*` 用于在加载动画期间继续展示上一轮成功内容（与旧 `loading==true` 且不清空 `html` 对齐）。
+    /// 请求在途；`retain_*` 用于在加载动画期间继续展示上一轮成功内容（与旧 `loading==true`
+    /// 且不清空 `html` 对齐）。文件列表一并保留，否则每次「刷新」都会让列表闪空一帧。
     Loading {
         retain_html: String,
         retain_rev: u64,
+        retain_files: Vec<ChangelistFile>,
     },
     Ready {
         revision: u64,
         html: String,
+        /// 过渡期解析出的文件条目（服务端结构化 changelog 落地后由接口字段取代）。
+        files: Vec<ChangelistFile>,
     },
     Failed {
         message: String,
@@ -38,19 +52,25 @@ pub enum ChangelistModalBodyState {
 
 impl ChangelistModalBodyState {
     fn begin_fetch_from(&self) -> Self {
-        let (retain_html, retain_rev) = match self {
-            ChangelistModalBodyState::Ready { revision, html } => (html.clone(), *revision),
+        let (retain_html, retain_rev, retain_files) = match self {
+            ChangelistModalBodyState::Ready {
+                revision,
+                html,
+                files,
+            } => (html.clone(), *revision, files.clone()),
             ChangelistModalBodyState::Loading {
                 retain_html,
                 retain_rev,
-            } => (retain_html.clone(), *retain_rev),
+                retain_files,
+            } => (retain_html.clone(), *retain_rev, retain_files.clone()),
             ChangelistModalBodyState::Failed { .. } | ChangelistModalBodyState::Idle => {
-                (String::new(), 0)
+                (String::new(), 0, Vec::new())
             }
         };
         Self::Loading {
             retain_html,
             retain_rev,
+            retain_files,
         }
     }
 
@@ -62,6 +82,16 @@ impl ChangelistModalBodyState {
             ChangelistModalBodyState::Failed { .. } | ChangelistModalBodyState::Idle => {
                 String::new()
             }
+        }
+    }
+
+    /// 文件列表区（加载中沿用上一轮条目，避免刷新时列表闪空）。
+    #[must_use]
+    fn files_for_dom(&self) -> Vec<ChangelistFile> {
+        match self {
+            ChangelistModalBodyState::Loading { retain_files, .. } => retain_files.clone(),
+            ChangelistModalBodyState::Ready { files, .. } => files.clone(),
+            ChangelistModalBodyState::Failed { .. } | ChangelistModalBodyState::Idle => Vec::new(),
         }
     }
 
@@ -125,6 +155,9 @@ pub(super) fn wire_changelist_fetch_effects(
                             changelist_modal_body.set(ChangelistModalBodyState::Ready {
                                 revision: r.revision,
                                 html: fragment_to_chat_safe_html(&r.markdown, md_on),
+                                // #320：过渡期解析（服务端正文而非契约字段）。解析不出条目
+                                // 就是空表，正文照旧整段渲染。
+                                files: parse_changelist_markdown(&r.markdown),
                             });
                         }
                     }
@@ -206,6 +239,7 @@ fn changelist_modal_body_section(
     locale: RwSignal<i18n::Locale>,
     body: RwSignal<ChangelistModalBodyState>,
     changelist_body_ref: NodeRef<Div>,
+    files_signals: ChangelistFilesSignals,
 ) -> impl IntoView {
     view! {
         <div class="changelist-modal-body">
@@ -217,6 +251,8 @@ fn changelist_modal_body_section(
                     body.get().failed_message().unwrap_or("").to_string()
                 }}</p>
             </Show>
+            // #320：结构化文件列表在正文之上，正文（含 diff）原样保留在下面。
+            {changelist_files_section(body, files_signals)}
             <div
                 class="changelist-modal-prose msg-md-prose"
                 node_ref=changelist_body_ref
@@ -235,7 +271,15 @@ pub fn changelist_modal_view(signals: ChangelistModalSignals) -> impl IntoView {
         changelist_modal_body,
         changelist_fetch_nonce,
         changelist_body_ref,
+        open_in_editor,
     } = signals;
+
+    // 文件列表区的三个句柄收成一处（`Copy`），免得 body 区再摊开一遍形参。
+    let files_signals = ChangelistFilesSignals {
+        locale,
+        modal_open: changelist_modal_open,
+        open_in_editor,
+    };
 
     view! {
             <Show when=move || changelist_modal_open.get()>
@@ -261,6 +305,7 @@ pub fn changelist_modal_view(signals: ChangelistModalSignals) -> impl IntoView {
                             locale,
                             changelist_modal_body,
                             changelist_body_ref,
+                            files_signals,
                         )}
                     </FocusableModalPanel>
                 </div>

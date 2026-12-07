@@ -8,9 +8,8 @@ use leptos::prelude::*;
 use crate::app::session::sync::SessionSyncState;
 use crate::app_prefs::SidePanelView;
 
-use super::changelist_modal::ChangelistModalBodyState;
-
-use super::changelist_modal::{wire_changelist_body_inner_html, wire_changelist_fetch_effects};
+use super::changelist::ChangelistModalBodyState;
+use super::changelist::{wire_changelist_body_inner_html, wire_changelist_fetch_effects};
 use super::workspace::panel::wire_workspace_refresh_when_visible;
 
 /// 注册变更集 fetch / DOM 绑定与工作区可见刷新（缩短 [`wire_workspace_domain_effects`] 形参列表）。
