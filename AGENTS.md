@@ -127,6 +127,14 @@
   an 8-lockfile edit. Reason: the **declaration** dimension is what a human can get wrong, and it is what duplicates a whole HTTP / TLS stack inside one
   binary (`reqwest` 0.12 in one package, 0.13 in another); cross-lockfile differences in *transitive* trees are normal — measured 50+ crates differ
   (`windows-sys` has four versions across packages), so "same crate, same major, repo-wide" would red 50+ crates at once and the gate would lose meaning
+- Tauri IPC **contract** gate: the set of `#[tauri::command]` names the shells declare (desktop / mobile / `crabmate-connect`) must **equal** the set
+  the frontend actually calls (`scripts/tauri_ipc_check.py`). Reason: a shell-only command is IPC surface nobody uses — it can rot unnoticed and it widens
+  what a WebView may invoke; a frontend-only name fails at runtime as "the click did nothing". Frontend command names must therefore be **string literals**
+  at the single entry point (`tauriInvoke("cmd", …)`), and the `__TAURI__` / `__TAURI_INTERNALS__` probe plus the `invoke` itself live **only** in
+  `frontend/src/tauri_shell.rs`, handed to other modules through `globalThis.__CM_SHELL_INVOKE__` (module evaluation happens at wasm instantiation, before
+  any UI code, so ordering is not a concern; if that module is not linked the global is undefined and callers degrade as "no shell"). The connect page's
+  plain JS (`crates/crabmate-connect/assets/*.html`) is scanned too. Exemptions go to `scripts/tauri_ipc_allowlist.txt` with a `# reason` (an empty reason
+  is not an exemption, and a stale entry fails just like the CSS allowlists). Enforced by `scripts/check-tauri-ipc.sh` (hook + `scripts/check.sh`)
 - Web Bearer ≠ model `API_KEY`（Web Bearer：官方壳仅内存 + 本机钥匙串/Android Keystore，**禁止**明文 `localStorage`；model keys 同样走钥匙串/Keystore；chat 经 HTTPS 发送 `client_llm.api_key` — do not `PUT /user-data/secrets/client-llm` from the UI；plain browser may keep weak localStorage with an explicit warning）
 - **Split decision / contracts / SSE / CORS** are authoritative in the Server repo; this repo documents shell behavior and links out
 - Scratch drafts go in **`agent_space/`** (gitignored); **do not** treat `agent_space/` as committed documentation
@@ -165,6 +173,7 @@ bash scripts/check-changelog-style.sh    # `[Unreleased]` entries ≤ 100 chars;
 bash scripts/check-md-line-length.sh     # every Markdown line <= MAX_COLS display cols (currently the longest existing line, ratcheting down to 160; only fenced code blocks exempt)
 bash scripts/check-toolchain-pin.sh      # rust-toolchain.toml channel must equal every workflow's pinned toolchain
 bash scripts/check-dep-lockstep.sh       # direct deps share one version req across the 8 packages; patch drift is reported, not fatal
+bash scripts/check-tauri-ipc.sh          # shell #[tauri::command] set must equal the frontend call sites (dead / unknown commands fail)
 bash scripts/ensure-tauri-dist-stubs.sh  # desktop/mobile dist stubs for tauri codegen
 bash scripts/set-version.sh 0.5.1        # bump all Rust package versions (+ Cargo.locks + shell tauri.conf.json) in one step
 bash scripts/lizard-rust.sh              # any function with CCN>10 fails (global zero rule; no per-module caps)

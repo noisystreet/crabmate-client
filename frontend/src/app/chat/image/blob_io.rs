@@ -7,12 +7,11 @@ use crate::i18n::{self, Locale};
 use crate::tauri_shell::tauri_shell_available;
 
 #[wasm_bindgen(inline_js = r#"
+// 唯一的 `__TAURI*` 探测在 `crate::tauri_shell`（#675）；这里只取它的结果。
 function tauriInvoke(cmd, args) {
-  const invoke =
-    (globalThis.__TAURI__ && globalThis.__TAURI__.core && globalThis.__TAURI__.core.invoke) ||
-    (globalThis.__TAURI_INTERNALS__ && globalThis.__TAURI_INTERNALS__.invoke);
+  const invoke = globalThis.__CM_SHELL_INVOKE__;
   if (typeof invoke !== "function") {
-    throw new Error("Tauri invoke unavailable");
+    throw new Error("shell invoke unavailable");
   }
   return invoke(cmd, args);
 }
@@ -215,14 +214,34 @@ pub fn save_lightbox_blob(blob_url: &str, filename: &str, loc: Locale) {
     });
 }
 
+/// 另存三选一：Android 原生 SAF > 桌面壳对话框 > 浏览器 `a[download]`。
+///
+/// 抽成纯函数只为一件事：这条**优先级**是本模块唯一会出错的地方（曾经 Android 上
+/// 误走桌面对话框、浏览器上误以为有壳），而它此前只能靠整页 e2e 兜。
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum SaveTarget {
+    Android,
+    Shell,
+    Anchor,
+}
+
+#[must_use]
+fn pick_save_target(android_share: bool, desktop_shell: bool) -> SaveTarget {
+    if android_share {
+        SaveTarget::Android
+    } else if desktop_shell {
+        SaveTarget::Shell
+    } else {
+        SaveTarget::Anchor
+    }
+}
+
 async fn save_lightbox_blob_async(url: &str, name: &str, loc: Locale) -> Result<(), String> {
-    if js_has_android_chat_image_share() {
-        return js_await_save(js_save_blob_url_via_android(url, name), loc).await;
+    match pick_save_target(js_has_android_chat_image_share(), tauri_shell_available()) {
+        SaveTarget::Android => js_await_save(js_save_blob_url_via_android(url, name), loc).await,
+        SaveTarget::Shell => save_via_tauri(url, name, loc).await,
+        SaveTarget::Anchor => js_await_save(js_save_blob_url_via_anchor(url, name), loc).await,
     }
-    if tauri_shell_available() {
-        return save_via_tauri(url, name, loc).await;
-    }
-    js_await_save(js_save_blob_url_via_anchor(url, name), loc).await
 }
 
 async fn js_await_save(p: js_sys::Promise, loc: Locale) -> Result<(), String> {
@@ -242,5 +261,28 @@ async fn save_via_tauri(url: &str, name: &str, loc: Locale) -> Result<(), String
             }
         }
         Err(e) => Err(i18n::export_tauri_save_failed_alert(loc, &format!("{e:?}"))),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{SaveTarget, pick_save_target};
+
+    /// Android 原生 SAF 优先：注入了 `CrabMateMobile` 就不该走桌面对话框。
+    #[test]
+    fn android_native_share_wins_over_everything() {
+        assert_eq!(pick_save_target(true, true), SaveTarget::Android);
+        assert_eq!(pick_save_target(true, false), SaveTarget::Android);
+    }
+
+    #[test]
+    fn desktop_shell_is_used_when_android_cannot() {
+        assert_eq!(pick_save_target(false, true), SaveTarget::Shell);
+    }
+
+    /// 纯浏览器：既没有 Android 桥也没有壳，退回 `a[download]`。
+    #[test]
+    fn plain_browser_falls_back_to_anchor_download() {
+        assert_eq!(pick_save_target(false, false), SaveTarget::Anchor);
     }
 }

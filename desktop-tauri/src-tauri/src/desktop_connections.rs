@@ -166,6 +166,8 @@ impl ConnectionRegistry {
         out
     }
 
+    /// 只有单测直接调用：IPC 命令 `connections_tally` 前端从未调用，#675 已删。
+    #[cfg_attr(not(test), allow(dead_code))]
     pub(crate) fn tally(&self) -> ConnectionTally {
         let statuses: Vec<ConnectionStatus> = self
             .entries()
@@ -323,12 +325,6 @@ fn notify_approval(app: &AppHandle, snapshot: &ConnectionSnapshot) {
 #[tauri::command]
 pub(crate) fn list_connections(app: AppHandle) -> Vec<ConnectionSnapshot> {
     registry(&app).map_or_else(Vec::new, |state| state.snapshots())
-}
-
-/// 总连接数 / 等审批数（与 TUI 的 `连接 [n]`、`▲N` 同一份计数）。
-#[tauri::command]
-pub(crate) fn connections_tally(app: AppHandle) -> ConnectionTally {
-    registry(&app).map_or_else(ConnectionTally::default, |state| state.tally())
 }
 
 /// 窗口报告「我连上了谁」。

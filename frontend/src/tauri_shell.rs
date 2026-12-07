@@ -24,6 +24,19 @@ function tauriInvoke(cmd, args) {
   return invoke(cmd, args);
 }
 
+// #675：探测 `__TAURI__` / `__TAURI_INTERNALS__` 的代码**只此一份**。
+// 其余模块的 inline_js 通过 `globalThis.__CM_SHELL_INVOKE__` 拿这个 invoke，
+// 不再各自复制一遍探测（曾经散在 confirm_dialog / export / blob_io / 两个 api 模块里，
+// 共 13 处）。模块求值在 wasm 实例化时完成，早于任何 UI 代码，所以初始化顺序无需关心。
+//
+// **只在真有 invoke 时才挂全局**（不是防御性写法，是语义要求）：各处 `has*Invoke()`
+// 一律靠 `typeof globalThis.__CM_SHELL_INVOKE__ === "function"` 判断。若像最初那样无条件
+// 挂 `tauriInvoke`（它自己永远是个函数），纯浏览器里「有原生对话框」「有安全密钥后端」
+// 会全部变成 true —— 于是确认框走一条必然抛异常的路、LLM key / Web Bearer 误判为可持久化。
+if (hasTauriInvoke()) {
+  globalThis.__CM_SHELL_INVOKE__ = tauriInvoke;
+}
+
 export function invokeTauriSetMainWindowDecorations(decorations) {
   return tauriInvoke("set_main_window_decorations", { decorations });
 }

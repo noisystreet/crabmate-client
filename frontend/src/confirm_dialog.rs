@@ -11,20 +11,23 @@ use wasm_bindgen_futures::JsFuture;
 use crate::app::ide::confirm::{IdeConfirmSignals, ide_confirm_user};
 
 #[wasm_bindgen(inline_js = r#"
+// 唯一的 `__TAURI*` 探测在 `crate::tauri_shell`（#675）；这里只取它的结果。
+// 名字统一叫 `tauriInvoke`：`scripts/check-tauri-ipc.sh` 按「`tauriInvoke` 后面紧跟
+// 双引号字面量」提取前端调用了哪些命令，改名会让门禁把这条命令判成死命令。
+function tauriInvoke(cmd, args) {
+  const invoke = globalThis.__CM_SHELL_INVOKE__;
+  if (typeof invoke !== "function") {
+    throw new Error("shell invoke unavailable");
+  }
+  return invoke(cmd, args);
+}
+
 export function hasTauriInvokeForConfirm() {
-  const direct = globalThis.__TAURI__ && globalThis.__TAURI__.core && globalThis.__TAURI__.core.invoke;
-  const internal = globalThis.__TAURI_INTERNALS__ && globalThis.__TAURI_INTERNALS__.invoke;
-  return typeof direct === "function" || typeof internal === "function";
+  return typeof globalThis.__CM_SHELL_INVOKE__ === "function";
 }
 
 export function invokeTauriConfirmDialog(message) {
-  const invoke =
-    (globalThis.__TAURI__ && globalThis.__TAURI__.core && globalThis.__TAURI__.core.invoke) ||
-    (globalThis.__TAURI_INTERNALS__ && globalThis.__TAURI_INTERNALS__.invoke);
-  if (typeof invoke !== "function") {
-    throw new Error("Tauri invoke unavailable");
-  }
-  return invoke("confirm_delete_session_via_dialog", { message });
+  return tauriInvoke("confirm_delete_session_via_dialog", { message });
 }
 "#)]
 extern "C" {
@@ -36,20 +39,6 @@ extern "C" {
 
 thread_local! {
     static SHELL_CONFIRM: Cell<Option<IdeConfirmSignals>> = const { Cell::new(None) };
-}
-
-fn running_in_tauri_webview() -> bool {
-    let Some(w) = web_sys::window() else {
-        return false;
-    };
-    let has_tauri = js_sys::Reflect::get(&w, &wasm_bindgen::JsValue::from_str("__TAURI__"))
-        .ok()
-        .is_some_and(|v| !v.is_null() && !v.is_undefined());
-    let has_internals =
-        js_sys::Reflect::get(&w, &wasm_bindgen::JsValue::from_str("__TAURI_INTERNALS__"))
-            .ok()
-            .is_some_and(|v| !v.is_null() && !v.is_undefined());
-    has_tauri || has_internals
 }
 
 /// 在 App 启动时注册壳层确认框信号（可重复调用以覆盖）。
@@ -76,7 +65,7 @@ async fn confirm_via_shell_or_window(message: &str, ok_label: &str, cancel_label
 ///
 /// `ok_label` / `cancel_label` 仅用于壳层内嵌确认框；Tauri 原生对话框仍用系统默认按钮。
 pub async fn confirm_user_message(message: &str, ok_label: &str, cancel_label: &str) -> bool {
-    if running_in_tauri_webview() && has_tauri_invoke_for_confirm() {
+    if has_tauri_invoke_for_confirm() {
         match JsFuture::from(invoke_tauri_confirm_dialog(message)).await {
             Ok(v) => return v.as_bool().unwrap_or(false),
             // 桥接/命令失败时回退壳层确认，避免删除静默无响应

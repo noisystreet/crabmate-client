@@ -27,14 +27,17 @@ use crabmate::cm_chat_export::{
 };
 
 #[wasm_bindgen(inline_js = r#"
-export function invokeTauriSaveTextFile(defaultName, body) {
-  const invoke =
-    (globalThis.__TAURI__ && globalThis.__TAURI__.core && globalThis.__TAURI__.core.invoke) ||
-    (globalThis.__TAURI_INTERNALS__ && globalThis.__TAURI_INTERNALS__.invoke);
+// 唯一的 `__TAURI*` 探测在 `crate::tauri_shell`（#675）；这里只取它的结果。
+function tauriInvoke(cmd, args) {
+  const invoke = globalThis.__CM_SHELL_INVOKE__;
   if (typeof invoke !== "function") {
-    throw new Error("Tauri invoke unavailable");
+    throw new Error("shell invoke unavailable");
   }
-  return invoke("save_text_file_via_dialog", {
+  return invoke(cmd, args);
+}
+
+export function invokeTauriSaveTextFile(defaultName, body) {
+  return tauriInvoke("save_text_file_via_dialog", {
     default_name: defaultName,
     defaultName,
     content: body
@@ -42,13 +45,7 @@ export function invokeTauriSaveTextFile(defaultName, body) {
 }
 
 export function invokeTauriPickWorkspaceFolder() {
-  const invoke =
-    (globalThis.__TAURI__ && globalThis.__TAURI__.core && globalThis.__TAURI__.core.invoke) ||
-    (globalThis.__TAURI_INTERNALS__ && globalThis.__TAURI_INTERNALS__.invoke);
-  if (typeof invoke !== "function") {
-    throw new Error("Tauri invoke unavailable");
-  }
-  return invoke("pick_workspace_folder_via_dialog", {});
+  return tauriInvoke("pick_workspace_folder_via_dialog", {});
 }
 
 function utf8ToBase64(str) {
@@ -69,14 +66,8 @@ function asUint8Array(bytes) {
 }
 
 export function invokeTauriSaveBytesFile(defaultName, bytes) {
-  const invoke =
-    (globalThis.__TAURI__ && globalThis.__TAURI__.core && globalThis.__TAURI__.core.invoke) ||
-    (globalThis.__TAURI_INTERNALS__ && globalThis.__TAURI_INTERNALS__.invoke);
-  if (typeof invoke !== "function") {
-    throw new Error("Tauri invoke unavailable");
-  }
   const b64 = bytesToBase64(asUint8Array(bytes));
-  return invoke("save_bytes_file_via_dialog", {
+  return tauriInvoke("save_bytes_file_via_dialog", {
     default_name: defaultName,
     defaultName,
     content_base64: b64,

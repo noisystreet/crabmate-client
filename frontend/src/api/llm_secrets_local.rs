@@ -51,24 +51,17 @@ mod bridge {
     use wasm_bindgen::prelude::wasm_bindgen;
 
     #[wasm_bindgen(inline_js = r#"
+// 唯一的 `__TAURI*` 探测在 `crate::tauri_shell`（#675）；这里只取它的结果。
 function tauriInvoke(cmd, args) {
-  const invoke =
-    (globalThis.__TAURI__ && globalThis.__TAURI__.core && globalThis.__TAURI__.core.invoke) ||
-    (globalThis.__TAURI_INTERNALS__ && globalThis.__TAURI_INTERNALS__.invoke);
+  const invoke = globalThis.__CM_SHELL_INVOKE__;
   if (typeof invoke !== "function") {
-    throw new Error("Tauri invoke unavailable");
+    throw new Error("shell invoke unavailable");
   }
   return invoke(cmd, args);
 }
 
 export function hasTauriLlmSecretInvoke() {
-  try {
-    const direct = globalThis.__TAURI__ && globalThis.__TAURI__.core && globalThis.__TAURI__.core.invoke;
-    const internal = globalThis.__TAURI_INTERNALS__ && globalThis.__TAURI_INTERNALS__.invoke;
-    return typeof direct === "function" || typeof internal === "function";
-  } catch (_) {
-    return false;
-  }
+  return typeof globalThis.__CM_SHELL_INVOKE__ === "function";
 }
 
 export function hasMobileLlmSecretBridge() {

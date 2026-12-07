@@ -192,14 +192,9 @@ fn open_external_url(app: tauri::AppHandle, url: String) -> Result<(), String> {
         .map_err(|e| e.to_string())
 }
 
-/// 托盘「退出」与前端显式退出共用。
+/// 托盘「退出」。业务 UI 没有对应入口 —— #675 删掉了从不被调用的 `quit_desktop_app` 命令。
 pub(crate) fn request_desktop_quit(app: &tauri::AppHandle) {
     app.exit(0);
-}
-
-#[tauri::command]
-fn quit_desktop_app(app: tauri::AppHandle) {
-    request_desktop_quit(&app);
 }
 
 /// 与建窗逻辑一致：Linux 读 portal / gsettings / GTK / KDE；其它平台 `None`（前端用 matchMedia）。
@@ -305,7 +300,6 @@ fn main() {
             main_window_minimize,
             main_window_toggle_maximize,
             main_window_close,
-            quit_desktop_app,
             os_prefers_dark_theme,
             crabmate_connect::connect_remote,
             crabmate_connect::disconnect_remote,
@@ -318,7 +312,6 @@ fn main() {
             crabmate_connect::get_llm_secret,
             crabmate_connect::set_llm_secret,
             desktop_connections::list_connections,
-            desktop_connections::connections_tally,
             desktop_connections::open_connection,
             desktop_connections::open_connect_window,
             desktop_connections::register_connection,
