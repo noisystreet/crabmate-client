@@ -2,7 +2,7 @@
 
 use leptos::prelude::*;
 
-use crate::app::changelist_modal::ChangelistModalBodyState;
+use crate::app::changelist::ChangelistModalBodyState;
 use crate::app::ide::confirm::{IdeConfirmPrompt, IdeConfirmResult, IdeConfirmSignals};
 
 #[derive(Clone, Copy)]

@@ -1,6 +1,6 @@
 # 编程 Agent 客户端规划
 
-> **状态**：Wave 1（对话 P2）已落地；Wave 2.2「打开此文件」+「看 hunk」已落地（宽屏）；其余 Wave 2–3 未开工  
+> **状态**：Wave 1（对话 P2）已落地；Wave 2.1「变更集按文件在 IDE 打开」与 Wave 2.2「打开此文件」+「看 hunk」已落地（宽屏）；其余 Wave 2–3 未开工  
 > **范围**：本仓 `frontend/`（对话、变更集、工作区/IDE 审查面）；官方壳只做连接与保活  
 > **读者**：本仓贡献者；Wave 2 还原/结构化 changelog 需 Server 仓配合  
 > **关联**：[`chat_ui_todo.md`](./chat_ui_todo.md)（Wave 1 勾选权威）、[`ui_issue_todo.md`](./ui_issue_todo.md)、[`tauri_gui_mvp_design.md`](./tauri_gui_mvp_design.md)、端能力对照 [`client_capability_matrix.md`](./client_capability_matrix.md)、[`ADR-0003`](../adr/0003-chat-file-context-inject-cards.md)（从文件注入的上下文卡；非本规划 Wave 2）；路径 A：[client_shell_split.md](https://github.com/noisystreet/CrabMate/blob/main/docs/design/client_shell_split.md)
@@ -47,7 +47,7 @@
 |----|------|------|
 | 对话 | 流式、工具卡、审批、再生/分支、就地编辑、流式排队、查找气泡内高亮 | 无 |
 | Ask / Plan / Act | composer 输入条旁 | Plan 产物仍不是一等公民（Wave 2.4） |
-| 变更集 | `GET /workspace/changelog` → Markdown 弹窗（[`changelist_modal.rs`](../../frontend/src/app/changelist_modal.rs)） | 只读摘要；不能点文件进 IDE；不能还原 |
+| 变更集 | `GET /workspace/changelog` → 弹窗：文件列表（增 / 改 / 删分区，宽屏点路径进 IDE）+ Markdown 正文（[`app/changelist/`](../../frontend/src/app/changelist/)） | 仍不能还原（Wave 2.3）；文件列表靠解析正文，待 Server 结构化 changelog |
 | 编辑器 | 宽屏轻量 CodeMirror；可写工作区文件 | 不是 LSP IDE；与变更集未打通 |
 | Git | 克隆弹窗、GitHub Device Flow | 无 status / 暂存 / 提交 / 从审查面开 PR |
 | 工具写盘 | `apply_patch` 等走 Server；UI 为工具卡；写盘卡行尾有「打开此文件」路径链接（宽屏进 IDE，SSE 期捕获路径）；展开区把正文首行 `crabmate_tool_output` 的 `files[].unified_diff` 渲染成着色 diff（>40 行折叠） | 无 |
@@ -79,7 +79,7 @@
 
 | # | 项 | 落点 | 依赖 |
 |---|-----|------|------|
-| 2.1 | 变更集：文件列表；点路径在 IDE 打开（宽屏） | Client；changelog **最好**改为结构化 JSON | 过渡期可解析现有 Markdown 中的路径，但不得把解析启发式写成契约 |
+| 2.1 | 变更集：文件列表；点路径在 IDE 打开（宽屏）**已勾** | Client；changelog **最好**改为结构化 JSON | 过渡期解析现有 Markdown 的路径（[`domain/changelist.rs`](../../frontend/src/domain/changelist.rs)），解析不出一律降级为「只渲染正文」；启发式**未**写成契约，Server 给出结构化 changelog 后该模块整体删除 |
 | 2.2 | 写盘工具卡：「打开此文件」/ 看 hunk | Client（路径在工具参数里，diff 在正文首行信封里）**两项均已勾** | 无新 API |
 | 2.3 | 会话工作区还原（整次会话；可选按文件打回） | **必须先有 Server API** | 见 §5；未 pin 之前 Client 只做设计，不上按钮 |
 | 2.4 | Plan 产物一等公民：展示计划，用户确认后再 Act | Client 展示；Plan 语义在 Server | 不新造 SSE 事件类型，除非 Server 已有 |
@@ -136,6 +136,11 @@ Client **需要**的能力（验收语言，不是 schema）：
   摘要行剥掉重复路径（全量渲染与增量 patch 两条路径共用同一去重口径），单测覆盖路径提取与渲染；
   SSE 捕获 → nonce 桥接 → IDE 打开的端到端链路需 Desktop 手测（点 `create_file` / `apply_patch` 卡上的路径链接 → IDE 新 tab）。
   Playwright 能 mock changelog / 工具卡则补一条；不能替代 Desktop 手测。
+  2.1「变更集按文件打开」已落地（#320）：文件列表按增 / 改 / 删 / 未标注分区，宽屏点路径复用同一条 nonce 桥接进 IDE，
+  点开前先收起弹窗（遮罩 `z-index: 60`，不关就等于「点了没反应」）；窄屏与 Android 远端渲染成纯文本，
+  「已删除」的路径永不给链接（文件已不在磁盘上）。列表来自正文解析（`domain/changelist.rs`：三档类型 / 截断 /
+  围栏内伪标题 / 重复项各有单测），窄屏不可点与「已删除不给链接」由 `app/changelist/files.rs` 的 host 单测钉住；
+  DOM 层尚无 Playwright 守卫（#320 该条为条件项，待有 `serve` 环境时补 mock spec，不能替代 Desktop 手测）。
   2.2「看 hunk」已落地（#323）：diff 来源是正文首行 `crabmate_tool_output` 的 `files[].unified_diff`
   （AG-UI 面不下发 `structured_preview`，故不依赖它），行模型与切段在 `crabmate-tool-card`、DOM 留在 `frontend`
   （`diff_render.rs`），超过 40 行收进原生 `<details>`；单测覆盖增删/上下文/hunk、空 patch、非 diff 降级、

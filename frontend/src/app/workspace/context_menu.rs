@@ -62,7 +62,7 @@ pub struct WorkspaceOpenInEditorSignals {
 impl WorkspaceOpenInEditorSignals {
     /// 该入口当前是否可用：IDE 布局可达（非窄屏、非 Android 远程薄客户端），与工具卡
     /// 「打开此文件」的 `open_file_enabled` 同口径（目标须为文件由调用处另行判定）。
-    fn available(self) -> bool {
+    pub(crate) fn available(self) -> bool {
         !self.narrow.get() && !crate::mobile_remote::mobile_remote_client()
     }
 }

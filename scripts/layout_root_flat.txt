@@ -10,7 +10,6 @@
 frontend/src/app/app_body.rs
 frontend/src/app/app_bootstrap_phase.rs
 frontend/src/app/approval_modal.rs
-frontend/src/app/changelist_modal.rs
 frontend/src/app/connection_feed.rs
 frontend/src/app/connectivity_recovery.rs
 frontend/src/app/context_usage_page.rs

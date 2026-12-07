@@ -87,7 +87,7 @@ Blank cells are forbidden.
 | Save file to this device | yes | yes | yes | no | Desktop: native save dialog. Android: SAF `ACTION_CREATE_DOCUMENT` (not the share sheet; Xiaomi/MIUI often has no Files target), and the outcome comes back to the UI (`saved` / `cancelled` / `failed`) instead of a cancel looking like success. Web: browser download. Bytes via `GET /workspace/file/download` (PDF/binary). `GET /workspace/file/raw` is chat images only. Open IDE tab uses the buffer as UTF-8. Needs current `serve`. |
 | Save folder to this device | yes | yes | yes | no | Right-click a folder (or empty tree area = workspace root) → zip via `GET /workspace/dir/archive` (16 MiB uncompressed / 256 files on Server). Same save dialogs as files. Needs Server **#898**. |
 | Rename file in tree | yes | yes | yes | no | Inline rename → `POST /workspace/file/move`. Directories are not renamed. 409 prompts overwrite (warns if the destination IDE tab is dirty). Needs Server **#898**. |
-| Changelog modal (read-only) | yes | reduced | yes | no | Android: list/summary only; do not unlock IDE to “match Desktop”. Restore/rollback: **planned**, blocked on Server. |
+| Changelog modal (read-only) | yes | reduced | yes | no | Split into a **file list** (added / modified / deleted / unmarked, scrollable) above the raw summary, so a large change set stays readable on a phone. Android: list/summary only; do not unlock IDE to “match Desktop”. Restore/rollback: **planned**, blocked on Server. |
 | Git clone UI | yes | yes | yes | no | |
 | Drop local files onto tree (`PUT …/file/raw`) | yes | yes | yes | no | Needs a `serve` newer than crates.io **0.4.0**. |
 
@@ -96,7 +96,7 @@ Blank cells are forbidden.
 | Capability | Desktop | Android | Web | TUI | Notes |
 |------------|---------|---------|-----|-----|-------|
 | Open write-tool-card path in IDE | yes | no | reduced | no | 注 11（见文末） |
-| Open changelog path in IDE | planned | no | planned | no | Wave 2.1; wide layout only. |
+| Open changelog path in IDE | yes | no | reduced | no | #320 / Wave 2.1: each changelog file row is a link on a wide viewport — it opens that tab via the workspace tree's `nonce` / path bridge and closes the modal first (its overlay is `z-index: 60`, so leaving it open reads as “nothing happened”). Narrow / Android shows plain text; a **deleted** path is never a link. The list is parsed from the changelog Markdown until Server ships structured changelog (`domain/changelist.rs` fails closed to summary-only). No Playwright guard yet — narrow / deleted rules are host unit tests. |
 | Session restore / accept-reject hunks | planned | planned | planned | no | Server contract first; no fake buttons. |
 | Show branch + uncommitted badge (`GET /workspace/git`) | yes | yes | yes | reduced | Topbar badge beside the workspace title on every shell — one component, no platform gate and no media query, so Android/narrow gets it too (CSS ellipsis handles width; this cell used to say `no`, a doc bug). Click = refresh (`?refresh=true`). TUI appends it to the workspace name in the sidebar title and the narrow `ws` segment — `client(main ●3)` — one join point, 26 cols. **Not** the session changelog (different question). 404 renders nothing. DOM: `e2e/specs/mock-workspace-git-badge.spec.ts`. |
 | Commit / open PR from review | planned | no | planned | no | Wave 3.2 / 3.3; Android stays list-oriented. |

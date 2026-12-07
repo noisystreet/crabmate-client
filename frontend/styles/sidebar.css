@@ -244,6 +244,79 @@
   line-height: 1.45;
 }
 
+/* 变更集文件列表（#320 / Wave 2.1）：按增 / 改 / 删分区，宽屏点路径在 IDE 打开。
+   字号 / 颜色 / 圆角一律走 token —— sidebar.css 的三项字面量预算都是 0（见
+   scripts/css_literals_budget.txt 的头注释：预算只降不升）。 */
+.changelist-files {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin-bottom: 12px;
+}
+
+.changelist-files-group {
+  padding: 6px 8px;
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-sm);
+}
+
+.changelist-files-group-title {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin: 0 0 4px;
+  font-size: var(--text-sm);
+  font-weight: 700;
+  color: var(--muted);
+}
+
+.changelist-files-group-count {
+  font-size: var(--text-xs);
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+}
+
+/* 长清单自己滚，不把下面的 diff 正文顶出可视区。 */
+.changelist-files-list {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  max-height: 220px;
+  margin: 0;
+  padding: 0;
+  overflow: auto;
+  list-style: none;
+}
+
+.changelist-files-row {
+  min-width: 0;
+}
+
+/* 路径一律单行截断：宽屏有 `title` / `aria-label` 兜底，窄屏只能靠省略号。 */
+.changelist-files-path,
+.changelist-files-path-btn {
+  display: block;
+  max-width: 100%;
+  overflow: hidden;
+  font-family: var(--font-mono);
+  font-size: var(--text-sm);
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.changelist-files-path-btn {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--accent);
+  text-align: left;
+  cursor: pointer;
+}
+
+.changelist-files-path-btn:hover {
+  text-decoration: underline;
+}
+
 .side-pane-title {
   font-size: var(--text-sm);
   font-weight: 700;

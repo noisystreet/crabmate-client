@@ -26,7 +26,7 @@ use leptos::prelude::*;
 
 use super::app_signals::LaneRuntime;
 use super::approval_modal::ApprovalModal;
-use super::changelist_modal::changelist_modal_view;
+use super::changelist::changelist_modal_view;
 use super::chat::ChatFindBar;
 use super::chat::chat_column_view;
 use super::context_usage_page::ContextUsagePageView;

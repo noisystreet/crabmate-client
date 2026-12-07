@@ -31,3 +31,6 @@ pub mod session;
 // 第二个域（#606）：工作区目录树的纯规则。DOM 簿记（拖拽深度、刷新 nonce、
 // `subtree_loading` 标志）**不在**这里——那些是 UI 状态，留在 `app/workspace/`。
 pub mod workspace;
+// 第三个域（#320）：变更集正文的**过渡期**解析。服务端给出结构化 changelog 后整体删除，
+// 口径与降级契约见模块文档——这里的标题字面量是服务端内部字符串，不是契约。
+pub mod changelist;
