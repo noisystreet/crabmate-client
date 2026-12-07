@@ -62,6 +62,9 @@ bash "$ROOT/scripts/check-toolchain-pin.sh"
 echo "[check] dependency lockstep (direct deps share one version req across the 8 packages)"
 bash "$ROOT/scripts/check-dep-lockstep.sh"
 
+echo "[check] tauri ipc contract (shell #[tauri::command] set == frontend call sites)"
+bash "$ROOT/scripts/check-tauri-ipc.sh"
+
 echo "[check] cargo fmt (all packages in scripts/rust-pkg-dirs.txt)"
 while IFS= read -r dir; do
   echo "[check] cargo fmt $dir"
