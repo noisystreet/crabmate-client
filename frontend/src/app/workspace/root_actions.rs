@@ -329,7 +329,7 @@ pub(crate) fn ShellTopbarWorkspaceRoot(pick: WorkspaceRootPickHandle) -> impl In
             <span
                 class="shell-topbar-workspace-title"
                 data-testid="workspace-root-title"
-                prop:aria-label=move || i18n::ws_root_label(locale.get())
+                aria-label=move || i18n::ws_root_label(locale.get())
                 prop:title=move || {
                     let path = ws.workspace_path_draft.get();
                     if path.trim().is_empty() {
@@ -409,7 +409,7 @@ fn git_badge_button(
             class=class
             data-testid="workspace-git-badge"
             prop:title=title
-            prop:aria-label=aria
+            aria-label=aria
             on:click=move |_| load_git(true)
         >{line}</button>
     }

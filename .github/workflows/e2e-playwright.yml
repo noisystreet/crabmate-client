@@ -161,7 +161,9 @@ jobs:
             specs/mock-side-toolbar.spec.ts \
             specs/mock-scroll-send.spec.ts \
             specs/mock-conversation-pagination.spec.ts \
-            specs/mock-settings-model-registry.spec.ts
+            specs/mock-settings-model-registry.spec.ts \
+            specs/mock-connectivity-recovery.spec.ts \
+            specs/mock-workspace-git-badge.spec.ts
         working-directory: e2e
         env:
           no_proxy: 127.0.0.1,localhost

@@ -45,6 +45,8 @@ On release: move `[Unreleased]` entries into a new version section and tag (e.g.
 
 - **TUI switches sessions while a turn is still running, matching Desktop.**
 
+- **Two E2E specs join CI, plus a gate that flags specs missing from it.**
+
 ### Fixed
 
 - **The TUI refreshes its workspace root during a turn instead of queueing behind it.**
@@ -64,6 +66,8 @@ On release: move `[Unreleased]` entries into a new version section and tag (e.g.
 - **An interrupted TUI job no longer leaves the workspace sidebar stuck on loading.**
 
 - **The TUI lists a fresh workspace's first session instead of leaving the sidebar empty.**
+
+- **The workspace git badge's `aria-label` reaches the DOM again.**
 
 ### Changed
 
