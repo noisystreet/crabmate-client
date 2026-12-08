@@ -82,8 +82,12 @@ test.describe("首帧主题（预绘脚本）", () => {
     await page.goto("/");
 
     expect(await readDataTheme(page)).toBeNull();
-    expect(await readBackgroundColor(page)).toBe(DARK_BG_RGB);
-    expect(await readBackgroundColor(page, SPLASH_ID)).toBe(DARK_BG_RGB);
+    // `expect(await read())` 不重试：样式表尚未应用就取到 transparent 会直接判死。
+    // 用 `poll` 让断言等样式生效，同时保留「必须等于 --bg」这条口径。
+    await expect.poll(() => readBackgroundColor(page)).toBe(DARK_BG_RGB);
+    await expect
+      .poll(() => readBackgroundColor(page, SPLASH_ID))
+      .toBe(DARK_BG_RGB);
   });
 
   test("镜像为未知 slug 时照写属性但回落深色", async ({ page }) => {

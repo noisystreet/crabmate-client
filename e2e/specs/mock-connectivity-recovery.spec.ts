@@ -27,7 +27,9 @@ type StatusGate = {
 /** 装一个可切换的 `/status` 拦截器（须在 `seedSession` 之前调用，首屏请求才能被拦）。 */
 async function installStatusGate(page: Page): Promise<StatusGate> {
   const gate: StatusGate = { calls: 0, failing: true };
-  await page.route("**/status", async (route) => {
+  // 正则而非 `**/status`：真实请求带查询串（`/status?view=shell`），glob 匹配不到，
+  // 拦截会静默失效、首屏拿到的是一份成功响应（重试入口因此永远不出现）。
+  await page.route(/\/status(\?.*)?$/, async (route) => {
     gate.calls += 1;
     if (gate.failing) {
       await route.fulfill({

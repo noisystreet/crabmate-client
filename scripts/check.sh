@@ -93,6 +93,9 @@ bash "$ROOT/scripts/fn-nloc-ratchet.sh"
 echo "[check] layout budget (domain lines must equal scripts/layout_budget.txt; app/ flat files frozen)"
 bash "$ROOT/scripts/check-layout-budget.sh"
 
+echo "[check] e2e ci coverage (every spec is in CI or registered in e2e_ci_pending.txt)"
+bash "$ROOT/scripts/check-e2e-ci-coverage.sh"
+
 if command -v taplo >/dev/null 2>&1; then
   echo "[check] taplo format + lint"
   taplo format --check .

@@ -107,11 +107,48 @@ async function stubGit(
   return queries;
 }
 
-/** 等首帧 + 工作区树加载完（否则徽标那个 `Effect` 还会因为「路径为空」而早退）。 */
+/**
+ * 工作区根：徽标的 `Effect` 在 `workspace_path_draft` 为空时直接早退
+ * （`frontend/src/app/workspace/root_actions.rs` 的 `path.trim().is_empty()`），
+ * 而 draft 只由 `GET /workspace` 的 `path` 写入。
+ *
+ * 这条前置原先靠「真实 serve 的启动目录恰好非空」碰巧满足：serve 一旦处于
+ * 「工作区待绑定」（`workspace_override = None`，`GET /workspace` 回空路径），
+ * 六个用例会一起变红，看上去像徽标坏了。这里自己 mock 掉，测试不再依赖 serve 的启动配置。
+ */
+const WORKSPACE_ROUTE = /\/workspace(\?.*)?$/;
+
+async function stubWorkspaceRoot(page: Page): Promise<void> {
+  await page.route(WORKSPACE_ROUTE, async (route: Route) => {
+    await route.fulfill({
+      status: 200,
+      contentType: "application/json",
+      // `error` 必须出现：`WorkspaceData`（`frontend/src/api/http.rs`）的
+      // `error: Option<String>` 没有 `#[serde(default)]`，缺字段整条响应就解析失败，
+      // draft 不写、徽标照样不画。
+      body: JSON.stringify({ path: "/tmp/e2e-ws", entries: [], error: null }),
+    });
+  });
+}
+
+/**
+ * 等首帧 + 工作区根就位（否则徽标那个 `Effect` 会因为「路径为空」而早退）。
+ *
+ * 不能在 `seedSession` 里直接传 `sidePanelView: "workspace"`：冷启动就已是工作区视图时，
+ * `take_workspace_visible_auto_refresh` 会**故意跳过**那次拉取（`frontend/src/app/workspace/panel.rs`
+ * 「冷启动已是 Workspace 则跳过」，有单测钉住），draft 于是永远为空、徽标不画。
+ * 这里按用户路径走：默认视图启动，再切到工作区视图，命中「初始化后打开」那条分支。
+ */
 async function openShell(page: Page): Promise<void> {
-  // `side_panel_view: workspace`：工作区面板要挂上，树加载完才会把路径写进 draft。
-  await seedSession(page, SID, { sidePanelView: "workspace" });
-  await expect(page.getByTestId("workspace-root-title")).toBeVisible();
+  await stubWorkspaceRoot(page);
+  await seedSession(page, SID);
+  await page.getByTestId("side-view-trigger").click();
+  const menu = page.locator(".toolbar-view-menu");
+  await expect(menu).toBeVisible();
+  await menu.getByRole("menuitemradio", { name: "工作区" }).click();
+  await expect(page.getByTestId("workspace-root-title")).toHaveText(
+    "/tmp/e2e-ws",
+  );
 }
 
 test.describe("顶栏 git 徽标", () => {
