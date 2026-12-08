@@ -29,8 +29,6 @@ mock-tui-tool-process.spec.ts  # 本机跑绿；尚未在 CI 同源 serve 下验
 raf-stall-repro.spec.ts  # 本机跑绿；尚未在 CI 同源 serve 下验证
 
 # ── 未修：本机仍红，修好后再移入 CI 列表 ───────────────────────────────────
-mock-first-paint-theme.spec.ts  # 首帧无镜像用例：documentElement 背景算出透明，根因待查
-mock-scroll-behavior.spec.ts  # 三条滚动用例：scrollGapPx 恒为 0，fixture 已无可滚动高度
-mock-statusbar-context.spec.ts  # 上下文用量百分比：max 口径与 trim 卡 testid 均漂移
-mock-storage-scope.spec.ts  # 「借用一级值后回填连接级键」未发生，待判产品 or 前置
-mock-tui-actions.spec.ts  # 会话行 `nav-session-*` 未出现在轨道，seed 后置条件失效
+mock-first-paint-theme.spec.ts  # 首帧无镜像用例：documentElement 背景算出透明（dist 里 CSS 齐备），根因待查
+mock-statusbar-context.spec.ts  # 分母口径已改为「本机上限优先」，spec 仍按旧的 max_input_tokens 断言
+mock-storage-scope.spec.ts  # 回填发生在 idea holder 就绪前，读路径早退，未回填连接级键

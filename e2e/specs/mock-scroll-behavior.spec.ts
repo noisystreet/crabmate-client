@@ -1,6 +1,5 @@
 import { expect, Page, test } from "@playwright/test";
 import {
-  apiUrl,
   installDelayedMockSse,
   openSessionInRail,
   seedSession,
@@ -10,47 +9,28 @@ import {
 
 const FINAL_MARKER = "scroll-stream-final-marker";
 
+/**
+ * 造一个「足够长、可滚动」的会话。
+ *
+ * 不能用浏览器内手写 fetch 去 PUT sessions：`/user-data/*` 要 Web API Bearer，
+ * 手写 fetch 一律 401，sessions 根本没写进 serve —— 会话是空的，消息区没有可滚动
+ * 高度，`scrollGapPx` 就恒为 0，看上去像「滚动行为坏了」。
+ * `seedSession` 走 `page.request.put`（自带 Bearer），并在 goto 之前写入。
+ */
 async function seedScrollableSession(page: Page, sid: string, count = 50) {
   const messages = Array.from({ length: count }, (_, index) => ({
     id: `m_${index}`,
     role: index % 2 === 0 ? "user" : "assistant",
     text: `scroll-test-line-${index}`,
   }));
-  await page.evaluate(
-    ({ url, sessionId, seededMessages }) =>
-      fetch(url, {
-        method: "PUT",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          sessions: [
-            {
-              id: sessionId,
-              title: "E2E scroll",
-              draft: "",
-              messages: seededMessages,
-              updated_at: Date.now(),
-              pinned: false,
-              starred: false,
-            },
-          ],
-          active_session_id: sessionId,
-        }),
-      }),
-    {
-      url: apiUrl("/user-data/workspaces/current/sessions"),
-      sessionId: sid,
-      seededMessages: messages,
-    },
-  );
-  await page.reload({ waitUntil: "networkidle", timeout: 15_000 });
-  await page.waitForSelector('[data-testid="chat-composer-input"]');
+  await seedSession(page, sid, {
+    sessions: [{ id: sid, title: "E2E scroll", messages }],
+  });
   await openSessionInRail(page, sid);
 }
 
 async function prepareScrollableSession(page: Page, prefix: string) {
-  const sid = `${prefix}_${Date.now()}`;
-  await seedSession(page, sid);
-  await seedScrollableSession(page, sid);
+  await seedScrollableSession(page, `${prefix}_${Date.now()}`);
 }
 
 function buildLongSseEvents(chunkCount = 100): string[] {
