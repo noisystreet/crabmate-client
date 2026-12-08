@@ -45,7 +45,7 @@ On release: move `[Unreleased]` entries into a new version section and tag (e.g.
 
 - **TUI switches sessions while a turn is still running, matching Desktop.**
 
-- **Two E2E specs join CI, plus a gate that flags specs missing from it.**
+- **Four E2E specs join CI, plus a gate that flags specs missing from it.**
 
 ### Fixed
 

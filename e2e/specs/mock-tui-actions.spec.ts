@@ -1,13 +1,10 @@
 import { expect, test } from "@playwright/test";
 import {
-  apiUrl,
-  homeUrlWithOptionalWebBearer,
   installDelayedMockSse,
   openSessionInRail,
   seedSession,
   sendMessage,
 } from "../fixtures/helpers";
-
 const SID = "e2e-tui-actions";
 
 async function openTurnMenu(
@@ -77,68 +74,35 @@ test("终端流：右键菜单含复制/再生/分支并可复制助手正文", 
 });
 
 test("终端流：失败助手右键菜单可点重试", async ({ page }) => {
-  await page.goto(homeUrlWithOptionalWebBearer("/"), {
-    // 等 `domcontentloaded` 而非 `networkidle`：SPA 首屏后会挂水合 / 轮询请求，
-    // 「无在途连接」永远等不到；UI 就绪由下面的 composer 选择器保证。
-    waitUntil: "domcontentloaded",
-    timeout: 20_000,
-  });
-  await page.waitForSelector('[data-testid="chat-composer-input"]', {
-    timeout: 15_000,
-  });
-
-  await page.evaluate(
-    ({ url, s }: { url: string; s: string }) => {
-      const body = JSON.stringify({
-        sessions: [
-          {
-            id: s,
-            title: "e2e-retry",
-            draft: "",
-            messages: [
-              {
-                id: "u-fail",
-                role: "user",
-                text: "会失败",
-                reasoning_text: "",
-                image_urls: [],
-                state: null,
-                is_tool: false,
-                created_at: Date.now(),
-              },
-              {
-                id: "a-fail",
-                role: "assistant",
-                text: "上一轮失败",
-                reasoning_text: "",
-                image_urls: [],
-                state: "error",
-                is_tool: false,
-                created_at: Date.now(),
-              },
-            ],
-            updated_at: Date.now(),
-            pinned: false,
-            starred: false,
-          },
-        ],
-        active_session_id: s,
-      });
-      return fetch(url, {
-        method: "PUT",
-        headers: { "Content-Type": "application/json" },
-        body,
-      }).catch(() => {});
+  // 用 `seedSession` 而不是手写 fetch：它走 `page.request.put`（自带 Web API Bearer），
+  // 且在 goto **之前**写入。手写浏览器内 fetch 既容易漏 Authorization（401 后 sessions
+  // 根本没写进去），也躲不开 SPA 首屏的防抖回写（写进去了又被空列表盖回）。
+  await seedSession(page, `${SID}-retry`, {
+    session: {
+      title: "e2e-retry",
+      messages: [
+        {
+          id: "u-fail",
+          role: "user",
+          text: "会失败",
+          reasoning_text: "",
+          image_urls: [],
+          state: null,
+          is_tool: false,
+          created_at: Date.now(),
+        },
+        {
+          id: "a-fail",
+          role: "assistant",
+          text: "上一轮失败",
+          reasoning_text: "",
+          image_urls: [],
+          state: "error",
+          is_tool: false,
+          created_at: Date.now(),
+        },
+      ],
     },
-    {
-      url: apiUrl("/user-data/workspaces/current/sessions"),
-      s: `${SID}-retry`,
-    },
-  );
-
-  await page.reload({ waitUntil: "networkidle", timeout: 20_000 });
-  await page.waitForSelector('[data-testid="chat-composer-input"]', {
-    timeout: 15_000,
   });
   await openSessionInRail(page, `${SID}-retry`);
 
