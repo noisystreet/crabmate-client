@@ -7,6 +7,55 @@ import {
 } from "../fixtures/helpers";
 const SID = "e2e-tui-actions";
 
+/**
+ * 在页面加载**之后**覆写剪贴板。
+ *
+ * 不用 `addInitScript`：导航前 `Object.defineProperty(navigator, "clipboard", …)` 在部分
+ * Chromium 构建上会抛（`clipboard` 是 `Navigator.prototype` 上的 accessor），init script
+ * 静默中断后产品写的是**真实**剪贴板，断言就退化成读系统剪贴板 —— 本机能过、CI 读到空串。
+ * 两步兜底：先换 `navigator.clipboard`，再换 `Clipboard.prototype.writeText`。
+ */
+async function stubClipboard(
+  page: import("@playwright/test").Page,
+): Promise<void> {
+  await page.evaluate(() => {
+    const w = window as unknown as { __cmClip?: string };
+    w.__cmClip = "";
+    const stub = {
+      writeText: async (t: string) => {
+        w.__cmClip = String(t);
+      },
+      readText: async () => w.__cmClip ?? "",
+    };
+    try {
+      Object.defineProperty(navigator, "clipboard", {
+        configurable: true,
+        get: () => stub,
+      });
+    } catch {
+      /* 落到下面的 prototype 覆写 */
+    }
+    const proto = (
+      window as unknown as {
+        Clipboard?: { prototype?: { writeText?: unknown } };
+      }
+    ).Clipboard?.prototype;
+    if (proto) {
+      proto.writeText = async (t: string) => {
+        w.__cmClip = String(t);
+      };
+    }
+  });
+}
+
+async function clipboardText(
+  page: import("@playwright/test").Page,
+): Promise<string> {
+  return page.evaluate(
+    () => (window as unknown as { __cmClip?: string }).__cmClip ?? "",
+  );
+}
+
 async function openTurnMenu(
   page: import("@playwright/test").Page,
   wrap: import("@playwright/test").Locator,
@@ -17,12 +66,10 @@ async function openTurnMenu(
   });
 }
 
-test("终端流：右键菜单含复制/再生/分支并可复制助手正文", async ({
-  page,
-  context,
-}) => {
-  await context.grantPermissions(["clipboard-read", "clipboard-write"]);
+test("终端流：右键菜单含复制/再生/分支并可复制助手正文", async ({ page }) => {
   await seedSession(page, SID);
+  // 必须在页面加载之后覆写：`stubClipboard` 是运行期替换，不是 init script。
+  await stubClipboard(page);
   await expect(page.getByTestId("chat-tui-turn-actions")).toHaveCount(0);
 
   await installDelayedMockSse(
@@ -67,9 +114,7 @@ test("终端流：右键菜单含复制/再生/分支并可复制助手正文", 
 
   await page.getByTestId("message-turn-ctx-copy").click();
   await expect
-    .poll(async () => page.evaluate(() => navigator.clipboard.readText()), {
-      timeout: 5_000,
-    })
+    .poll(() => clipboardText(page), { timeout: 5_000 })
     .toContain("可复制正文");
 });
 
