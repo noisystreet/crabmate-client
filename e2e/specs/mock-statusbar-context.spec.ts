@@ -443,12 +443,35 @@ test.describe("Mock：状态栏上下文用量百分比", () => {
       answer: "已压缩历史",
       trimAfterTokens: 18_000,
     };
+    // 旁注卡是否进 transcript 由 `show_turn_context_inject` 决定，取值来自首屏异步 hydrate 的
+    // `GET /user-data/prefs`：若在它回来之前就发消息，流到 `context_trim` 时信号还是默认 false，
+    // `timeline_log_dispatch_context_trim` 就不会落这条旁注 —— 之后信号变 true 也不会补
+    //（消息压根没进列表）。故把该字段钉在 prefs 响应上，并等 hydrate 完成再发。
+    //
+    // 为什么不走 `PUT /user-data/prefs`（即 `seedSession` 的 seed 路径）：**serve 的 prefs DTO
+    // 没有这个字段**（Server `src/user_data/types.rs` 的 `UserPrefs`，契约 pin `e3f56e6e` 与
+    // Server main 都没有，crates.io 0.9.1 同样没有），PUT 会被静默丢弃、GET 也不回显。
+    // 带该字段的 `UserPrefsDto` 只是 Client 侧的读写结构，所以这个开关在真实 serve 上**无法
+    // 持久化**（刷新即回默认 false，另见 PR #679 的 follow-up）。本用例验证的是卡片形态，
+    // 不是该偏好的持久化，因此用 `stubJson` 在 prefs 响应上注入 —— 与人手打开开关后
+    // hydrate 到的状态等价。
+    await stubJson<Record<string, unknown>>(
+      page,
+      /\/user-data\/prefs(\?|$)/,
+      (body) => ({ ...body, show_turn_context_inject: true }),
+    );
+    const prefsHydrated = page.waitForResponse(
+      (res) =>
+        res.request().method() === "GET" &&
+        res.url().includes("/user-data/prefs"),
+      { timeout: 20_000 },
+    );
     await pinStatusContextWindow(page, turn.maxInput);
     await installSequencedMockSse(page, [turn], "e2e-mock-ctx-trim-card");
     await seedSession(page, "s_e2e_mock_ctx_trim_card", {
       sidePanelView: "workspace",
-      showTurnContextInject: true,
     });
+    await prefsHydrated;
     await runTurn(page, "请压缩上下文", turn.answer);
 
     const card = page.locator('[data-testid="chat-tui-trim-card"]');
