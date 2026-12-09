@@ -28,5 +28,3 @@ mock-tui-stream-view.spec.ts  # 本机跑绿；尚未在 CI 同源 serve 下验�
 mock-tui-tool-process.spec.ts  # 本机跑绿；尚未在 CI 同源 serve 下验证
 raf-stall-repro.spec.ts  # 本机跑绿；尚未在 CI 同源 serve 下验证
 
-# ── 未修：本机仍红，修好后再移入 CI 列表 ───────────────────────────────────
-mock-storage-scope.spec.ts  # 回填发生在 idea holder 就绪前，读路径早退，未回填连接级键

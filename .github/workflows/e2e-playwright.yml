@@ -167,7 +167,8 @@ jobs:
             specs/mock-scroll-behavior.spec.ts \
             specs/mock-tui-actions.spec.ts \
             specs/mock-first-paint-theme.spec.ts \
-            specs/mock-statusbar-context.spec.ts
+            specs/mock-statusbar-context.spec.ts \
+            specs/mock-storage-scope.spec.ts
         working-directory: e2e
         env:
           no_proxy: 127.0.0.1,localhost
