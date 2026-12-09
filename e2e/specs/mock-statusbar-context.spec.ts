@@ -4,9 +4,13 @@
  * 目的：用确定性 mock 数据验证底栏同口径展示，取代原真实 LLM 用例
  * （`real-llm-statusbar-context.spec.ts`，已删除）——
  *   1. 单轮快照后，状态栏芯片显示实测 `used / max (xx.x%)`，
- *      used = used_input_tokens（含固定开销），max = 模型原始 max_input_tokens；
+ *      used = used_input_tokens（含固定开销），max = **上下文窗口**（产品口径：本机设置上限
+ *      优先 → `/status`；见 `pinStatusContextWindow`）；
  *   2. 同一用量下换小窗口，使占比 >30%，证明前端无 30% 上限；
  *   3. 20 轮会话（中途 message 回落）下显示值单调不减（用量水位），且百分比恒等于 used/max。
+ *
+ * 窗口在这里是**显式输入**：真实 `serve` 报的是它自己模型的窗口（1M），与本 spec 要验证的
+ * 「同一用量换小窗口」无关，所以每个用例都先 pin `/status` 的 `llm_context_tokens`。
  *
  * 数据来源：RUN_FINISHED 帧携带的 `tiktokenPromptTokens`（与真实服务端同形）写入
  * `chat.conversation_prompt_tokens`；`x-conversation-id` 头先建立绑定会话的
@@ -36,7 +40,7 @@ type ContextReading = {
   estimate: boolean;
   /** used = used_input_tokens（含固定开销，已含用量水位）。 */
   used: number;
-  /** max = 模型原始 max_input_tokens（文本分母）。 */
+  /** max = 上下文窗口（状态栏分母；本机设置上限优先 → `/status`）。 */
   cap: number;
   /** used / max * 100。 */
   pct: number;
@@ -125,6 +129,29 @@ function installSequencedMockSse(
       },
       body: sseBodyForTurn(turns[idx]),
     });
+  });
+}
+
+/**
+ * 固定 `/status` 报的上下文窗口（token），即状态栏的分母。
+ *
+ * 产品口径是「**本机设置上限优先 → `/status`**」，`tiktokenPromptTokens.max_input_tokens`
+ * 只在窗口未知时作最后回退（`frontend/src/app/shell/status/context.rs` 的
+ * `status_bar_context_cap_and_used`）。真实 `serve` 会报它当前模型的窗口（1M），与本 spec
+ * 想验证的「同一用量换小窗口」无关，所以这里把窗口变成**显式输入**，而不是去改断言里的数字。
+ *
+ * 必须在 `seedSession` 之前注册：`/status` 在首屏水合时就被拉取。
+ */
+async function pinStatusContextWindow(
+  page: Page,
+  tokens: number,
+): Promise<void> {
+  // 只命中 `/status` 本身（可带 query）：`**/status*` 会连 `/status-<hash>.css` 一起拦下。
+  await page.route(/\/status(\?|$)/, async (route) => {
+    const response = await route.fetch();
+    const body = (await response.json()) as Record<string, unknown>;
+    body.llm_context_tokens = tokens;
+    await route.fulfill({ response, json: body });
   });
 }
 
@@ -217,13 +244,15 @@ test.describe("Mock：状态栏上下文用量百分比", () => {
   test("1M 窗口下显示实测 used/max 百分比，且无 ~ 基线前缀", async ({
     page,
   }) => {
-    // used = 40000（含固定开销），F = used − message = 7000，max = 993856。
+    // used = 40000（含固定开销），F = used − message = 7000，窗口（分母）= 1M。
+    const contextWindow = 1_000_000;
     const turn: TurnTokens = {
       used: 40_000,
-      maxInput: 993_856,
+      maxInput: contextWindow,
       message: 33_000,
       answer: "收到",
     };
+    await pinStatusContextWindow(page, contextWindow);
     await installSequencedMockSse(page, [turn], "e2e-mock-ctx-1m");
     await seedSession(page, "s_e2e_mock_ctx_1m", {
       sidePanelView: "workspace",
@@ -244,9 +273,9 @@ test.describe("Mock：状态栏上下文用量百分比", () => {
       reading.raw.startsWith("~"),
       `chip 不应带 ~ 前缀：${reading.raw}`,
     ).toBe(false);
-    // 分子 = used（含固定开销），分母 = 模型原始 max_input。
+    // 分子 = used（含固定开销），分母 = 注入的窗口（`pinStatusContextWindow`）。
     expect(reading.used).toBe(turn.used);
-    expect(reading.cap).toBeGreaterThan(0);
+    expect(reading.cap, "分母 = 注入的窗口").toBe(contextWindow);
     const expectedPct = (turn.used / turn.maxInput) * 100;
     expect(
       Math.abs(reading.pct - expectedPct),
@@ -265,13 +294,15 @@ test.describe("Mock：状态栏上下文用量百分比", () => {
   });
 
   test("缩小窗口后同一用量占比 >30%（证明无 30% 上限）", async ({ page }) => {
-    // used = 37000（含固定开销），max = 60000 → pct ≈ 61.7%。
+    // used = 37000（含固定开销），窗口 = 60000 → pct ≈ 61.7%。
+    const contextWindow = 60_000;
     const turn: TurnTokens = {
       used: 37_000,
-      maxInput: 60_000,
+      maxInput: contextWindow,
       message: 30_000,
       answer: "收到",
     };
+    await pinStatusContextWindow(page, contextWindow);
     await installSequencedMockSse(page, [turn], "e2e-mock-ctx-small");
     await seedSession(page, "s_e2e_mock_ctx_small", {
       sidePanelView: "workspace",
@@ -294,7 +325,7 @@ test.describe("Mock：状态栏上下文用量百分比", () => {
     page,
   }) => {
     test.setTimeout(120_000);
-    // 固定开销 F = 7000 恒定，max = 200000。
+    // 固定开销 F = 7000 恒定，窗口（分母）= 200000，由 `pinStatusContextWindow` 注入。
     const maxInput = 200_000;
     const fixed = 7_000;
     // message 序列中途回落（模拟 L5 Skills 重选导致的 used 回落），显示值应取用量水位。
@@ -309,6 +340,7 @@ test.describe("Mock：状态栏上下文用量百分比", () => {
       message: m,
       answer: `第 ${i + 1} 轮回答。`,
     }));
+    await pinStatusContextWindow(page, maxInput);
     await installSequencedMockSse(page, turns, "e2e-mock-ctx-turns");
     await seedSession(page, "s_e2e_mock_ctx_turns", {
       sidePanelView: "workspace",
@@ -376,6 +408,7 @@ test.describe("Mock：状态栏上下文用量百分比", () => {
       answer: "已压缩历史",
       trimAfterTokens: 18_000,
     };
+    await pinStatusContextWindow(page, before.maxInput);
     await installSequencedMockSse(page, [before, after], "e2e-mock-ctx-trim");
     await seedSession(page, "s_e2e_mock_ctx_trim", {
       sidePanelView: "workspace",
@@ -410,6 +443,7 @@ test.describe("Mock：状态栏上下文用量百分比", () => {
       answer: "已压缩历史",
       trimAfterTokens: 18_000,
     };
+    await pinStatusContextWindow(page, turn.maxInput);
     await installSequencedMockSse(page, [turn], "e2e-mock-ctx-trim-card");
     await seedSession(page, "s_e2e_mock_ctx_trim_card", {
       sidePanelView: "workspace",
