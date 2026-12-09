@@ -21,6 +21,7 @@
  */
 
 import { test, expect, type Page } from "@playwright/test";
+import { stubJson } from "../fixtures/http";
 import {
   MOCK_SSE_CORS_EXPOSE,
   seedSession,
@@ -133,27 +134,38 @@ function installSequencedMockSse(
 }
 
 /**
- * 固定 `/status` 报的上下文窗口（token），即状态栏的分母。
+ * 把状态栏的分母（上下文窗口）钉成 `tokens`。
  *
  * 产品口径是「**本机设置上限优先 → `/status`**」，`tiktokenPromptTokens.max_input_tokens`
  * 只在窗口未知时作最后回退（`frontend/src/app/shell/status/context.rs` 的
- * `status_bar_context_cap_and_used`）。真实 `serve` 会报它当前模型的窗口（1M），与本 spec
- * 想验证的「同一用量换小窗口」无关，所以这里把窗口变成**显式输入**，而不是去改断言里的数字。
+ * `status_bar_context_cap_and_used`）。所以两处都得钉，少一处就把「隐式环境前提」带回来：
  *
- * 必须在 `seedSession` 之前注册：`/status` 在首屏水合时就被拉取。
+ * - `/status` 的 `llm_context_tokens` → `tokens`；
+ * - `/user-data/llm-overrides` 的 `client_llm.llm_context_tokens` → 置空 —— 否则这台 serve
+ *   存过的本机上限会**盖掉**注入值（本机优先），spec 就只在干净数据目录下才绿。
+ *
+ * 必须在 `seedSession` 之前注册：两者都在首屏水合时就被拉取。
  */
-async function pinStatusContextWindow(
+const pinStatusContextWindow = async (
   page: Page,
   tokens: number,
-): Promise<void> {
-  // 只命中 `/status` 本身（可带 query）：`**/status*` 会连 `/status-<hash>.css` 一起拦下。
-  await page.route(/\/status(\?|$)/, async (route) => {
-    const response = await route.fetch();
-    const body = (await response.json()) as Record<string, unknown>;
-    body.llm_context_tokens = tokens;
-    await route.fulfill({ response, json: body });
-  });
-}
+): Promise<void> => {
+  await stubJson<Record<string, unknown>>(
+    page,
+    /\/user-data\/llm-overrides(\?|$)/,
+    (body) => {
+      const clientLlm = {
+        ...((body.client_llm as Record<string, unknown> | undefined) ?? {}),
+      };
+      clientLlm.llm_context_tokens = null;
+      return { ...body, client_llm: clientLlm };
+    },
+  );
+  await stubJson<Record<string, unknown>>(page, /\/status(\?|$)/, (body) => ({
+    ...body,
+    llm_context_tokens: tokens,
+  }));
+};
 
 /** 解析紧凑 token：`21200` → 21200；`21.2k` → 21200。 */
 function parseCompactTokens(token: string): number {

@@ -27,6 +27,8 @@
 
 import { test, expect, type Page } from "@playwright/test";
 
+import { readComputed } from "../fixtures/style";
+
 /** 与 `frontend/src/app/shell_prefs_storage.rs::THEME_PREF_MIRROR_KEY` 同键。 */
 const THEME_MIRROR_KEY = "crabmate.theme.pref";
 /** 深色基线 `--bg`（#07090e）的计算值；浅色主题下背景必须不等于它。 */
@@ -70,26 +72,6 @@ async function readDataTheme(page: Page): Promise<string | null> {
   );
 }
 
-async function readBackgroundColor(page: Page, id?: string): Promise<string> {
-  return page.evaluate((elementId?: string) => {
-    const el = elementId
-      ? document.getElementById(elementId)
-      : document.documentElement;
-    if (!el) return "";
-    return getComputedStyle(el).backgroundColor;
-  }, id);
-}
-
-async function readBackgroundImage(page: Page, id?: string): Promise<string> {
-  return page.evaluate((elementId?: string) => {
-    const el = elementId
-      ? document.getElementById(elementId)
-      : document.documentElement;
-    if (!el) return "";
-    return getComputedStyle(el).backgroundImage;
-  }, id);
-}
-
 test.describe("首帧主题（预绘脚本）", () => {
   test("镜像为浅色偏好时首绘即浅色，启动页同步变浅", async ({ page }) => {
     await seedThemeMirror(page, "crabmate-light");
@@ -97,14 +79,18 @@ test.describe("首帧主题（预绘脚本）", () => {
     await page.goto("/");
 
     await expect.poll(() => readDataTheme(page)).toBe("crabmate-light");
-    const htmlBg = await readBackgroundColor(page);
+    const htmlBg = await readComputed(page, "background-color");
     // 透明同样「不等于深色」，只断言 not.toBe 会假通过，故显式排除透明。
     expect(htmlBg).not.toBe(DARK_BG_RGB);
     expect(htmlBg).not.toBe(TRANSPARENT_RGB);
     // 启动页覆层的底色与 html 同取 `--bg`：相等即证明覆层命中（未命中时会停在 transparent）。
-    await expect.poll(() => readBackgroundColor(page, SPLASH_ID)).toBe(htmlBg);
+    await expect
+      .poll(() => readComputed(page, "background-color", { id: SPLASH_ID }))
+      .toBe(htmlBg);
     // 深色径向渐变必须被浅色覆层压掉，否则仍会闪一帧深色。
-    expect(await readBackgroundImage(page, SPLASH_ID)).toBe("none");
+    expect(
+      await readComputed(page, "background-image", { id: SPLASH_ID }),
+    ).toBe("none");
   });
 
   test("无镜像时保持深色基线（不预置默认主题）", async ({ page }) => {
@@ -115,11 +101,13 @@ test.describe("首帧主题（预绘脚本）", () => {
     expect(await readDataTheme(page)).toBeNull();
     // `expect(await read())` 不重试：样式表尚未应用就取到 transparent 会直接判死。
     // 用 `poll` 让断言等样式生效，同时保留「必须等于 --bg」这条口径。
-    await expect.poll(() => readBackgroundColor(page)).toBe(DARK_BG_RGB);
+    await expect
+      .poll(() => readComputed(page, "background-color"))
+      .toBe(DARK_BG_RGB);
     // 启动页的深色底由 radial-gradient 绘制（它的 background-color 恒为 transparent），
     // 故这里断言渐变的深色端点，而不是 background-color。
     await expect
-      .poll(() => readBackgroundImage(page, SPLASH_ID))
+      .poll(() => readComputed(page, "background-image", { id: SPLASH_ID }))
       .toMatch(DARK_BG_IN_GRADIENT);
   });
 
@@ -129,6 +117,6 @@ test.describe("首帧主题（预绘脚本）", () => {
     await page.goto("/");
 
     expect(await readDataTheme(page)).toBe("unknown-theme");
-    expect(await readBackgroundColor(page)).toBe(DARK_BG_RGB);
+    expect(await readComputed(page, "background-color")).toBe(DARK_BG_RGB);
   });
 });
