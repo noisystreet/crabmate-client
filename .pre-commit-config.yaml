@@ -289,6 +289,14 @@ repos:
         always_run: true
         stages: [pre-commit]
 
+      - id: check-e2e-skip-reason
+        name: e2e skip reason (test.skip / test.fixme must carry a reason)
+        entry: bash scripts/check-e2e-skip-reason.sh
+        language: system
+        pass_filenames: false
+        always_run: true
+        stages: [pre-commit]
+
       - id: taplo-format
         name: taplo format (check)
         entry: >-

@@ -179,6 +179,23 @@ cd e2e && npx playwright test specs/real-llm-*.spec.ts
 REAL_LLM_E2E=1 npx playwright test specs/real-llm-three-turn-scroll.spec.ts
 ```
 
+### 编写约定（新增 / 修改 spec 前必读）
+
+以下三条来自 Issue #678 的复盘：三个 spec 长期脱管，根因都不是「产品坏了」，而是断言与
+产品口径脱节。
+
+1. **颜色 / 尺寸断言先问「这块像素是哪个属性画的」。** 用 `radial-gradient(...)`、伪元素或
+   覆盖层绘制的元素，其 `background-color` 恒为 `transparent`，拿它去比设计 token 永远不成立。
+   读样式统一走 `fixtures/style.ts` 的 `readComputed`；写「不等于某值」时**同时排除 transparent**，
+   否则 `not.toBe(...)` 会假通过。
+2. **环境给的值一律由 spec 显式注入。** 上下文窗口、origin、bearer 都是被测输入的一部分：
+   改写真实响应走 `fixtures/http.ts` 的 `stubJson`（`route.fetch()` 后只改被测字段），匹配器用
+   精确 pathname —— `**/status*` 会把 `/status-<hash>.css` 一起拦下。`stubJson` / `page.route`
+   都必须在首次导航（`seedSession` 内部就 `goto`）**之前**注册。
+3. **mock spec 失败就修，不要用 `test.skip` 掩盖。** 环境差异（serve 版本落后、旧 DTO 缺字段）
+   写进 `expect` 的失败信息，让人一眼看出是版本而不是渲染；确实无法在本机跑的真实模型用例才
+   skip，且必须带原因 —— `scripts/check-e2e-skip-reason.sh` 会拦裸 `test.skip()` 与单参数调用。
+
 ### 注意事项
 
 - **持久化验证**：mock SSE 不包含 `conversation_saved` 事件，无法验证消息持久化。持久化 / v2 投影回归由 `specs/mock-hydrate-layout-v2-projection.spec.ts`、`specs/mock-mid-process-commentary-duplicate.spec.ts`（重载后再断言）与 `specs/mock-conversation-pagination.spec.ts`（分页水合）覆盖。

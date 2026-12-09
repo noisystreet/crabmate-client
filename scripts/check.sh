@@ -96,6 +96,9 @@ bash "$ROOT/scripts/check-layout-budget.sh"
 echo "[check] e2e ci coverage (every spec is in CI or registered in e2e_ci_pending.txt)"
 bash "$ROOT/scripts/check-e2e-ci-coverage.sh"
 
+echo "[check] e2e skip reason (test.skip / test.fixme must carry a reason)"
+bash "$ROOT/scripts/check-e2e-skip-reason.sh"
+
 if command -v taplo >/dev/null 2>&1; then
   echo "[check] taplo format + lint"
   taplo format --check .
