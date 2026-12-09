@@ -26,8 +26,6 @@ export function apiUrl(path: string): string {
  *
  * `opts.sidePanelView` 覆盖 `side_panel_view`（默认 `"hidden"`，即右列收起；
  * 需要状态栈可见的用例传 `"workspace"`）。
- * `opts.showTurnContextInject` 打开聊天主列的 `context_inject` / `context_trim` 旁注
- * （默认关，与产品默认一致）。
  * `opts.session` 覆盖 / 追加会话字段（`server_conversation_id`、`server_revision`、
  * `layout_schema_version`、`messages`、`title` …）。**必须在首帧前就写进桶**：页面已载入
  * 后再 PUT 桶，会与 SPA 自己的 400ms 防抖回写竞态 —— 它用内存里的旧列表整体覆盖桶，
@@ -38,7 +36,6 @@ export async function seedSession(
   sid: string,
   opts: {
     sidePanelView?: string;
-    showTurnContextInject?: boolean;
     session?: Record<string, unknown>;
     /** 完整会话列表（多会话用例）；提供时忽略 `session`，且 `sid` 应在其中。 */
     sessions?: Record<string, unknown>[];
@@ -65,7 +62,6 @@ export async function seedSession(
     side_width: opts.sideWidth ?? 280,
     editor_layout_mode: false,
     status_bar_visible: true,
-    show_turn_context_inject: opts.showTurnContextInject ?? false,
   };
   const rawSessions = opts.sessions ?? [{ id: sid, ...opts.session }];
   const sessionsBody = {
