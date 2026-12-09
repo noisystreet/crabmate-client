@@ -8,10 +8,12 @@
  * `WebviewWindowBuilder::initialization_script` 同效 —— 都先于页面脚本执行 ——
  * 因此这条用例覆盖的正是壳内真实经历的那条读写路径（纯函数单测覆盖不到它）。
  *
- * 三条要守住的性质：
+ * 四条要守住的性质：
  *   1. 有标识 → 键名带后缀，且旧键值**迁移**过来；
  *   2. 分域键已存在 → 旧键**不再**参与（迁移只发生一次，不覆盖新值）；
  *   3. 没有标识（纯浏览器 / Android / 主窗口）→ 沿用旧键名，一个字节都不动。
+ *   4. 一级键命中 → **直接采用、不迁移**：它是「这个窗口最近一次连接」的值，没有锚就
+ *      不替它认领一台 serve（`resolve_scoped_read` 对一级键返回 `backfill = false`）。
  */
 import { test, expect, type Page } from "@playwright/test";
 
@@ -120,13 +122,25 @@ test("有连接标识时键名分域，旧值迁移到连接级键", async ({ pa
   expect(await readKey(page, THINKING_MODE_KEY)).toBe("on");
 });
 
-test("一级键没有锚时按当前连接认领并回填连接级键", async ({ page }) => {
-  // 升级路径：旧数据只有一级键、没有锚。按「一级 = 最近一次连接」认领并回填。
+test("一级键没有锚时直接采用，不迁移出连接级键", async ({ page }) => {
+  // 一级键（`#<label>`）=「这个窗口最近一次连接」的值，读侧**直接采用**；一次性迁移只发生在
+  // 更旧的**裸键**上（`frontend/src/api/browser.rs::read_scoped_local_storage_raw_on`）。
+  // 这里同时证明「值真的生效」：思考模式信号由 localStorage hydrate，状态栏开关应亮。
   await openWithStorage(page, { connKey: "lane-a", scoped: "on" });
 
-  const connKeys = await keysWithPrefix(page, `${THINKING_MODE_KEY}#lane-a@`);
-  expect(connKeys, "借用一级值后必须回填连接级键").toHaveLength(1);
-  expect(await readKey(page, connKeys[0])).toBe("on");
+  // 不凭空造连接级键：没有锚时替这份值认领一台 serve，等于把「切台串配置」写进存储。
+  expect(
+    await keysWithPrefix(page, `${THINKING_MODE_KEY}#lane-a@`),
+    "一级键命中时不该回填连接级键",
+  ).toEqual([]);
+  // 值真的生效：产品用 `settings-model-toggle-on` 表达「开」。
+  // 注：`aria-checked` 目前只以 JS property 存在（Leptos `prop:` 前缀不落 DOM attribute），
+  // 属独立的 a11y 问题，不在本 spec 范围 —— 所以这里断言产品实际用来表达状态的 class。
+  await expect(
+    page.locator('[data-testid="status-thinking-toggle"]'),
+  ).toHaveClass(/settings-model-toggle-on/);
+  // 一级键保持原样（只读，不覆盖）。
+  expect(await readKey(page, `${THINKING_MODE_KEY}#lane-a`)).toBe("on");
 });
 
 test("锚指向别台时不借用一级键的值", async ({ page }) => {
