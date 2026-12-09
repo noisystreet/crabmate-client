@@ -14,6 +14,12 @@
  *   3. 镜像为未知 slug → 属性照写但不匹配任何主题规则，自然回落深色
  *      （脚本不抄主题白名单，靠 CSS 回落）。
  *
+ * 断言口径：`document.documentElement` 的 `background-color` 就是 `--bg`；启动页
+ * `#cm-boot-splash` 的深色底来自 `radial-gradient`（其 `background-color` 恒为 transparent），
+ * 所以深色情形断言渐变的深色端点，浅色情形断言覆层把它换成了纯 `--bg`
+ * （`background-image: none`）。早期版本对 splash 断言 `background-color === --bg`，
+ * 这永远不成立。
+ *
  * 运行方式（前置：`make web-release` 后 `crabmate-web` 在 127.0.0.1:4173 托管 `frontend/dist`；
  * 无需 serve，因为断言全部发生在水合之前）：
  *   cd e2e && npx playwright test specs/mock-first-paint-theme.spec.ts
@@ -25,6 +31,16 @@ import { test, expect, type Page } from "@playwright/test";
 const THEME_MIRROR_KEY = "crabmate.theme.pref";
 /** 深色基线 `--bg`（#07090e）的计算值；浅色主题下背景必须不等于它。 */
 const DARK_BG_RGB = "rgb(7, 9, 14)";
+/**
+ * 启动页的深色底色是 `radial-gradient(...)`（见 `index.html` 的内联样式），它的
+ * `background-color` **恒为** `transparent` —— 判定「首帧是不是深色」只能看渐变的深色端点
+ * （`#07090e` 的 computed 形态；Chromium 序列化为 `rgb(7, 9, 14)`）。
+ *
+ * 这不是可疑的「`var(--bg)` 没生效」：`document.documentElement` 的 `background-color`
+ * 在同一时刻就是 `rgb(7, 9, 14)`，两者由不同机制绘制。
+ */
+const DARK_BG_IN_GRADIENT = /rgb\(7,\s*9,\s*14\)|#07090e/;
+const TRANSPARENT_RGB = "rgba(0, 0, 0, 0)";
 const SPLASH_ID = "cm-boot-splash";
 
 /** 阻断 WASM：页面停在预绘阶段，任何后续翻转都不会发生。 */
@@ -64,6 +80,16 @@ async function readBackgroundColor(page: Page, id?: string): Promise<string> {
   }, id);
 }
 
+async function readBackgroundImage(page: Page, id?: string): Promise<string> {
+  return page.evaluate((elementId?: string) => {
+    const el = elementId
+      ? document.getElementById(elementId)
+      : document.documentElement;
+    if (!el) return "";
+    return getComputedStyle(el).backgroundImage;
+  }, id);
+}
+
 test.describe("首帧主题（预绘脚本）", () => {
   test("镜像为浅色偏好时首绘即浅色，启动页同步变浅", async ({ page }) => {
     await seedThemeMirror(page, "crabmate-light");
@@ -71,9 +97,14 @@ test.describe("首帧主题（预绘脚本）", () => {
     await page.goto("/");
 
     await expect.poll(() => readDataTheme(page)).toBe("crabmate-light");
-    expect(await readBackgroundColor(page)).not.toBe(DARK_BG_RGB);
-    // 启动页是 id 选择器的深色规则，浅色覆层必须一并压住它，否则仍会闪一帧深色。
-    expect(await readBackgroundColor(page, SPLASH_ID)).not.toBe(DARK_BG_RGB);
+    const htmlBg = await readBackgroundColor(page);
+    // 透明同样「不等于深色」，只断言 not.toBe 会假通过，故显式排除透明。
+    expect(htmlBg).not.toBe(DARK_BG_RGB);
+    expect(htmlBg).not.toBe(TRANSPARENT_RGB);
+    // 启动页覆层的底色与 html 同取 `--bg`：相等即证明覆层命中（未命中时会停在 transparent）。
+    await expect.poll(() => readBackgroundColor(page, SPLASH_ID)).toBe(htmlBg);
+    // 深色径向渐变必须被浅色覆层压掉，否则仍会闪一帧深色。
+    expect(await readBackgroundImage(page, SPLASH_ID)).toBe("none");
   });
 
   test("无镜像时保持深色基线（不预置默认主题）", async ({ page }) => {
@@ -85,9 +116,11 @@ test.describe("首帧主题（预绘脚本）", () => {
     // `expect(await read())` 不重试：样式表尚未应用就取到 transparent 会直接判死。
     // 用 `poll` 让断言等样式生效，同时保留「必须等于 --bg」这条口径。
     await expect.poll(() => readBackgroundColor(page)).toBe(DARK_BG_RGB);
+    // 启动页的深色底由 radial-gradient 绘制（它的 background-color 恒为 transparent），
+    // 故这里断言渐变的深色端点，而不是 background-color。
     await expect
-      .poll(() => readBackgroundColor(page, SPLASH_ID))
-      .toBe(DARK_BG_RGB);
+      .poll(() => readBackgroundImage(page, SPLASH_ID))
+      .toMatch(DARK_BG_IN_GRADIENT);
   });
 
   test("镜像为未知 slug 时照写属性但回落深色", async ({ page }) => {
