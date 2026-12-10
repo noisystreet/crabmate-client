@@ -49,6 +49,8 @@ On release: move `[Unreleased]` entries into a new version section and tag (e.g.
 
 ### Fixed
 
+- **The "show turn-context inject" pref now persists across reloads and clients.**
+
 - **The TUI refreshes its workspace root during a turn instead of queueing behind it.**
 
 - **TUI no longer bounces back to a new session when a session's history fails to load.**
