@@ -281,8 +281,9 @@ dependencies = [
 
 [[package]]
 name = "crabmate"
-version = "0.9.1"
-source = "git+https://github.com/noisystreet/CrabMate?rev=e3f56e6ed2a8d4a0404af75d1f6acf23dd5bde6b#e3f56e6ed2a8d4a0404af75d1f6acf23dd5bde6b"
+version = "0.10.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "65b2a521c68a9fedce91de071e05e1647236151293b5368758520f9ca5526500"
 dependencies = [
  "getrandom",
  "log",

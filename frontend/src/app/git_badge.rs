@@ -49,7 +49,7 @@ mod tests {
     use crate::i18n::Locale;
     use crabmate::cm_api_contract::workspace::{
         WorkspaceGitCounts, WorkspaceGitHead, WorkspaceGitSource, WorkspaceGitState,
-        WorkspaceGitStatusResponse,
+        WorkspaceGitStatusResponse, WorkspaceGitUntrackedMode,
     };
 
     fn base(state: WorkspaceGitState) -> WorkspaceGitStatusResponse {
@@ -66,6 +66,9 @@ mod tests {
             behind: None,
             dirty: Some(false),
             counts: Some(WorkspaceGitCounts::default()),
+            // 0.10.0 契约新增的两项：徽标不读它们，填缺省值。
+            files: None,
+            untracked_mode: WorkspaceGitUntrackedMode::default(),
             computed_at_unix: 1_735_689_600,
             source: WorkspaceGitSource::Probe,
         }
