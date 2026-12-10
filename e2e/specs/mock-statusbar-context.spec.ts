@@ -458,24 +458,12 @@ test.describe("Mock：状态栏上下文用量百分比", () => {
     // 旁注卡是否进 transcript 由 `show_turn_context_inject` 决定，取值来自首屏异步 hydrate 的
     // `GET /user-data/prefs`：若在它回来之前就发消息，流到 `context_trim` 时信号还是默认 false，
     // `timeline_log_dispatch_context_trim` 就不会落这条旁注 —— 之后信号变 true 也不会补
-    //（消息压根没进列表）。故把该字段钉在 prefs 响应上，并等 hydrate 完成再发。
+    //（消息压根没进列表）。故把开关真写进 prefs 并等 hydrate 完成再发。
     //
-    // 为什么不走 `PUT /user-data/prefs`（即 `seedSession` 的 seed 路径）：**serve 的 prefs DTO
-    // 没有这个字段**（Server `src/user_data/types.rs` 的 `UserPrefs`，契约 pin `e3f56e6e` 与
-    // Server main 都没有，crates.io 0.9.1 同样没有），PUT 会被静默丢弃、GET 也不回显。
-    // 带该字段的 `UserPrefsDto` 只是 Client 侧的读写结构，所以这个开关在真实 serve 上**无法
-    // 持久化**（刷新即回默认 false，另见 PR #679 的 follow-up）。本用例验证的是卡片形态，
-    // 不是该偏好的持久化，因此用 `stubJson` 在 prefs 响应上注入 —— 与人手打开开关后
-    // hydrate 到的状态等价。
-    await stubJson<Record<string, unknown>>(
-      page,
-      /\/user-data\/prefs(\?|$)/,
-      (body) => ({ ...body, show_turn_context_inject: true }),
-      // 只钉 GET（hydrate 读）。同一路径的 PUT 是前端回写偏好：本用例不关心它，
-      // 放行给真实 serve；否则测试收尾时那条仍在飞的 PUT 会让 handler 的
-      // `route.fetch()` 抛 `route.fetch: Test ended.`，把整个 E2E job 弄红。
-      { method: "GET" },
-    );
+    // 走的是**真** `PUT /user-data/prefs`（`seedSession` 的 seed 路径）：Serve 侧 `UserPrefs`
+    // 从 Server PR #1598 起带 `show_turn_context_inject: Option<bool>`（随 crates.io `0.10.0`
+    // 发布）。此前该字段只存在于 Client 侧 DTO，PUT 被 serde 静默丢弃、GET 也不回显，
+    // 才不得不用 `stubJson` 在响应上注入 —— 那段 workaround 与它的注释已随 Issue #680 删除。
     const prefsHydrated = page.waitForResponse(
       (res) =>
         res.request().method() === "GET" &&
@@ -486,6 +474,7 @@ test.describe("Mock：状态栏上下文用量百分比", () => {
     await installSequencedMockSse(page, [turn], "e2e-mock-ctx-trim-card");
     await seedSession(page, "s_e2e_mock_ctx_trim_card", {
       sidePanelView: "workspace",
+      showTurnContextInject: true,
     });
     await prefsHydrated;
     await runTurn(page, "请压缩上下文", turn.answer);

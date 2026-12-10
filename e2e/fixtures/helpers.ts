@@ -43,6 +43,10 @@ export async function seedSession(
     theme?: string;
     /** 右列宽度 px（默认 280）。 */
     sideWidth?: number;
+    /** 写入 `show_turn_context_inject`（聊天主列是否展示逐轮注入 / 压缩旁注卡）。
+     *
+     * **opt-in**：不传就不写这个键，落回 serve 侧的默认 `false`。原因见 prefs 构造处的注释。 */
+    showTurnContextInject?: boolean;
   } = {},
 ) {
   await applyWebApiBearerHeaders(page);
@@ -62,6 +66,12 @@ export async function seedSession(
     side_width: opts.sideWidth ?? 280,
     editor_layout_mode: false,
     status_bar_visible: true,
+    // 只有显式要的 spec 才写这个键。它是「聊天主列是否展示逐轮注入 / 压缩旁注卡」的开关，
+    // 无条件写 `true` 会让任何构造了 `context_inject` / `context_trim` 事件的 spec 凭空多出卡片，
+    // 悄悄改掉别人的 transcript 断言前提。
+    ...(opts.showTurnContextInject === undefined
+      ? {}
+      : { show_turn_context_inject: opts.showTurnContextInject }),
   };
   const rawSessions = opts.sessions ?? [{ id: sid, ...opts.session }];
   const sessionsBody = {

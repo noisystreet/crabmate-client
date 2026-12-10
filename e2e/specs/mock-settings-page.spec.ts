@@ -14,7 +14,11 @@
 
 import { test, expect } from "@playwright/test";
 import type { Page } from "@playwright/test";
-import { seedSession } from "../fixtures/helpers";
+import {
+  apiUrl,
+  resolveWebApiBearerToken,
+  seedSession,
+} from "../fixtures/helpers";
 
 /** 设置页可见 = 同时带 `settings-page-visible` 类（与迁移前的判定一致）。 */
 const SETTINGS_VISIBLE = '[data-testid="settings-page"].settings-page-visible';
@@ -99,4 +103,65 @@ test("导入 MCP JSON 后保存会 PUT mcp-servers", async ({ page }) => {
 
   // 保存成功后的反馈文案不是稳定契约（且本地化），断言「确实发出了 PUT」更贴近行为
   await expect.poll(() => saved, { timeout: 15_000 }).toBe(true);
+});
+
+test("「显示逐轮注入」开关经真 PUT 落盘，刷新后仍为开", async ({ page }) => {
+  // Issue #680：该字段原先只存在于 Client 侧 DTO，serve 的 `UserPrefs` 没有它
+  //（crates.io 0.9.1 及更早），于是 PUT 被 serde 静默丢弃、GET 也不回显 ——
+  // 刷新即回默认 false，且没有任何报错。0.10.0 起 serve 有该字段，这里走真路径：
+  // 点开关 → PUT → 服务端 GET 回显 → 刷新后 UI 仍为开。
+  const token = resolveWebApiBearerToken();
+  const authHeaders: Record<string, string> = token
+    ? { Authorization: `Bearer ${token}` }
+    : {};
+
+  await seedSession(page, "s_e2e_show_turn_context_persist");
+  await openSettings(page, "appearance");
+
+  const toggle = page.getByTestId("settings-show-turn-context-inject");
+  // 开关的选中态用 **class** 断言，不要用 `aria-checked`：`SettingsToggleSwitch` 是用
+  // `prop:aria-checked` 写的，Leptos 对 `prop:` 走 DOM property，ARIA attribute 不会出现在
+  // HTML 里（`toHaveAttribute` 只会拿到 `null`）。
+  await expect(toggle).not.toHaveClass(/settings-model-toggle-on/);
+
+  const putPrefs = page.waitForRequest(
+    (req) => req.method() === "PUT" && req.url().includes("/user-data/prefs"),
+    { timeout: 10_000 },
+  );
+  await toggle.click();
+  await expect(toggle).toHaveClass(/settings-model-toggle-on/);
+  const sent = await putPrefs;
+  expect(
+    sent.postData() ?? "",
+    "PUT 必须带上该键：缺了它就等于 serve 仍收到默认 false",
+  ).toContain('"show_turn_context_inject":true');
+
+  // 服务端真落盘（不是只改了页面内存里的 signal）。用 poll 而不是「PUT 发出后立刻 GET」：
+  // `waitForRequest` 只保证请求已发出，前端 prefs 写入可能有防抖 / 在途，直接 GET 会读到旧值。
+  await expect
+    .poll(
+      async () => {
+        const res = await page.request.get(apiUrl("/user-data/prefs"), {
+          headers: authHeaders,
+        });
+        expect(res.ok(), `prefs GET ${res.status()}`).toBe(true);
+        const body = (await res.json()) as {
+          show_turn_context_inject?: boolean;
+        };
+        return body.show_turn_context_inject ?? false;
+      },
+      { timeout: 10_000 },
+    )
+    .toBe(true);
+
+  // 刷新后 hydrate 到的仍是开 —— 这条是 Issue #680 的验收本体。
+  // reload 会保留 `#/settings/appearance`，`hash_routing` 的首屏 effect 自己就会把设置页打开；
+  // 所以这里**不要**再点 `settings-open`（那是侧栏工具栏按钮，设置页全屏时点不到）。
+  await page.reload({ waitUntil: "domcontentloaded" });
+  await expect(page.locator(SETTINGS_VISIBLE)).toBeVisible({
+    timeout: 15_000,
+  });
+  await expect(
+    page.getByTestId("settings-show-turn-context-inject"),
+  ).toHaveClass(/settings-model-toggle-on/);
 });
