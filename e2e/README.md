@@ -191,7 +191,10 @@ REAL_LLM_E2E=1 npx playwright test specs/real-llm-three-turn-scroll.spec.ts
 2. **环境给的值一律由 spec 显式注入。** 上下文窗口、origin、bearer 都是被测输入的一部分：
    改写真实响应走 `fixtures/http.ts` 的 `stubJson`（`route.fetch()` 后只改被测字段），匹配器用
    精确 pathname —— `**/status*` 会把 `/status-<hash>.css` 一起拦下。`stubJson` / `page.route`
-   都必须在首次导航（`seedSession` 内部就 `goto`）**之前**注册。
+   都必须在首次导航（`seedSession` 内部就 `goto`）**之前**注册。只关心读响应时用
+   `stubJson(..., { method: "GET" })` 限定方法：同一条路径上的 PUT（前端回写偏好）会在测试
+   收尾时仍在飞，让 handler 的 `route.fetch()` 抛 `Test ended`，表现为
+   `1 error was not a part of any test` 并让整个 job exit 1（`stubJson` 已对此兜底，但能限定就限定）。
 3. **mock spec 失败就修，不要用 `test.skip` 掩盖。** 环境差异（serve 版本落后、旧 DTO 缺字段）
    写进 `expect` 的失败信息，让人一眼看出是版本而不是渲染；确实无法在本机跑的真实模型用例才
    skip，且必须带原因 —— `scripts/check-e2e-skip-reason.sh` 会拦裸 `test.skip()` 与单参数调用。

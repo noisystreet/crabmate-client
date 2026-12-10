@@ -471,6 +471,10 @@ test.describe("Mock：状态栏上下文用量百分比", () => {
       page,
       /\/user-data\/prefs(\?|$)/,
       (body) => ({ ...body, show_turn_context_inject: true }),
+      // 只钉 GET（hydrate 读）。同一路径的 PUT 是前端回写偏好：本用例不关心它，
+      // 放行给真实 serve；否则测试收尾时那条仍在飞的 PUT 会让 handler 的
+      // `route.fetch()` 抛 `route.fetch: Test ended.`，把整个 E2E job 弄红。
+      { method: "GET" },
     );
     const prefsHydrated = page.waitForResponse(
       (res) =>
