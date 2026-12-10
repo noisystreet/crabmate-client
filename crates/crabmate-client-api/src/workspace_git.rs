@@ -95,7 +95,7 @@ pub fn dirty_marker(resp: &WorkspaceGitStatusResponse) -> Option<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crabmate::cm_api_contract::workspace::WorkspaceGitCounts;
+    use crabmate::cm_api_contract::workspace::{WorkspaceGitCounts, WorkspaceGitUntrackedMode};
 
     fn resp(
         state: WorkspaceGitState,
@@ -111,6 +111,9 @@ mod tests {
             behind: None,
             dirty: Some(false),
             counts: Some(WorkspaceGitCounts::default()),
+            // 0.10.0 新增：`files` 仅 `?files=true` 时有值，`untracked_mode` 恒存在；徽标两者都不读。
+            files: None,
+            untracked_mode: WorkspaceGitUntrackedMode::default(),
             computed_at_unix: 1_735_689_600,
             source: crabmate::cm_api_contract::workspace::WorkspaceGitSource::Probe,
         }

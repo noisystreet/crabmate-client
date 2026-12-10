@@ -64,13 +64,20 @@ function detachedHead() {
   return { kind: "detached", oid: "1a2b3c4d5e6f" };
 }
 
-/** 一条 `state: ok` 的响应体。 */
+/**
+ * 一条 `state: ok` 的响应体。
+ *
+ * `untracked_mode` 在 0.10.0 契约里是**必填**字段（`WorkspaceGitUntrackedMode`，既非 `Option` 也没有
+ * `#[serde(default)]`）：缺了它整条响应反序列化失败，调用方拿到 `Err` 就整块不画徽标 ——
+ * 本文件六个用例会一起变红（2026-12-10 的 E2E run 48559547880 就是这么红的）。
+ */
 function okBody(head: object, body_counts: Counts | null, dirty: boolean) {
   return {
     state: "ok",
     head,
     counts: body_counts ?? undefined,
     dirty,
+    untracked_mode: "folded",
     computed_at_unix: 1_700_000_000,
     source: "probe",
   };
@@ -200,6 +207,8 @@ test.describe("顶栏 git 徽标", () => {
     await stubGit(page, () => ({
       body: {
         state: "not_a_repo",
+        // 同 `okBody`：0.10.0 的必填字段，缺了整条响应解析失败、徽标不画。
+        untracked_mode: "folded",
         computed_at_unix: 1_700_000_000,
         source: "probe",
       },

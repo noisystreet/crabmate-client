@@ -20,7 +20,7 @@ anyhow = "1"
 # 不要再降到 0.22：那是 hyper-util 侧要的，reqwest 仍需 ^0.23，降级只会让本包也多出一份。
 base64 = "0.23"
 clap = { version = "4", features = ["derive", "env"] }
-crabmate = { git = "https://github.com/noisystreet/CrabMate", rev = "e3f56e6ed2a8d4a0404af75d1f6acf23dd5bde6b", default-features = false, features = ["protocol"] }
+crabmate = { version = "0.10.0", default-features = false, features = ["protocol"] }
 crabmate-client-api = { path = "../crabmate-client-api" }
 # `role=tool` 落盘正文是 `{"crabmate_tool":{…}}` 信封；解包规则与 Web 水合共用一份。
 crabmate-tool-card = { path = "../crabmate-tool-card" }
