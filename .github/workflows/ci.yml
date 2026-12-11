@@ -40,6 +40,7 @@ jobs:
           workspaces: |
             desktop-tauri/src-tauri
             mobile-tauri/src-tauri
+            crates/crabmate-client-api
             crates/crabmate-connect
             crates/crabmate-tool-card
             crates/crabmate-tui
@@ -66,6 +67,11 @@ jobs:
 
       - name: scripts/check.sh (fmt + clippy + frontend wasm32 clippy + complexity + ktlint)
         run: bash scripts/check.sh
+
+      # 纯逻辑包（WASM / connect / TUI 三方共用），无 forge 依赖也最快：
+      # 放在装 trunk 之前，最短路径拿到共享层的红灯。
+      - name: make test-client-api
+        run: make test-client-api
 
       - name: Install trunk (frontend smoke)
         run: cargo install trunk --locked
