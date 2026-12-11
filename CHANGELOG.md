@@ -15,6 +15,8 @@ On release: move `[Unreleased]` entries into a new version section and tag (e.g.
 
 - **CI pins `ubuntu-24.04`; `ubuntu-latest` moved to 26.04 and lost the GTK/WebKit packages.**
 
+- **CI's cargo cache no longer carries `~/.cargo/bin`; 26.04-built tools broke on 24.04.**
+
 - **CI runs the shared `client-api` unit tests, which no job covered.**
 
 - **Changelog files are listed by add / modify / delete; each row opens the editor tab.**
