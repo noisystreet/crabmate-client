@@ -553,6 +553,16 @@ pub fn tauri_report_connection_metrics(context: Option<String>, busy: bool) {
     });
 }
 
+/// Tauri `invoke` 的 rejection → 给用户看的一句话。
+///
+/// 壳侧命令回的是 `Err(String)`，到 JS 就被包成 **`JsValue` 里的一层字符串**；
+/// 直接 `{e:?}` 会把这个类型名也写进界面（「重启 worker2 失败：JsValue("…")」）。
+/// 取字符串本体，真拿不到（非字符串 rejection）才退回 Debug。
+#[cfg(target_arch = "wasm32")]
+fn js_error_text(err: wasm_bindgen::JsValue) -> String {
+    err.as_string().unwrap_or_else(|| format!("{err:?}"))
+}
+
 /// 控制面里声明过的实例（JSON 文本）。
 ///
 /// 与 [`tauri_list_connections_json`] 同一套约定：壳回 `Vec<CtlInstance>`（JS 数组），
@@ -565,7 +575,7 @@ pub async fn tauri_ctl_list_instances_json() -> Result<String, String> {
     }
     let value = JsFuture::from(invoke_tauri_ctl_list_instances())
         .await
-        .map_err(|e| format!("{e:?}"))?;
+        .map_err(js_error_text)?;
     if let Some(text) = value.as_string() {
         return Ok(text);
     }
@@ -595,7 +605,7 @@ pub async fn tauri_ctl_restart_instance_json(name: &str) -> Result<String, Strin
     // `None` → JS `null` → 壳侧 `Option<u64>` = None（Server 默认各 10 s）。
     let value = JsFuture::from(invoke_tauri_ctl_restart_instance(name, None, None))
         .await
-        .map_err(|e| format!("{e:?}"))?;
+        .map_err(js_error_text)?;
     if let Some(text) = value.as_string() {
         return Ok(text);
     }
