@@ -19,7 +19,6 @@ use crate::timeline_scan::timeline_state_tool;
 use crabmate_client_api::tool_display::{ToolDisplayInput, tool_display_line};
 use crabmate_tool_card::{
     ToolCardInput, ToolCardLocale, compact_one_line, tool_card_compact_text, tool_card_text,
-    tool_human_name,
 };
 
 use super::super::super::context::ChatStreamCallbackCtx;
@@ -406,8 +405,12 @@ pub(in super::super) fn chat_stream_on_tool_call_builder(
             // `ok = None` + 空 output」；`on_tool_result` 用 `ok = Some(..)` + output 调同一对
             // 函数 —— 两态因此同句式，展开区只追加结果段，而不是换一套模板重画。
             //
-            // 名字用共享层的**人类名**（未知工具回落原名）：完成态本来就显示人类名，执行中
-            // 不跟上的话，同一张卡会在完成那一刻把「命令执行」换成 `run_command`。
+            // 名字必须传**工具 id**（`run_command`），不是人类名：共享渲染器的
+            // `render_tool_title` 自己就把 id 映射成人类名，而 compact / 详情里所有
+            // 「这个工具要不要特殊处理」的判断都按 id 匹配（`compact_run_command_invocation`、
+            // `TOOLS_SKIP_APPEND_RAW_OUTPUT`、`terminal_session` 的早退…）。
+            // 传人类名不会报错，只会静默失效 —— 最明显的一处是跳过白名单：
+            // `read_file` 的详情会把原始输出再拼一遍（「读取文件」不在表里）。
             // 名字为空（异常流 / 旧数据）时**不能**交给渲染器 —— 它对空 name 返回空串，
             // 卡片会一片空白；用 `tool_card_fallback` 兜底。
             let name_trim = name.trim();
@@ -418,11 +421,18 @@ pub(in super::super) fn chat_stream_on_tool_call_builder(
                 )
             } else {
                 let running = ToolCardInput {
-                    name: tool_human_name(card_loc, name_trim),
+                    name: name_trim.to_string(),
                     goal_id,
                     tool_call_id: tool_call_id.clone(),
                     result_version: 1,
-                    summary: Some(summary.clone()),
+                    // `summary` 喂**推导后**的那一行。Server 大多数情况自己就能推出来
+                    // （`cm_tool_registry::summary_args`；run_command 的 args 已支持
+                    // array / string），但未注册工具、声明 `ToolSummaryKind::None`、或
+                    // Dynamic 摘要对空参数返回 None 时，它会退化成 `tool: <name>`。
+                    // `derived`（`crabmate-client-api::tool_display`）就是这层兼容：
+                    // summary 不是占位就直接用它，是占位才回落到 args 语义槽。
+                    // 只喂给 `core`（turn 布局）而让卡片看占位串，执行中的卡片就没有命令。
+                    summary: Some(derived.clone().unwrap_or_else(|| summary.clone())),
                     output: String::new(),
                     ok: None,
                     exit_code: None,

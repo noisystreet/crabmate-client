@@ -541,3 +541,30 @@ fn read_file_header_does_not_render_diff_section() {
     assert!(!out.contains("变更预览"), "detail={out}");
     assert!(!out.contains("```diff"), "detail={out}");
 }
+
+/// `ToolCardInput.name` 必须是工具 **id**，不是显示名。
+///
+/// `render_tool_title` 自己就把 id 映射成人类名，而 compact / 详情里所有「这个工具
+/// 要不要特殊处理」的判断都按 id 匹配（`compact_run_command_invocation`、
+/// `TOOLS_SKIP_APPEND_RAW_OUTPUT`、`terminal_session` 早退…）。传显示名会让它们
+/// 整体失效，且**不会报错** —— 只能靠这条测试把契约钉住。
+#[test]
+fn name_must_be_the_tool_id_not_the_display_name() {
+    let mut by_id = mk("hello.rs");
+    by_id.name = "read_file".to_string();
+    by_id.output = "RAW_OUTPUT_MARKER".to_string();
+    let by_id_detail = tool_card_text(&by_id, ToolCardLocale::ZhHans);
+    assert!(
+        !by_id_detail.contains("RAW_OUTPUT_MARKER"),
+        "`read_file` 在跳过白名单里，详情不该重复原始输出: {by_id_detail:?}"
+    );
+
+    let mut by_human = mk("hello.rs");
+    by_human.name = "读取文件".to_string();
+    by_human.output = "RAW_OUTPUT_MARKER".to_string();
+    let by_human_detail = tool_card_text(&by_human, ToolCardLocale::ZhHans);
+    assert!(
+        by_human_detail.contains("RAW_OUTPUT_MARKER"),
+        "传显示名会让白名单失效——这正是 name 必须传 id 的原因: {by_human_detail:?}"
+    );
+}

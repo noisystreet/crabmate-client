@@ -183,8 +183,8 @@ mod tests {
     /// `run_command` 的 note 就是命令本身，工具名不带来信息：只留命令。
     /// 其它工具（note 只是一条路径）仍保留名字——读还是写得靠它区分。
     ///
-    /// 注：serve 的 `summary_run_command` 返回的就是裸命令（`git add -A`），
-    /// 不带 `命令：` 前缀；`命令：…` 只出现在工具**输出正文**的多行格式里。
+    /// 注：serve 的 run_command 摘要（`RunCommandArgs::summary_line`）返回的就是裸命令
+    /// （`git add -A`），不带 `命令：` 前缀；`命令：…` 只出现在工具**输出正文**的多行格式里。
     #[test]
     fn command_tool_drops_its_own_name() {
         assert_eq!(
