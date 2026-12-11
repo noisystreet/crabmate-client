@@ -12,11 +12,13 @@
     width var(--dur-side-drag-release) cubic-bezier(0.22, 1, 0.36, 1),
     border-color var(--dur-fast) ease,
     opacity var(--dur-fast) ease;
-  will-change: width;
+  /* 勿常驻 will-change：整列被提升为合成层后，内容每次变化都要重绘该层；
+   * 只在拖拽期声明（#685）。 */
 }
 
 .side-column.side-column-resizing {
   transition: none;
+  will-change: width;
 }
 
 /* 隐藏侧栏时：不占宽，工具栏改为 fixed 浮动（见 shell-ds.css） */

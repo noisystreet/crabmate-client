@@ -48,6 +48,15 @@
     box-shadow: 0 0 0 1px color-mix(in srgb, var(--success) 14%, transparent);
   }
 
+  /* 呼吸灯已搬到伪元素上（#685）：减少动效时停在峰值，别让伪元素继续呼吸 */
+  .chat-tui-turn--tool.is-loading::after,
+  .chat-tui-turn--tool.chat-tui-turn--live.is-loading::after,
+  .chat-tui-turn--think.is-loading .chat-tui-think::after,
+  .chat-tui-turn--think.chat-tui-turn--live.is-loading .chat-tui-think::after {
+    animation: none;
+    opacity: 1;
+  }
+
   .status-run-running .status-run-dot,
   .status-run-tool .status-run-dot {
     animation: none;
