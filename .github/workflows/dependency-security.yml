@@ -29,6 +29,12 @@ jobs:
 
       - uses: Swatinem/rust-cache@v2
         with:
+          # v2 默认缓存 ~/.cargo/bin，而缓存 key 不含 runner 镜像版本：26.04 上编译的
+          # cargo-tauri / trunk 拿到 24.04 上跑，会报 `GLIBC_2.43 not found`。
+          # bin 与镜像 glibc 绑定，不能跨镜像复用。
+          cache-bin: false
+          # key 加镜像标识：target 目录（含 build script 产物）也不与历史 26.04 缓存混用。
+          key: ubuntu-24-04
           workspaces: |
             desktop-tauri/src-tauri
             mobile-tauri/src-tauri
