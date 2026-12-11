@@ -48,9 +48,9 @@ html[data-cm-mobile-shell] .shell-topbar {
   min-height: var(--shell-chrome-top);
   height: var(--shell-chrome-top);
   border-bottom: 1px solid var(--border-subtle);
-  background: color-mix(in srgb, var(--surface) 55%, transparent);
-  backdrop-filter: blur(10px);
-  -webkit-backdrop-filter: blur(10px);
+  /* 不透明底，不用 backdrop-filter：顶栏 fixed 且下方内容持续滚动 / 流式增长，
+   * 背景每帧变化都要重算模糊，而这份成本落在渲染主线程（活动态满核的主因，见 #685）。 */
+  background: color-mix(in srgb, var(--surface) 97%, transparent);
 }
 
 .shell-topbar-leading {
