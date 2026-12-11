@@ -13,7 +13,7 @@ concurrency:
 jobs:
   check:
     name: check (fmt · clippy · complexity · no-main-path · frontend · test)
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04  # ubuntu-latest 已切 26.04（apt 源不全，缺 GTK/WebKit）；固定 24.04 LTS
     steps:
       - uses: actions/checkout@v7
 
@@ -109,7 +109,7 @@ jobs:
 
   build-desktop-deb:
     name: desktop release package (deb)
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04  # ubuntu-latest 已切 26.04（apt 源不全，缺 GTK/WebKit）；固定 24.04 LTS
     steps:
       - uses: actions/checkout@v7
 
@@ -171,7 +171,7 @@ jobs:
 
   build-tui-deb:
     name: tui release package (deb)
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04  # ubuntu-latest 已切 26.04（apt 源不全，缺 GTK/WebKit）；固定 24.04 LTS
     steps:
       - uses: actions/checkout@v7
 
@@ -198,7 +198,7 @@ jobs:
 
   build-web-deb:
     name: web release package (deb)
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04  # ubuntu-latest 已切 26.04（apt 源不全，缺 GTK/WebKit）；固定 24.04 LTS
     steps:
       - uses: actions/checkout@v7
 
