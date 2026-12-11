@@ -17,7 +17,7 @@ concurrency:
 jobs:
   lizard:
     name: lizard · fn-param · fn-nloc
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04  # ubuntu-latest 已切 26.04（apt 源不全，缺 GTK/WebKit）；固定 24.04 LTS
     steps:
       - uses: actions/checkout@v7
 

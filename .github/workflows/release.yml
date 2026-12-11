@@ -18,7 +18,7 @@ concurrency:
 jobs:
   guard:
     name: Guard (tag reachable from main)
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04  # ubuntu-latest 已切 26.04（apt 源不全，缺 GTK/WebKit）；固定 24.04 LTS
     steps:
       - uses: actions/checkout@v7
         with:
@@ -37,7 +37,7 @@ jobs:
   build-frontend:
     name: release UI (trunk --release)
     needs: guard
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04  # ubuntu-latest 已切 26.04（apt 源不全，缺 GTK/WebKit）；固定 24.04 LTS
     steps:
       - uses: actions/checkout@v7
 
@@ -85,7 +85,7 @@ jobs:
   build-desktop-deb:
     name: desktop .deb (real UI)
     needs: build-frontend
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04  # ubuntu-latest 已切 26.04（apt 源不全，缺 GTK/WebKit）；固定 24.04 LTS
     steps:
       - uses: actions/checkout@v7
 
@@ -167,7 +167,7 @@ jobs:
   build-web-deb:
     name: web .deb (real UI)
     needs: build-frontend
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04  # ubuntu-latest 已切 26.04（apt 源不全，缺 GTK/WebKit）；固定 24.04 LTS
     steps:
       - uses: actions/checkout@v7
 
@@ -219,7 +219,7 @@ jobs:
   build-tui-deb:
     name: tui .deb
     needs: guard
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04  # ubuntu-latest 已切 26.04（apt 源不全，缺 GTK/WebKit）；固定 24.04 LTS
     steps:
       - uses: actions/checkout@v7
 
@@ -253,7 +253,7 @@ jobs:
   publish:
     name: Publish GitHub Release
     needs: [build-desktop-deb, build-web-deb, build-tui-deb]
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04  # ubuntu-latest 已切 26.04（apt 源不全，缺 GTK/WebKit）；固定 24.04 LTS
     permissions:
       contents: write
     steps:
