@@ -21,8 +21,8 @@ use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 use crabmate_client_api::ctl::{
-    CtlInstance, CtlRequest, RESTART_BUDGET_SECS, RestartOutcome, parse_list_response,
-    parse_restart_response,
+    CtlError, CtlErrorKind, CtlInstance, CtlRequest, RESTART_BUDGET_SECS, RestartOutcome,
+    parse_list_response, parse_restart_response,
 };
 
 /// 单次读写超时：与 Server 侧 `IO_TIMEOUT`（5 s）及 TUI 同一值。
@@ -73,6 +73,31 @@ fn exchange(path: &Path, request: &str, io_timeout: Duration) -> Result<String, 
     Ok(line)
 }
 
+/// `CtlError` → 给用户看的一句话。
+///
+/// **两类错误必须分开**：`Malformed` 是「回包读不懂」（客户端侧判定，Server 从不发
+/// 这个码），其余（`identity_mismatch` / `port_in_use` / `instance_not_found` …）是
+/// ctl **正常拒绝**。把后者也写成「响应无法解析」会让一次正确的拒绝看起来像协议
+/// 故障 —— boot_id 变化后 ctl 拒绝杀进程正是这种情况，用户该做的是照它的提示跑
+/// `crabmatectl prune`，而不是回头怀疑客户端坏了。
+///
+/// 文案一律取 `message`（Server 写给人看的那句）：`{e:?}` 会把 `CtlError { kind: … }`
+/// 这类 Rust 类型名直接送到界面上。
+fn ctl_error_text(e: &CtlError) -> String {
+    let message = e.message.trim();
+    if e.kind == CtlErrorKind::Malformed {
+        return format!("响应无法解析：{message}");
+    }
+    if !message.is_empty() {
+        return message.to_string();
+    }
+    // Server 没给文案时按 code 兜底：空字符串比一句「控制面拒绝了」更难排查。
+    e.code.as_deref().map_or_else(
+        || "控制面拒绝了这次操作".to_string(),
+        |code| format!("控制面拒绝（{code}）"),
+    )
+}
+
 /// 拉一次实例列表。
 ///
 /// `include_unmanaged: false` —— 与 TUI 同一口径：要的是**声明里的**实例
@@ -83,7 +108,7 @@ fn list_at(path: &Path) -> Result<Vec<CtlInstance>, String> {
     }
     .to_line();
     let line = exchange(path, &request, IO_TIMEOUT)?;
-    parse_list_response(&line).map_err(|e| format!("响应无法解析：{e:?}"))
+    parse_list_response(&line).map_err(|e| ctl_error_text(&e))
 }
 
 /// 重启一条实例（`restart` op；同步，最长可占满 [`RESTART_BUDGET_SECS`]）。
@@ -100,7 +125,7 @@ fn restart_at(
     }
     .to_line();
     let line = exchange(path, &request, RESTART_IO_TIMEOUT)?;
-    parse_restart_response(&line).map_err(|e| format!("响应无法解析：{e:?}"))
+    parse_restart_response(&line).map_err(|e| ctl_error_text(&e))
 }
 
 /// 控制面里**声明过的**实例（只读查询）。
@@ -148,7 +173,9 @@ pub(crate) async fn ctl_restart_instance(
 
 #[cfg(test)]
 mod tests {
-    use super::{IO_TIMEOUT, RESTART_IO_TIMEOUT, default_socket_path_if_present};
+    use crabmate_client_api::ctl::{CtlError, CtlErrorKind};
+
+    use super::{IO_TIMEOUT, RESTART_IO_TIMEOUT, ctl_error_text, default_socket_path_if_present};
 
     #[test]
     fn a_missing_default_socket_is_none_not_an_error() {
@@ -168,5 +195,57 @@ mod tests {
             RESTART_IO_TIMEOUT.as_secs() > crabmate_client_api::ctl::RESTART_BUDGET_SECS,
             "读超时要覆盖整个 grace + timeout 预算"
         );
+    }
+
+    /// boot_id 变化后 ctl 拒绝杀进程：这是一次**正确的拒绝**，文案必须原样到用户。
+    ///
+    /// 曾经的实现把它写成「响应无法解析：CtlError { kind: IdentityMismatch, … }」，
+    /// 用户看到的是 Rust 类型名 + 一句「解析失败」，于是去查客户端 —— 而 ctl 的
+    /// message 里已经写着该做什么（`crabmatectl prune`）。
+    #[test]
+    fn a_server_rejection_keeps_its_own_wording() {
+        let err = CtlError {
+            kind: CtlErrorKind::IdentityMismatch,
+            code: Some("identity_mismatch".to_string()),
+            message: "拒绝终止实例 worker2：记录来自上次开机（boot_id 已变化），\
+                      不操作任何进程。请人工确认后执行 `crabmatectl prune`"
+                .to_string(),
+        };
+        let text = ctl_error_text(&err);
+        assert!(text.starts_with("拒绝终止实例 worker2"));
+        assert!(text.contains("crabmatectl prune"));
+        assert!(!text.contains("响应无法解析"), "拒绝不是解析失败");
+        assert!(!text.contains("CtlError"), "别把 Rust 类型名送到界面");
+    }
+
+    /// 只有「回包读不懂」才该被叫做「响应无法解析」。
+    #[test]
+    fn only_a_malformed_reply_is_called_unparsable() {
+        let err = CtlError {
+            kind: CtlErrorKind::Malformed,
+            code: None,
+            message: "实例结构不符：missing field `name`".to_string(),
+        };
+        let text = ctl_error_text(&err);
+        assert!(text.starts_with("响应无法解析："));
+        assert!(text.contains("missing field `name`"));
+    }
+
+    /// Server 没给 `error` 文案时按 `code` 兜底，不能回一句空话。
+    #[test]
+    fn an_empty_message_falls_back_to_the_code() {
+        let err = CtlError {
+            kind: CtlErrorKind::InstanceNotFound,
+            code: Some("instance_not_found".to_string()),
+            message: "   ".to_string(),
+        };
+        assert_eq!(ctl_error_text(&err), "控制面拒绝（instance_not_found）");
+
+        let no_code = CtlError {
+            kind: CtlErrorKind::Other,
+            code: None,
+            message: String::new(),
+        };
+        assert_eq!(ctl_error_text(&no_code), "控制面拒绝了这次操作");
     }
 }

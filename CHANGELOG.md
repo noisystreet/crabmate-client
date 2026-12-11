@@ -53,6 +53,8 @@ On release: move `[Unreleased]` entries into a new version section and tag (e.g.
 
 ### Fixed
 
+- **A rejected lane restart shows the Server's reason instead of `CtlError { … }`.**
+
 - **The "show turn-context inject" pref now persists across reloads and clients.**
 
 - **The TUI refreshes its workspace root during a turn instead of queueing behind it.**
