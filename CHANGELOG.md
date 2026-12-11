@@ -57,6 +57,8 @@ On release: move `[Unreleased]` entries into a new version section and tag (e.g.
 
 - **A running tool card shows the command again, not just the tool name.**
 
+- **Active turns no longer pin the renderer: breathe glow and blur stay composited.**
+
 - **A rejected lane restart shows the Server's reason instead of `CtlError { … }`.**
 
 - **The "show turn-context inject" pref now persists across reloads and clients.**
