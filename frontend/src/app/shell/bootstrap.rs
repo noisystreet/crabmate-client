@@ -57,6 +57,12 @@ pub fn bootstrap_app_shell() -> AppShellCtx {
         crate::api::web_api_bearer_local::hydrate_web_api_bearer_into(&scope).await;
     });
     crate::confirm_dialog::register_shell_confirm(app_signals.modal.confirm_signals());
+    // 点到不支持外部打开的链接时，状态栏要有一句反馈（#688）。落点用**窗口级**的 `notice`
+    // 而不是 lane 级 `status_err`：后者是「流式错误」，而且多 lane 时会写进前台看不到的那条。
+    crate::external_link::register_external_link_notice(
+        app_signals.shell_ui.notice,
+        app_signals.shell_ui.locale,
+    );
     let wiring = run_shell_wiring_in_order(&app_signals, first_row);
 
     // 接线产物与聊天列壳按 lane 存进容器（组装表达式见 `LaneRuntime::new`）。

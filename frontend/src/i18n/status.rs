@@ -420,6 +420,17 @@ pub fn status_error_prefix(l: Locale) -> &'static str {
     }
 }
 
+/// 点到了无法交给系统浏览器 / 邮件客户端 / 拨号器打开的链接。
+///
+/// 带 scheme 而不带原 URL：原 URL 可能很长（也常带 token），状态栏放不下也没必要。
+pub fn external_link_unsupported(l: Locale, scheme: &str) -> String {
+    let scheme = if scheme.is_empty() { "?" } else { scheme };
+    match l {
+        Locale::ZhHans => format!("不支持在该浏览器外打开的链接（{scheme}）"),
+        Locale::En => format!("Cannot open {scheme} links outside the browser"),
+    }
+}
+
 pub fn status_tool_running(l: Locale) -> &'static str {
     match l {
         Locale::ZhHans => "工具执行中…",

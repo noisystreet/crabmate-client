@@ -633,6 +633,7 @@ fn StatusBarFooterBody(signals: StatusBarFooterSignals) -> impl IntoView {
         ..
     } = signals;
     let locale = expect_chat_shell_ctx().locale;
+    let notice = expect_chat_shell_ctx().notice;
     let chat = expect_chat_shell_ctx().chat;
     // 会话内容水位：随快照刷新观测同口径内容用量，令底栏显示单调不减（会话切换即重置）。
     Effect::new(move |_| {
@@ -681,6 +682,11 @@ fn StatusBarFooterBody(signals: StatusBarFooterSignals) -> impl IntoView {
                 stream_busy_memos=stream_busy_memos
                 locale=locale
             />
+            {move || {
+                notice.get().map(|text| {
+                    view! { <span class=RunIndicatorKind::Ready.class() role="status"><span class="status-run-dot" aria-hidden="true"></span><span>{text}</span></span> }
+                })
+            }}
         </footer>
     }
 }
