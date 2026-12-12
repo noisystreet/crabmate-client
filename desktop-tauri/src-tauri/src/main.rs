@@ -9,6 +9,7 @@ mod desktop_lifecycle;
 mod desktop_main_window;
 mod os_theme;
 
+use crabmate_client_api::external_link::external_link_scheme_allowed;
 use tauri::{Manager, WebviewWindow};
 use tauri_plugin_dialog::{DialogExt, FilePath, MessageDialogButtons, MessageDialogKind};
 use tauri_plugin_opener::OpenerExt;
@@ -50,49 +51,37 @@ fn direct_serve_url() -> Result<String, String> {
     })
 }
 
-#[tauri::command]
-async fn save_text_file_via_dialog(
-    app: tauri::AppHandle,
-    default_name: String,
-    content: String,
-) -> Result<bool, String> {
-    let (tx, rx) = tokio::sync::oneshot::channel::<Option<FilePath>>();
-    app.dialog()
-        .file()
-        .set_file_name(&default_name)
-        .save_file(move |picked| {
-            let _ = tx.send(picked);
-        });
-
-    let picked = rx
-        .await
-        .map_err(|e| format!("save dialog channel failed: {e}"))?;
-    let Some(file_path) = picked else {
-        return Ok(false);
-    };
-
-    let path = match file_path {
-        FilePath::Path(p) => p,
-        FilePath::Url(url) => url
-            .to_file_path()
-            .map_err(|_| "save dialog returned a non-file URL".to_string())?,
-    };
-    write_file_blocking(path, content.into_bytes()).await?;
-    Ok(true)
-}
-
+/// 保存类命令的落盘上限：文本与图片共用一个值。
+///
+/// 上限在**两条**命令之间共享，而不是各自写一个 —— #688 的成因之一就是文本那条没有上限。
 const MAX_SAVE_BYTES: usize = 16 * 1024 * 1024;
 
-/// 落盘放到阻塞线程池。
+// 外链白名单在 `crabmate_client_api::external_link` —— 与 Web UI 的点击拦截共用一份，
+// 免得两端各写一份清单漂移成「一边放行、一边拦住」。
+//
+// 这条命令仍**必须**独立再判一次：它绕过了 `opener:default` 那条 ACL（那条约束的是
+// WebView 直接调插件 API），而 `open_external_url` 是本 crate 自己的命令去调 `opener()`。
+
+fn check_save_size(bytes: usize) -> Result<(), String> {
+    if bytes > MAX_SAVE_BYTES {
+        return Err(format!(
+            "save payload too large (limit {MAX_SAVE_BYTES} bytes)"
+        ));
+    }
+    Ok(())
+}
+
+/// `FilePath` → 本地路径。
 ///
-/// 两个保存命令都在 Tauri 的异步 executor 上跑，而一次 `std::fs::write` 最多要写
-/// `MAX_SAVE_BYTES`（16 MiB，图片保存）；磁盘慢时那几百毫秒里，同一 executor 上的其它
-/// 命令（各窗口的 IPC）都得排队。处理方式与 `desktop_ctl` 的 ctl 命令一致。
-async fn write_file_blocking(path: std::path::PathBuf, bytes: Vec<u8>) -> Result<(), String> {
-    tauri::async_runtime::spawn_blocking(move || std::fs::write(&path, bytes))
-        .await
-        .map_err(|e| format!("write task failed: {e}"))?
-        .map_err(|e| format!("write file failed: {e}"))
+/// `origin` 只进报错文案：同一段转换在保存框与选目录框各有一份，用户看到的消息要能说清
+/// 是哪个框出了问题。
+fn file_path_to_path(file_path: FilePath, origin: &str) -> Result<std::path::PathBuf, String> {
+    match file_path {
+        FilePath::Path(path) => Ok(path),
+        FilePath::Url(url) => url
+            .to_file_path()
+            .map_err(|_| format!("{origin} returned a non-file URL")),
+    }
 }
 
 fn save_dialog_basename(name: &str) -> String {
@@ -105,23 +94,42 @@ fn save_dialog_basename(name: &str) -> String {
         .collect()
 }
 
-#[tauri::command]
-async fn save_bytes_file_via_dialog(
-    app: tauri::AppHandle,
-    default_name: String,
-    content_base64: String,
-) -> Result<bool, String> {
-    let name = save_dialog_basename(&default_name);
-    let name = if name.is_empty() {
-        "image.png".to_string()
+/// 保存框预填名：清洗后什么都不剩时退回 `fallback`。
+fn save_dialog_name(default_name: &str, fallback: &str) -> String {
+    let name = save_dialog_basename(default_name);
+    if name.is_empty() {
+        fallback.to_string()
     } else {
         name
-    };
-    let bytes = decode_save_payload(&content_base64)?;
+    }
+}
+
+/// 落盘放到阻塞线程池。
+///
+/// 两个保存命令都在 Tauri 的异步 executor 上跑，而一次 `std::fs::write` 最多要写
+/// `MAX_SAVE_BYTES`（16 MiB）；磁盘慢时那几百毫秒里，同一 executor 上的其它
+/// 命令（各窗口的 IPC）都得排队。处理方式与 `desktop_ctl` 的 ctl 命令一致。
+async fn write_file_blocking(path: std::path::PathBuf, bytes: Vec<u8>) -> Result<(), String> {
+    tauri::async_runtime::spawn_blocking(move || std::fs::write(&path, bytes))
+        .await
+        .map_err(|e| format!("write task failed: {e}"))?
+        .map_err(|e| format!("write file failed: {e}"))
+}
+
+/// 两条保存命令的共同骨架：大小预检 → 弹保存框 → 阻塞线程池落盘。`Ok(false)` = 用户取消。
+///
+/// 抽出骨架不只是去重：文件名清洗与大小上限现在**只存在这一条路径上**，新增保存类命令
+/// 无从绕过。#688 的成因正是两条命令各写一遍 —— 较常用的文本那条因此漏了清洗与上限。
+async fn save_via_dialog(
+    app: tauri::AppHandle,
+    suggested_name: &str,
+    bytes: Vec<u8>,
+) -> Result<bool, String> {
+    check_save_size(bytes.len())?;
     let (tx, rx) = tokio::sync::oneshot::channel::<Option<FilePath>>();
     app.dialog()
         .file()
-        .set_file_name(&name)
+        .set_file_name(suggested_name)
         .save_file(move |picked| {
             let _ = tx.send(picked);
         });
@@ -132,25 +140,40 @@ async fn save_bytes_file_via_dialog(
     let Some(file_path) = picked else {
         return Ok(false);
     };
-
-    let path = match file_path {
-        FilePath::Path(p) => p,
-        FilePath::Url(url) => url
-            .to_file_path()
-            .map_err(|_| "save dialog returned a non-file URL".to_string())?,
-    };
+    let path = file_path_to_path(file_path, "save dialog")?;
     write_file_blocking(path, bytes).await?;
     Ok(true)
 }
 
+#[tauri::command]
+async fn save_text_file_via_dialog(
+    app: tauri::AppHandle,
+    default_name: String,
+    content: String,
+) -> Result<bool, String> {
+    let name = save_dialog_name(&default_name, "crabmate.txt");
+    save_via_dialog(app, &name, content.into_bytes()).await
+}
+
+#[tauri::command]
+async fn save_bytes_file_via_dialog(
+    app: tauri::AppHandle,
+    default_name: String,
+    content_base64: String,
+) -> Result<bool, String> {
+    let name = save_dialog_name(&default_name, "image.png");
+    // 先解码再弹框：解码失败（含超限）不该让用户白选一次路径。
+    let bytes = decode_save_payload(&content_base64)?;
+    save_via_dialog(app, &name, bytes).await
+}
+
 fn decode_save_payload(content_base64: &str) -> Result<Vec<u8>, String> {
+    // base64 长度预检：别为一个注定被拒的输入先分配两倍内存。
     if content_base64.len() > MAX_SAVE_BYTES.saturating_mul(2) {
-        return Err("image too large".to_string());
+        return Err("save payload too large".to_string());
     }
     let bytes = decode_save_base64(content_base64)?;
-    if bytes.len() > MAX_SAVE_BYTES {
-        return Err("image too large".to_string());
-    }
+    check_save_size(bytes.len())?;
     Ok(bytes)
 }
 
@@ -174,10 +197,8 @@ async fn pick_workspace_folder_via_dialog(app: tauri::AppHandle) -> Result<Optio
 
     Ok(match picked {
         None => None,
-        Some(FilePath::Path(p)) => Some(p.to_string_lossy().into_owned()),
-        Some(FilePath::Url(url)) => Some(
-            url.to_file_path()
-                .map_err(|_| "pick folder returned a non-file URL".to_string())?
+        Some(file_path) => Some(
+            file_path_to_path(file_path, "pick folder")?
                 .to_string_lossy()
                 .into_owned(),
         ),
@@ -187,6 +208,13 @@ async fn pick_workspace_folder_via_dialog(app: tauri::AppHandle) -> Result<Optio
 #[tauri::command]
 fn open_external_url(app: tauri::AppHandle, url: String) -> Result<(), String> {
     let parsed = Url::parse(&url).map_err(|e| format!("invalid url: {e}"))?;
+    // 用 `Url::parse` 规范化之后的串判：`HTTP://x` 与 `http://x` 是同一个 scheme。
+    if !external_link_scheme_allowed(parsed.as_str()) {
+        return Err(format!(
+            "unsupported link scheme: {} (only http / https / mailto / tel)",
+            parsed.scheme()
+        ));
+    }
     app.opener()
         .open_url(parsed.as_str(), None::<&str>)
         .map_err(|e| e.to_string())
@@ -384,8 +412,10 @@ fn main() {
 
 #[cfg(test)]
 mod tests {
-    use super::desktop_window_state_flags;
+    use super::*;
+    use tauri_plugin_dialog::FilePath;
     use tauri_plugin_window_state::StateFlags;
+    use url::Url;
 
     #[test]
     fn window_state_flags_include_geometry() {
@@ -397,14 +427,47 @@ mod tests {
 
     #[test]
     fn save_dialog_basename_strips_path() {
-        assert_eq!(super::save_dialog_basename("a/b/c.png"), "c.png");
-        assert_eq!(super::save_dialog_basename("../x.png"), "x.png");
-        assert!(super::save_dialog_basename("///").is_empty());
+        assert_eq!(save_dialog_basename("a/b/c.png"), "c.png");
+        assert_eq!(save_dialog_basename("../x.png"), "x.png");
+        assert!(save_dialog_basename("///").is_empty());
     }
 
     #[test]
     fn save_dialog_basename_keeps_cjk() {
-        assert_eq!(super::save_dialog_basename("笔记/说明.txt"), "说明.txt");
-        assert_eq!(super::save_dialog_basename("你好"), "你好");
+        assert_eq!(save_dialog_basename("笔记/说明.txt"), "说明.txt");
+        assert_eq!(save_dialog_basename("你好"), "你好");
+    }
+
+    /// 清洗后什么都不剩才走兜底：有名字时不能被兜底名盖掉用户的导出文件名。
+    #[test]
+    fn save_names_fall_back_only_when_nothing_survives_sanitising() {
+        assert_eq!(save_dialog_name("notes/会话.md", "x.txt"), "会话.md");
+        assert_eq!(save_dialog_name("", "x.txt"), "x.txt");
+        assert_eq!(save_dialog_name("///", "x.txt"), "x.txt");
+        // 全是非法字符：清洗完是空串，与「没给名字」等价。
+        assert_eq!(save_dialog_name("<>", "x.txt"), "x.txt");
+    }
+
+    /// 边界：恰好等于上限放行，多一个字节即拒。
+    #[test]
+    fn save_size_is_capped_inclusively_at_the_limit() {
+        assert!(check_save_size(0).is_ok());
+        assert!(check_save_size(MAX_SAVE_BYTES).is_ok());
+        assert!(check_save_size(MAX_SAVE_BYTES + 1).is_err());
+    }
+
+    #[test]
+    fn a_file_url_becomes_a_local_path_and_a_remote_url_does_not() {
+        let local = FilePath::Url(Url::parse("file:///tmp/x.txt").expect("用例应是合法 URL"));
+        assert_eq!(
+            file_path_to_path(local, "save dialog").expect("file: 可转换"),
+            std::path::Path::new("/tmp/x.txt")
+        );
+
+        let remote = FilePath::Url(Url::parse("https://example.com/x").expect("用例应是合法 URL"));
+        let error = file_path_to_path(remote, "pick folder").expect_err("非 file: 应拒绝");
+        // 文案要能说清是哪个框出的问题：两个框共用这段转换。
+        assert!(error.contains("pick folder"), "{error}");
+        assert!(error.contains("non-file URL"), "{error}");
     }
 }

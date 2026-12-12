@@ -14,6 +14,12 @@ pub struct ShellUISignals {
     /// 聊天主列是否展示本轮注入 / 窗口裁剪 `timeline_log`（默认关；经 `/user-data/prefs` 持久化）。
     pub show_turn_context_inject: RwSignal<bool>,
     pub locale: RwSignal<Locale>,
+    /// 一次性轻提示（如「不支持在该浏览器外打开的链接」），由状态栏展示、自动过期。
+    ///
+    /// **窗口级且与 `StreamControlSignals::status_err` 分开**：后者是 lane 级的「流式对话
+    /// 错误」位 —— 混用会让一次点击变成长期红字错误、与真实错误互相覆盖，多 lane 时还会写进
+    /// 前台看不到的那条 lane（#688）。
+    pub notice: RwSignal<Option<String>>,
     pub view_menu_open: RwSignal<bool>,
     /// 顶栏「项目 / 编辑 / 视图」任一下拉打开时为 `true`（对话与 IDE 共用；供全局 Escape 关闭）。
     pub ide_menubar_dropdown_open: RwSignal<bool>,
@@ -60,6 +66,7 @@ impl ShellUISignals {
             bg_decor: RwSignal::new(s.bg_decor),
             show_turn_context_inject: RwSignal::new(s.show_turn_context_inject),
             locale: RwSignal::new(s.locale),
+            notice: RwSignal::new(None),
             view_menu_open: RwSignal::new(false),
             ide_menubar_dropdown_open: RwSignal::new(false),
             ide_menu_bar_bridge: RwSignal::new(None),

@@ -18,6 +18,7 @@ pub mod context_axis;
 pub mod conversation_messages;
 pub mod conversation_state;
 pub mod ctl;
+pub mod external_link;
 pub mod handoff;
 pub mod health;
 pub mod help;
@@ -87,6 +88,9 @@ pub use ctl::{
     OP_ADD, OP_DISABLE, OP_ENABLE, OP_LIST, OP_REMOVE, OP_RESTART, OP_STATUS, RESTART_BUDGET_SECS,
     RestartOutcome, ToggleFailure, ToggleOutcome, lane_readiness, parse_add_response,
     parse_list_response, parse_restart_response, parse_status_response, parse_toggle_response,
+};
+pub use external_link::{
+    EXTERNAL_LINK_SCHEMES, external_link_scheme, external_link_scheme_allowed,
 };
 pub use handoff::{
     API_BASE_HASH_KEY, BEARER_HASH_KEY, handoff_hash_fragment, is_handoff_hash_key,

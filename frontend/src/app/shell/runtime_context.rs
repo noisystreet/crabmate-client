@@ -19,6 +19,8 @@ pub struct ChatShellLeptosContext {
     pub chat: ChatSessionSignals,
     pub composer: ChatComposerSignals,
     pub locale: RwSignal<crate::i18n::Locale>,
+    /// 一次性轻提示（窗口级、自动过期；状态栏展示，与 `locale` 同源 `shell_ui`）。#688。
+    pub notice: RwSignal<Option<String>>,
     pub apply_assistant_display_filters: RwSignal<bool>,
     pub show_turn_context_inject: RwSignal<bool>,
     /// 权限等级意图（与 [`AppSignals`] 的 `llm_settings.selected_permission_level` 同源）。
@@ -72,6 +74,7 @@ impl ChatShellLeptosContext {
             chat: app.chat,
             composer: app.chat_composer,
             locale: app.shell_ui.locale,
+            notice: app.shell_ui.notice,
             apply_assistant_display_filters: app.shell_ui.apply_assistant_display_filters,
             show_turn_context_inject: app.shell_ui.show_turn_context_inject,
             selected_permission_level: app.llm_settings.selected_permission_level,

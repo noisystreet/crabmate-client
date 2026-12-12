@@ -1,10 +1,17 @@
 //! CrabMate Desktop（Tauri WebView）壳层能力：检测与窗口装饰等。
 
+use std::cell::Cell;
+
 #[cfg(target_arch = "wasm32")]
 use wasm_bindgen::prelude::wasm_bindgen;
 use wasm_bindgen_futures::{JsFuture, spawn_local};
 
 use crabmate_client_api::connections::ConnectionStatus;
+
+use crate::external_link::{
+    EXTERNAL_LINK_SCHEMES, external_link_scheme, external_link_scheme_allowed,
+    notify_unsupported_external_link,
+};
 
 #[cfg(target_arch = "wasm32")]
 #[wasm_bindgen(inline_js = r#"
@@ -53,8 +60,46 @@ export function invokeTauriMainWindowClose() {
   return tauriInvoke("main_window_close", {});
 }
 
+// 外链 scheme 白名单。**权威值由 Rust 在安装时下发**（`setExternalLinkSchemes`，来源
+// `crabmate_client_api::external_link::EXTERNAL_LINK_SCHEMES`）—— JS 读不到 Rust 常量，
+// 这里留一份同款默认值只为「注入尚未发生」时不至于 fail-open。
+let cmExternalLinkSchemes = ["http", "https", "mailto", "tel"];
+
+export function setExternalLinkSchemes(schemes) {
+  if (Array.isArray(schemes) && schemes.length > 0) {
+    cmExternalLinkSchemes = schemes.map((s) => String(s).toLowerCase());
+  }
+}
+
+let externalLinkNoticeSink = null;
+
+// 由 Rust 侧注入：白名单外的链接不交给系统打开，但要给用户一句话（#688 期望行为）。
+export function setExternalLinkNoticeSink(cb) {
+  externalLinkNoticeSink = typeof cb === "function" ? cb : null;
+}
+
+function reportUnsupportedExternalLink(scheme) {
+  try {
+    if (externalLinkNoticeSink) {
+      externalLinkNoticeSink(String(scheme || ""));
+    }
+  } catch (_) {}
+}
+
 export function invokeTauriOpenExternalUrl(url) {
   const href = String(url || "");
+  let scheme = "";
+  try {
+    scheme = new URL(href).protocol.replace(":", "").toLowerCase();
+  } catch (_) {
+    return Promise.resolve();
+  }
+  if (!cmExternalLinkSchemes.includes(scheme)) {
+    // 白名单外**既不发 IPC、也不 window.open**：下面那个兜底会把壳刚拒掉的 URL
+    // 再送一次，等于留着后门。只提示。
+    reportUnsupportedExternalLink(scheme);
+    return Promise.resolve();
+  }
   const fallbackOpen = () => {
     try {
       window.open(href, "_blank");
@@ -68,10 +113,13 @@ export function invokeTauriOpenExternalUrl(url) {
     }
   } catch (_) {}
   try {
-    return Promise.resolve(tauriInvoke("open_external_url", { url: href })).catch(() => {
+    return Promise.resolve(tauriInvoke("open_external_url", { url: href })).catch((err) => {
+      // scheme 已在上面筛过，能走到这里的只有壳侧 I/O 失败：留条日志再兜底，别静默吞掉。
+      console.warn("open_external_url failed", err);
       fallbackOpen();
     });
-  } catch (_) {
+  } catch (err) {
+    console.warn("open_external_url unavailable", err);
     fallbackOpen();
     return Promise.resolve();
   }
@@ -200,15 +248,19 @@ export function installChatExternalLinkHandler() {
       } catch {
         return;
       }
-      const scheme = parsed.protocol.replace(":", "");
-      if (scheme !== "http" && scheme !== "https" && scheme !== "mailto") {
-        return;
-      }
       if (parsed.origin === window.location.origin) {
         return;
       }
+      // 白名单外的 scheme 也由这里接管：交给 WebView 去导航的话，导航守卫只会静默
+      // `false`（`desktop_main_window.rs` 的 `on_main_navigation`），用户看到的是
+      // 「点了没反应」。所以先吞掉点击，再决定是打开还是提示（#688）。
+      const scheme = parsed.protocol.replace(":", "").toLowerCase();
       ev.preventDefault();
       ev.stopPropagation();
+      if (!cmExternalLinkSchemes.includes(scheme)) {
+        reportUnsupportedExternalLink(scheme);
+        return;
+      }
       void invokeTauriOpenExternalUrl(parsed.href);
     },
     true
@@ -267,6 +319,10 @@ extern "C" {
     fn listen_tauri_connections_changed(cb: &js_sys::Function) -> js_sys::Promise;
     #[wasm_bindgen(js_name = installChatExternalLinkHandler)]
     fn install_chat_external_link_handler();
+    #[wasm_bindgen(js_name = setExternalLinkNoticeSink)]
+    fn set_external_link_notice_sink(cb: &js_sys::Function);
+    #[wasm_bindgen(js_name = setExternalLinkSchemes)]
+    fn set_external_link_schemes(schemes: &js_sys::Array);
 }
 
 // Native stubs for non-wasm targets (tests / SSR)
@@ -276,6 +332,10 @@ fn has_tauri_invoke() -> bool {
 }
 #[cfg(not(target_arch = "wasm32"))]
 fn install_chat_external_link_handler() {}
+#[cfg(not(target_arch = "wasm32"))]
+fn set_external_link_notice_sink(_: &js_sys::Function) {}
+#[cfg(not(target_arch = "wasm32"))]
+fn set_external_link_schemes(_: &js_sys::Array) {}
 #[cfg(not(target_arch = "wasm32"))]
 fn invoke_tauri_set_main_window_decorations(_: bool) -> js_sys::Promise {
     js_sys::Promise::resolve(&wasm_bindgen::JsValue::UNDEFINED)
@@ -353,7 +413,7 @@ pub fn tauri_apply_frameless_window_chrome() {
     if !tauri_shell_available() {
         return;
     }
-    install_chat_external_link_handler();
+    install_external_link_handler();
     spawn_local(async move {
         let _ = tauri_set_main_window_decorations(false).await;
     });
@@ -361,8 +421,51 @@ pub fn tauri_apply_frameless_window_chrome() {
 
 /// 安装聊天区外链点击处理（桌面 Tauri / 移动端原生桥均可；幂等）。
 pub fn ensure_external_link_handler() {
-    install_chat_external_link_handler();
+    install_external_link_handler();
 }
+
+/// 点击拦截 + JS 侧要用的两个桥（权威 scheme 清单、不支持链接的回传）一次装好 ——
+/// 两处调用点因此只需记一个名字。
+fn install_external_link_handler() {
+    install_chat_external_link_handler();
+    install_external_link_js_bridges();
+}
+
+/// 把 Rust 侧的权威 scheme 清单下发给 JS，并接回「不支持的外链」事件。
+///
+/// 清单只此一份（`crabmate_client_api::external_link`）：JS 里那份默认值只兜底「注入尚未
+/// 发生」的时刻，真正的判定以这里下发的为准 —— 否则两处手写副本漂移时没有任何信号。
+///
+/// `forget()` 是刻意的 —— 回调与页面同寿，且安装本身幂等（下面的 `INSTALLED`）。
+#[cfg(target_arch = "wasm32")]
+fn install_external_link_js_bridges() {
+    use wasm_bindgen::{JsCast as _, JsValue};
+
+    thread_local! {
+        static INSTALLED: Cell<bool> = const { Cell::new(false) };
+    }
+    INSTALLED.with(|installed| {
+        if installed.get() {
+            return;
+        }
+        installed.set(true);
+
+        let schemes = js_sys::Array::new();
+        for scheme in EXTERNAL_LINK_SCHEMES {
+            schemes.push(&JsValue::from_str(scheme));
+        }
+        set_external_link_schemes(&schemes);
+
+        let cb = wasm_bindgen::closure::Closure::<dyn FnMut(String)>::new(|scheme: String| {
+            notify_unsupported_external_link(&scheme);
+        });
+        set_external_link_notice_sink(cb.as_ref().unchecked_ref());
+        cb.forget();
+    });
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+fn install_external_link_js_bridges() {}
 
 fn tauri_spawn_window_action(f: fn() -> js_sys::Promise) {
     if !tauri_shell_available() {
@@ -645,9 +748,18 @@ pub fn tauri_rename_connection(_: &str) {}
 /// 在系统默认浏览器中打开 URL。
 ///
 /// 优先级：Android `CrabMateMobile.openExternalUrl` → 桌面 Tauri `open_external_url` → `window.open`。
+///
+/// 只放行 [`crate::external_link`] 的白名单：聊天区要渲染模型输出的 markdown，把 `file://` /
+/// `smb://` / `javascript:` 交给系统处理器，等于让一次「渲染」变成一次「本地路径外发」。
+/// 调用方不只有 markdown（设置页 / GitHub 登录也走这里），所以判定放在这个公共入口，
+/// 而不是只放在点击拦截器里。
 pub fn tauri_open_external_url(url: &str) {
     let url = url.trim();
     if url.is_empty() {
+        return;
+    }
+    if !external_link_scheme_allowed(url) {
+        notify_unsupported_external_link(&external_link_scheme(url).unwrap_or_default());
         return;
     }
     if crate::mobile_remote::mobile_remote_open_external_url(url) {

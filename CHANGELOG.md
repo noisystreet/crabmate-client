@@ -55,6 +55,10 @@ On release: move `[Unreleased]` entries into a new version section and tag (e.g.
 
 ### Fixed
 
+- **Desktop opens only http(s) / mailto / tel links; others get a brief status-bar notice.**
+
+- **Text exports now sanitise the save name and share the 16 MiB cap with images.**
+
 - **A running tool card shows the command again, not just the tool name.**
 
 - **Active turns no longer pin the renderer: breathe glow and blur stay composited.**
