@@ -44,20 +44,23 @@ if (hasTauriInvoke()) {
   globalThis.__CM_SHELL_INVOKE__ = tauriInvoke;
 }
 
-export function invokeTauriSetMainWindowDecorations(decorations) {
-  return tauriInvoke("set_main_window_decorations", { decorations });
+// 窗口控制：命令名与函数名都不带 `main` —— 四个命令作用于**发起 IPC 的那个窗口**
+// （壳侧注入 `WebviewWindow`，见 desktop 的 `set_window_decorations`）。多窗口下
+// 「点关闭关掉的是 main」正是命名误导出来的 bug（#687）。
+export function invokeTauriSetWindowDecorations(decorations) {
+  return tauriInvoke("set_window_decorations", { decorations });
 }
 
-export function invokeTauriMainWindowMinimize() {
-  return tauriInvoke("main_window_minimize", {});
+export function invokeTauriWindowMinimize() {
+  return tauriInvoke("window_minimize", {});
 }
 
-export function invokeTauriMainWindowToggleMaximize() {
-  return tauriInvoke("main_window_toggle_maximize", {});
+export function invokeTauriWindowToggleMaximize() {
+  return tauriInvoke("window_toggle_maximize", {});
 }
 
-export function invokeTauriMainWindowClose() {
-  return tauriInvoke("main_window_close", {});
+export function invokeTauriWindowClose() {
+  return tauriInvoke("window_close", {});
 }
 
 // 外链 scheme 白名单。**权威值由 Rust 在安装时下发**（`setExternalLinkSchemes`，来源
@@ -271,14 +274,14 @@ export function installChatExternalLinkHandler() {
 extern "C" {
     #[wasm_bindgen(js_name = hasTauriInvoke)]
     fn has_tauri_invoke() -> bool;
-    #[wasm_bindgen(js_name = invokeTauriSetMainWindowDecorations)]
-    fn invoke_tauri_set_main_window_decorations(decorations: bool) -> js_sys::Promise;
-    #[wasm_bindgen(js_name = invokeTauriMainWindowMinimize)]
-    fn invoke_tauri_main_window_minimize() -> js_sys::Promise;
-    #[wasm_bindgen(js_name = invokeTauriMainWindowToggleMaximize)]
-    fn invoke_tauri_main_window_toggle_maximize() -> js_sys::Promise;
-    #[wasm_bindgen(js_name = invokeTauriMainWindowClose)]
-    fn invoke_tauri_main_window_close() -> js_sys::Promise;
+    #[wasm_bindgen(js_name = invokeTauriSetWindowDecorations)]
+    fn invoke_tauri_set_window_decorations(decorations: bool) -> js_sys::Promise;
+    #[wasm_bindgen(js_name = invokeTauriWindowMinimize)]
+    fn invoke_tauri_window_minimize() -> js_sys::Promise;
+    #[wasm_bindgen(js_name = invokeTauriWindowToggleMaximize)]
+    fn invoke_tauri_window_toggle_maximize() -> js_sys::Promise;
+    #[wasm_bindgen(js_name = invokeTauriWindowClose)]
+    fn invoke_tauri_window_close() -> js_sys::Promise;
     #[wasm_bindgen(js_name = invokeTauriOpenExternalUrl)]
     fn invoke_tauri_open_external_url(url: &str) -> js_sys::Promise;
     #[wasm_bindgen(js_name = invokeTauriOsPrefersDarkTheme)]
@@ -337,19 +340,19 @@ fn set_external_link_notice_sink(_: &js_sys::Function) {}
 #[cfg(not(target_arch = "wasm32"))]
 fn set_external_link_schemes(_: &js_sys::Array) {}
 #[cfg(not(target_arch = "wasm32"))]
-fn invoke_tauri_set_main_window_decorations(_: bool) -> js_sys::Promise {
+fn invoke_tauri_set_window_decorations(_: bool) -> js_sys::Promise {
     js_sys::Promise::resolve(&wasm_bindgen::JsValue::UNDEFINED)
 }
 #[cfg(not(target_arch = "wasm32"))]
-fn invoke_tauri_main_window_minimize() -> js_sys::Promise {
+fn invoke_tauri_window_minimize() -> js_sys::Promise {
     js_sys::Promise::resolve(&wasm_bindgen::JsValue::UNDEFINED)
 }
 #[cfg(not(target_arch = "wasm32"))]
-fn invoke_tauri_main_window_toggle_maximize() -> js_sys::Promise {
+fn invoke_tauri_window_toggle_maximize() -> js_sys::Promise {
     js_sys::Promise::resolve(&wasm_bindgen::JsValue::UNDEFINED)
 }
 #[cfg(not(target_arch = "wasm32"))]
-fn invoke_tauri_main_window_close() -> js_sys::Promise {
+fn invoke_tauri_window_close() -> js_sys::Promise {
     js_sys::Promise::resolve(&wasm_bindgen::JsValue::UNDEFINED)
 }
 #[cfg(not(target_arch = "wasm32"))]
@@ -404,18 +407,22 @@ async fn tauri_invoke_void(promise: js_sys::Promise) -> Result<(), String> {
 }
 
 /// 隐藏系统标题栏（保留应用内最小化/最大化/关闭按钮）。
-pub async fn tauri_set_main_window_decorations(decorations: bool) -> Result<(), String> {
-    tauri_invoke_void(invoke_tauri_set_main_window_decorations(decorations)).await
+///
+/// 作用于**当前窗口**（IPC 注入调用方 `WebviewWindow`）：每个窗口各自的装饰状态。
+pub async fn tauri_set_window_decorations(decorations: bool) -> Result<(), String> {
+    tauri_invoke_void(invoke_tauri_set_window_decorations(decorations)).await
 }
 
-/// Tauri 启动后始终使用无边框主窗口（会话与 IDE 模式一致）。
+/// Tauri 启动后始终使用无边框窗口（会话与 IDE 模式一致）。
+///
+/// 调用方是**当前窗口**的业务 UI，所以这里只去自己的边框：多窗口下各自去各自的。
 pub fn tauri_apply_frameless_window_chrome() {
     if !tauri_shell_available() {
         return;
     }
     install_external_link_handler();
     spawn_local(async move {
-        let _ = tauri_set_main_window_decorations(false).await;
+        let _ = tauri_set_window_decorations(false).await;
     });
 }
 
@@ -476,19 +483,19 @@ fn tauri_spawn_window_action(f: fn() -> js_sys::Promise) {
     });
 }
 
-/// 最小化主窗口（Tauri）。
-pub fn tauri_main_window_minimize() {
-    tauri_spawn_window_action(invoke_tauri_main_window_minimize);
+/// 最小化当前窗口（Tauri）。
+pub fn tauri_window_minimize() {
+    tauri_spawn_window_action(invoke_tauri_window_minimize);
 }
 
-/// 切换主窗口最大化（Tauri）。
-pub fn tauri_main_window_toggle_maximize() {
-    tauri_spawn_window_action(invoke_tauri_main_window_toggle_maximize);
+/// 切换当前窗口最大化（Tauri）。
+pub fn tauri_window_toggle_maximize() {
+    tauri_spawn_window_action(invoke_tauri_window_toggle_maximize);
 }
 
-/// 关闭主窗口（Tauri）。
-pub fn tauri_main_window_close() {
-    tauri_spawn_window_action(invoke_tauri_main_window_close);
+/// 关闭当前窗口（Tauri）。
+pub fn tauri_window_close() {
+    tauri_spawn_window_action(invoke_tauri_window_close);
 }
 
 /// 导航回连接页（桌面 `disconnect_remote`）。
