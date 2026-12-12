@@ -55,6 +55,8 @@ On release: move `[Unreleased]` entries into a new version section and tag (e.g.
 
 ### Fixed
 
+- **Desktop window buttons act on their own window, not always on `main`** (#687).
+
 - **Desktop opens only http(s) / mailto / tel links; others get a brief status-bar notice.**
 
 - **Text exports now sanitise the save name and share the 16 MiB cap with images.**
