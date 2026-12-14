@@ -1,7 +1,7 @@
 version: 2
 updates:
   # --- Rust（一条多目录条目；本仓无顶层 workspace，包各自独立 Cargo.lock）---
-  # tokio / serde_json 用 group-by: dependency-name 做「跨目录同名依赖合并」——
+  # tokio / serde_json / serde 用 group-by: dependency-name 做「跨目录同名依赖合并」——
   # 同一次升级只出一条 PR（覆盖所有含该依赖的包），其余依赖仍按目录各自出 PR。
   # tauri 生态保持「一族一起升」的既有分组。
   - package-ecosystem: cargo
@@ -30,6 +30,12 @@ updates:
       serde-json:
         patterns:
           - "serde_json"
+        group-by: dependency-name
+      # serde 跨全部目录收敛为一条 PR（曾一次开出 7 条同名 patch PR；7 个包含它，
+      # desktop-tauri 只经 tauri 传递依赖，故那条 PR 只动 Cargo.lock）。
+      serde:
+        patterns:
+          - "serde"
         group-by: dependency-name
       # Tauri 生态须版本对齐（tauri / tauri-build / tauri-plugin-*），
       # 一条 PR 升一组，避免单包 PR 互相拆散与 lockstep 手工对齐。
