@@ -481,6 +481,33 @@ Desktop 同样要求：**列表渲染顺序**与**点击命中换算**共用一�
 `clear_local_storage_web_api_bearer_on`）此前已随 #558 项 3b 落地 —— 所以新 lane 不会与主 lane
 抢同一批键。
 
+### 7.1 lane 级异步刷新：作用域 + 世代（#708）
+
+一条 lane 的**信号**是每 lane 一份，可「这次请求打哪台 serve」与「哪次刷新算最新」很容易被写成
+窗口唯一。两样都会出事，而且症状不同：
+
+| 写法 | 症状 |
+|------|------|
+| `fetch_*(&connection_scope::active_holder(), …)` | 后台 lane 一刷新就把**前台 serve** 的数据写进自己的信号 → 切过去「工作区变成同一条」 |
+| 模块级 `static …: AtomicU32` 当世代号 | 两条 lane 共用一格计数，先发的那条早退且没人复位 → `workspace_loading` 永远 `true`（右栏永久骨架屏） |
+
+口径（落点是 `frontend/src/api/lane_fetch.rs` 的 `LaneFetch`，挂在 `WorkspaceSignals.lane_fetch`）：
+
+1. **作用域与世代同处一室**：`LaneFetch { scope, generation }` **每 lane 一份**，随那条 lane 的
+   信号走（`StoredValue` 包一层，信号结构体仍是 `Copy`）。持有它的人同时知道「打哪台」与
+   「我这次是不是最新」。
+2. **先取票，只有最新那张票收尾**：`let b = fetch.begin();` → `if !fetch.is_latest(b) { return; }`
+   ——早退**不复位** `loading`，复位归最新那张票。少了后半句就还是那个永久骨架屏。
+3. **窗口级信号 × lane 级 Effect 必须门控前台**：`side_panel_view` 这类 `ShellUISignals` 字段是
+   窗口级，每条 lane 的 Effect 都订阅着它；不过 `phase.is_foreground()` 这道门，一次「切到工作区
+   视图」会扇出 N 次刷新。门控要放在**状态机之后**（先记 `was_initialized`，只有前台才真发请求），
+   否则「在后台完成初始化」的 lane 第一次切到前台会被误判成冷启动而吃掉刷新。`LaneSet::add_lane`
+   把新 lane 降级成 `Background`（`LanePhase::default()` 是 `Foreground`，不降级就是两条都自称前台）。
+
+机械约束：`scripts/active_scope_check.py` 的**规则 B** 把零参读者 `active_holder` 也纳入
+每文件预算 ratchet（`scripts/active_scope_budget.txt`）——新加一处 `active_holder()` 直接红灯；
+存量（chat hydrate / slash / 流式回调 / changelist 等）在预算表里逐条等收窄。
+
 ## 8. 状态、未读与退出
 
 ### 8.1 状态：字形已一致，耗时来源要改
