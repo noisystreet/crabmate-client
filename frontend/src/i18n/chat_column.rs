@@ -62,10 +62,15 @@ fn chat_process_head(l: Locale, steps: usize, tools: usize) -> String {
         (Locale::ZhHans, true, _) => format!("{steps} 段思考"),
         (Locale::En, true, _) => format!("{steps} thinking blocks"),
         (Locale::ZhHans, false, true) => format!("{tools} 个工具"),
-        (Locale::En, false, true) => format!("{tools} tools"),
+        (Locale::En, false, true) => en_tools(tools),
         (Locale::ZhHans, false, false) => format!("{steps} 步 · {tools} 个工具"),
-        (Locale::En, false, false) => format!("{steps} steps · {tools} tools"),
+        (Locale::En, false, false) => format!("{steps} steps · {}", en_tools(tools)),
     }
+}
+
+/// 英文工具数要分单复数：混合段里 `tools == 1` 是常态（`3 steps · 1 tool`）。
+fn en_tools(tools: usize) -> String {
+    format!("{tools} {}", if tools == 1 { "tool" } else { "tools" })
 }
 
 fn chat_process_tail_word(l: Locale, tail: ChatProcessTail) -> &'static str {
