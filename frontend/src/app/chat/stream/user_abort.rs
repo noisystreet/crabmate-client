@@ -10,15 +10,17 @@
 //! 会话目标与 SSE 写入一致：使用 [`crate::chat_session_state::ChatSessionSignals::effective_stream_message_session_id`]。
 
 use crate::app::turn_lifecycle::turn_lifecycle_stream_turn_busy;
+use crate::chat_session_state::MAX_ABORTED_TURN_ANCHORS;
 use crate::chat_session_state::{ChatSessionSignals, session_has_loading_tool_message};
 use crate::domain::session::{
     finalize_user_abort_in_session, last_loading_assistant_id, stop_loading_tool_rows_if_any,
     stop_superseded_assistant_loading_rows, superseded_loading_assistant_ids,
 };
+use crate::domain::transcript_fold::AbortedTurnAnchor;
 use crate::i18n::Locale;
 use crate::storage::{ChatSession, StoredMessage};
 use crate::stream_text_overlay::{StreamTextOverlay, stream_overlay_take_into_stored_message};
-use leptos::prelude::{GetUntracked, RwSignal};
+use leptos::prelude::{GetUntracked, RwSignal, Update, WithUntracked};
 
 use super::super::composer::stream::{
     abort_in_flight_stream, mark_user_cancelled, spawn_post_chat_stream_cancel,
@@ -112,7 +114,20 @@ pub(crate) fn apply_user_abort_of_inflight_stream(
             abort_in_flight_stream(shell);
         }
         let sid = chat.effective_stream_message_session_id();
+        // 锚点在收口**之前**取：`finalize_*` 会把 `Loading` 清掉，之后就认不出这一轮的尾行了。
+        let anchor_id = chat
+            .sessions
+            .with_untracked(|list| aborted_turn_anchor_id(list, &sid));
         finalize_loading_placeholders_after_user_abort_on_session(chat, &sid, loc);
+        if let Some(anchor_id) = anchor_id {
+            record_aborted_turn_anchor(
+                chat,
+                AbortedTurnAnchor {
+                    session_id: sid.clone(),
+                    anchor_id,
+                },
+            );
+        }
         let attach_gen = chat.stream_attach_generation_untracked();
         shell.stream.dispatch_turn_lifecycle(
             crate::app::chat::turn_lifecycle::TurnLifecycleEvent::UserAbortRequested {
@@ -133,6 +148,36 @@ pub(crate) fn apply_user_abort_of_inflight_stream(
         stopped = stop_loading_tool_rows_if_any(list, &sid, loc);
     });
     stopped
+}
+
+/// 这一轮的**锚点行**（#705）：最后一条仍 `Loading` 的助手尾泡，没有则退回该会话最后一条消息。
+///
+/// 必须在收口**之前**调用：`finalize_*` 把 `Loading` 清掉后就认不出这一轮的尾行了。
+/// 它只是 `domain::transcript_fold::aborted_turn_region` 的查找键，不是判断本身 ——
+/// 「哪些段属于这一轮」由纯规则算（见该函数文档）。
+fn aborted_turn_anchor_id(list: &[ChatSession], session_id: &str) -> Option<String> {
+    last_loading_assistant_id(list, session_id).or_else(|| {
+        list.iter()
+            .find(|s| s.id == session_id)
+            .and_then(|s| s.messages.last().map(|m| m.id.clone()))
+    })
+}
+
+/// 记一条「这一轮被用户中断」的锚点（#705）。
+///
+/// **追加、不覆盖**：同会话再中断一轮时，上一轮的「已中断」不能被抹掉 —— 那正是把事实换成
+/// 布尔会踩的第 3 个坑。只按 [`MAX_ABORTED_TURN_ANCHORS`] 截断最旧的；同一锚点连点不重复记。
+fn record_aborted_turn_anchor(chat: ChatSessionSignals, anchor: AbortedTurnAnchor) {
+    chat.aborted_turn_anchors.update(|list| {
+        if list.last() == Some(&anchor) {
+            return;
+        }
+        list.push(anchor);
+        let overflow = list.len().saturating_sub(MAX_ABORTED_TURN_ANCHORS);
+        if overflow > 0 {
+            list.drain(..overflow);
+        }
+    });
 }
 
 fn finalize_loading_placeholders_after_user_abort_on_session(
@@ -170,9 +215,9 @@ pub(crate) fn finalize_loading_tool_placeholders_to_stopped(
 
 #[cfg(test)]
 mod tests {
-    use super::should_defer_sse_abort_until_job_id;
+    use super::{aborted_turn_anchor_id, should_defer_sse_abort_until_job_id};
     use crate::i18n::Locale;
-    use crate::storage::{StoredMessage, StoredMessageState};
+    use crate::storage::{ChatSession, StoredMessage, StoredMessageState};
 
     fn loading_tool(text: &str) -> StoredMessage {
         StoredMessage {
@@ -207,5 +252,65 @@ mod tests {
     fn defers_sse_abort_until_stream_job_id_header() {
         assert!(should_defer_sse_abort_until_job_id(None));
         assert!(!should_defer_sse_abort_until_job_id(Some(1)));
+    }
+
+    fn message(id: &str, role: &str) -> StoredMessage {
+        StoredMessage {
+            id: id.to_string(),
+            role: role.to_string(),
+            text: String::new(),
+            reasoning_text: String::new(),
+            image_urls: vec![],
+            state: None,
+            is_tool: false,
+            tool_call_id: None,
+            tool_name: None,
+            created_at: 0,
+        }
+    }
+
+    fn session(id: &str, messages: Vec<StoredMessage>) -> ChatSession {
+        ChatSession {
+            id: id.to_string(),
+            layout_schema_version: crate::storage::CURRENT_LAYOUT_SCHEMA_VERSION,
+            title: String::new(),
+            draft: String::new(),
+            messages,
+            updated_at: 0,
+            pinned: false,
+            starred: false,
+            server_conversation_id: None,
+            server_revision: None,
+            workspace_root: None,
+            history_total: None,
+            history_window_start: None,
+            history_has_older: None,
+        }
+    }
+
+    /// 锚点取**最后一条 `Loading` 助手尾泡**——不是会话最后一条（那可能是工具行，
+    /// 取错会让 `aborted_turn_region` 的右端落进某个过程段里）。
+    #[test]
+    fn aborted_turn_anchor_prefers_the_loading_assistant_tail() {
+        let mut tail = message("a-tail", "assistant");
+        tail.state = Some(StoredMessageState::Loading);
+        let mut tool = loading_tool("工具：http_fetch");
+        tool.id = "t-loading".to_string();
+        let list = vec![session("s1", vec![message("u1", "user"), tail, tool])];
+        assert_eq!(
+            aborted_turn_anchor_id(&list, "s1").as_deref(),
+            Some("a-tail")
+        );
+    }
+
+    /// 没有 `Loading` 助手时退回该会话最后一条消息；会话不存在时返回 `None`（不跨会话兜底）。
+    #[test]
+    fn aborted_turn_anchor_falls_back_to_the_last_message() {
+        let list = vec![session(
+            "s1",
+            vec![message("u1", "user"), message("a1", "assistant")],
+        )];
+        assert_eq!(aborted_turn_anchor_id(&list, "s1").as_deref(), Some("a1"));
+        assert_eq!(aborted_turn_anchor_id(&list, "gone"), None);
     }
 }

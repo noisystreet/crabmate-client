@@ -25,6 +25,7 @@ use super::transcript_sync::{
 };
 use crate::app::session::search::normalize_search_query;
 use crate::chat_session_state::ChatSessionSignals;
+use crate::domain::transcript_fold::AbortedTurnAnchor;
 use crate::i18n::Locale;
 use crate::sse_dispatch::ToolJobState;
 use crate::storage::ChatSession;
@@ -50,6 +51,8 @@ struct PlanActiveSessionArgs<'a> {
     think_open: &'a HashSet<String>,
     /// 用户手动展开过的过程段（`FoldRun::key` 集合）。
     fold_expanded: &'a HashSet<String>,
+    /// 用户主动中断过的那些轮的定位戳（#705；空 = 没有中断事实）。
+    aborted_anchors: &'a [AbortedTurnAnchor],
 }
 
 fn plan_for_active_session(args: PlanActiveSessionArgs<'_>) -> TuiSyncPlan {
@@ -68,6 +71,7 @@ fn plan_for_active_session(args: PlanActiveSessionArgs<'_>) -> TuiSyncPlan {
         open_file_enabled,
         think_open,
         fold_expanded,
+        aborted_anchors,
     } = args;
     match sessions.iter().find(|session| session.id == active_id) {
         None => plan_tui_sync(PlanTuiSyncArgs {
@@ -85,6 +89,7 @@ fn plan_for_active_session(args: PlanActiveSessionArgs<'_>) -> TuiSyncPlan {
             open_file_enabled,
             think_open,
             fold_expanded,
+            aborted_anchors,
         }),
         Some(session) => plan_tui_sync(PlanTuiSyncArgs {
             prev,
@@ -101,6 +106,7 @@ fn plan_for_active_session(args: PlanActiveSessionArgs<'_>) -> TuiSyncPlan {
             open_file_enabled,
             think_open,
             fold_expanded,
+            aborted_anchors,
         }),
     }
 }
@@ -476,14 +482,23 @@ struct TuiStreamDisplayOpts {
     open_file_enabled: bool,
 }
 
+/// 本帧的「手动展开 + 中断」视图状态：三个值都来自信号、只读，打包传以免形参超 clippy 上限。
+///
+/// - `think_open` / `fold_expanded`：用户手动展开的思维链块与过程段（#691 的 sticky）；
+/// - `aborted_anchors`：用户主动中断过的那些轮的定位戳（#705，空 = 没有中断事实）。
+struct TranscriptViewState<'a> {
+    think_open: &'a HashSet<String>,
+    fold_expanded: &'a HashSet<String>,
+    aborted_anchors: &'a [AbortedTurnAnchor],
+}
+
 fn sync_chat_tui_stream_dom(
     chat: ChatSessionSignals,
     display: TuiStreamDisplayOpts,
     transcript_ref: NodeRef<leptos::html::Div>,
     mount_state: RwSignal<Option<TuiMountState>>,
     scroll_shell: ChatScrollShellSignals,
-    think_open: &HashSet<String>,
-    fold_expanded: &HashSet<String>,
+    view: &TranscriptViewState<'_>,
 ) -> (FindRestoreScope, Option<String>) {
     let active_id = chat.active_id.get();
     let prev = mount_state.get_untracked();
@@ -514,8 +529,9 @@ fn sync_chat_tui_stream_dom(
                             tool_jobs,
                             tool_file_paths,
                             open_file_enabled: display.open_file_enabled,
-                            think_open,
-                            fold_expanded,
+                            think_open: view.think_open,
+                            fold_expanded: view.fold_expanded,
+                            aborted_anchors: view.aborted_anchors,
                         });
                         let Some(node) = transcript_ref.get() else {
                             return (FindRestoreScope::None, live_id);
@@ -537,8 +553,9 @@ fn sync_chat_tui_stream_dom(
                                 tool_jobs,
                                 tool_file_paths,
                                 open_file_enabled: display.open_file_enabled,
-                                think_open,
-                                fold_expanded,
+                                think_open: view.think_open,
+                                fold_expanded: view.fold_expanded,
+                                aborted_anchors: view.aborted_anchors,
                             })
                         });
                         follow_after_content_paint(scroll_shell);
@@ -646,6 +663,8 @@ pub(super) struct TuiStreamSyncSignals {
     pub(super) think_manually_open: RwSignal<HashSet<String>>,
     /// 用户手动展开过的过程段（`FoldRun::key` 集合；`plan_folds` 的 `expanded`）。
     pub(super) fold_manually_open: RwSignal<HashSet<String>>,
+    /// 用户主动中断过的那些轮的定位戳（#705；`ChatSessionSignals::aborted_turn_anchors` 的句柄）。
+    pub(super) aborted_turn_anchors: RwSignal<Vec<AbortedTurnAnchor>>,
     pub(super) transcript_ref: NodeRef<leptos::html::Div>,
     pub(super) mount_state: RwSignal<Option<TuiMountState>>,
     pub(super) scroll_shell: ChatScrollShellSignals,
@@ -668,14 +687,19 @@ fn run_tui_stream_dom_sync_once(s: &TuiStreamSyncSignals) {
     let think_open = s.think_manually_open.get_untracked();
     // 折叠段同理：点击时只记集合，真正的 DOM 变更由下一次同步的差量 op 完成。
     let fold_expanded = s.fold_manually_open.get_untracked();
+    let aborted_anchors = s.aborted_turn_anchors.get_untracked();
+    let view = TranscriptViewState {
+        think_open: &think_open,
+        fold_expanded: &fold_expanded,
+        aborted_anchors: aborted_anchors.as_slice(),
+    };
     let (scope, live_id) = sync_chat_tui_stream_dom(
         s.chat,
         opts,
         s.transcript_ref,
         s.mount_state,
         s.scroll_shell,
-        &think_open,
-        &fold_expanded,
+        &view,
     );
     restore_overlays_after_tui_sync(
         s.transcript_ref,
@@ -705,6 +729,8 @@ pub(super) fn wire_tui_stream_sync_effect(s: TuiStreamSyncSignals) {
         // 折叠段集合变化（点摘要展开 / 折回）也必须触发一次同步：它不改 messages，
         // 只改 `fold_ops`，不在这里建立依赖的话点击就只改 DOM、与 mount_state 脱节。
         let _ = s.fold_manually_open.get();
+        // 中断锚点同理（#705）：它不改 messages，但纯思考段的收尾词要靠它从「完成」变「已中断」。
+        let _ = s.aborted_turn_anchors.get();
         // 宽屏才注入「打开此文件」；窄屏 / 移动远端无 IDE 布局。tracked 读取（有意）：
         // resize 跨阈值时按钮即时出现/消失，无需等下一个 token。
         let _ = s.ide_narrow.get();

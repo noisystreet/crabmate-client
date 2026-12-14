@@ -29,6 +29,7 @@ use leptos::prelude::*;
 
 use crate::app::chat::hydrate::conversation::TiktokenPromptTokensSnapshot;
 use crate::app::session::sync::SessionSyncState;
+use crate::domain::transcript_fold::AbortedTurnAnchor;
 use crate::message_loading::{is_stream_attach_loading_conflict, messages_have_loading_tool};
 use crate::sse_dispatch::ToolJobState;
 use crate::storage::ChatSession;
@@ -241,6 +242,11 @@ pub fn make_chat_stream_busy_memos(
     }
 }
 
+/// 折叠摘要的「已中断」锚点最多留几条（#705）。
+///
+/// 只截断最旧的：同会话里连续中断很多轮才会碰到，正常一轮一个锚点。
+pub const MAX_ABORTED_TURN_ANCHORS: usize = 16;
+
 /// 与单会话聊天、流式 `/chat/stream`、服务端快照对齐相关的响应式句柄。
 #[derive(Clone, Copy)]
 pub struct ChatSessionSignals {
@@ -277,6 +283,19 @@ pub struct ChatSessionSignals {
     pub conversation_hydration_err: RwSignal<Option<String>>,
     /// 底栏「上下文」水位（[`ContextUsedWatermark`]）：会话内服务端 `used_input_tokens` 的滚动最大值，单调不减。
     pub context_used_watermark: RwSignal<ContextUsedWatermark>,
+    /// 用户**主动中断**过的那些轮的定位戳（#705；[`AbortedTurnAnchor`] = 会话 id + 该轮收口时
+    /// 最后一条挂载行的消息 id）。**有界列表**（写锚点处按 [`MAX_ABORTED_TURN_ANCHORS`] 截断），
+    /// 旧轮不会被新的中断抹掉。
+    ///
+    /// 只追加、不清理：折叠摘要只让落在某个区间里的段读 `TurnOutcome::Aborted`
+    /// （`domain::transcript_fold::aborted_turn_region`）。新轮的行排在锚点之后，自然不命中；
+    /// 会话被清 / 水合换了一批消息 id 时锚点找不到 → 退回「完成」。
+    /// 不要把它换成「本轮是否被中断」的布尔：`abort_cell` 收口即清，而布尔会被下一轮清掉后
+    /// 让上一轮的「已中断」翻回「完成」。
+    ///
+    /// 前提：`session_id` 是会话的稳定唯一键（按 id 命中，不比对内容）。会话被删除后条目还在，
+    /// 但同 id 的会话不会再出现，所以只是留一条不会被命中的记录。
+    pub aborted_turn_anchors: RwSignal<Vec<AbortedTurnAnchor>>,
 }
 
 impl ChatSessionSignals {

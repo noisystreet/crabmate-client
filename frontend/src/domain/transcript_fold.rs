@@ -17,6 +17,14 @@
 //! 近似，所以这条规则必须自己兜住「别把正在跑的过程折起来」——否则流式途中摘要会盖住
 //! 实时工具行与 thinking 流。
 //!
+//! # 整轮结局从哪来（#705）
+//!
+//! TUI 的 `fold_after_turn` 当场收到 `cancelled`，收尾词随即烤进摘要。Web / Desktop 没有
+//! 「轮」，所以「本轮被用户中断」由接线侧以 [`AbortedTurnAnchor`] 供给 —— 一个写一次、
+//! 永不清理的**锚点**（该轮收口时最后一条挂载行的消息 id）。只有落在
+//! [`aborted_turn_region`] 里的段才听 `TurnOutcome::Aborted`：历史轮、以及带工具行（收尾词
+//! 自证）的段都不受影响。
+//!
 //! # 工具行 id 是双形状
 //!
 //! 流式落库的工具行用裸 `tool_call_id`，会话水合会改写成 `turn-tool-{id}`
@@ -70,12 +78,77 @@ pub enum RunTail {
 
 /// 整轮结局。
 ///
-/// Desktop 没有「轮」的数据结构，调用方（② 刀的接线）从 abort 状态给出最接近的近似；
-/// 纯规则层只把它当成「段内自证不足时的兜底」。
+/// 只作「段内自证不足时的兜底」：段内有工具行时收尾词由工具结果自证，与整轮结局无关
+/// （[`segment_tail`] 的判定顺序）。
+///
+/// 取值由 [`aborted_turn_region`] 从 [`AbortedTurnAnchor`] 现算，不是调用方拍一个值传进来。
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum TurnOutcome {
     Finished,
     Aborted,
+}
+
+/// 用户**主动中断**那一轮的定位戳：会话 id + 该轮收口时最后一条挂载行的消息 id（#705）。
+///
+/// # 为什么不是一个 `bool`
+///
+/// 「整轮被中断」在 Web / Desktop 没有一个能读到收口之后的载体：`abort_cell` 收口即清
+/// （`clear_abort_slot`），`user_cancelled_stream` 虽粘但没有「哪一轮」。而只补一个
+/// 布尔信号会踩三处：
+///
+/// - **同会话历史轮**也读得到它 → 上一轮已收口（`完成`）的纯思考段被一起改写成「已中断」；
+/// - **切会话**后那个布尔还在 → 把别的会话的段也标了；
+/// - 下一轮收口把布尔清掉后，上一轮的「已中断」又**翻回**「完成」。
+///
+/// 锚点是**可累积**的事实（接线侧存一个有界列表，见 `ChatSessionSignals::aborted_turn_anchors`）：
+/// 新轮的行落在锚点之后，[`aborted_turn_region`] 自动不命中；而**再一次中断**也不会抹掉
+/// 上一次中断的那一轮（否则上一轮的「已中断」会被翻回「完成」——正是 `bool` 的第 3 条毛病）。
+/// 会话被清 / 水合换了一批消息 id 时锚点找不到，退回 `Finished`（与「展开态刷新即失效」同一类
+/// 已知边界，#691 的非目标）。
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct AbortedTurnAnchor {
+    pub session_id: String,
+    /// 该轮收口时**最后一条挂载行**的消息 id（中止路径取那条 `Loading` 助手尾泡）。
+    pub anchor_id: String,
+}
+
+/// 被用户中断的那一轮在挂载后 `turns` 里的位置区间 `[from, to)`（半开，按 `turns` 的
+/// **数组位置** —— 不是 [`FoldRun::first_index`]，那个是 `messages` 的原始下标，过滤后有空档）。
+///
+/// - `to`：锚点行的位置。锚点是该轮收口时最后一条挂载行，排在它后面的都是**后来**的消息
+///   （下一轮、补历史）—— 所以它们不该被这条事实命中；
+/// - `from`：锚点之前**最后一个非过程行**的下一个位置。少了这条边界，同会话上一轮已收口的
+///   纯思考段会被一起改写成「已中断」。
+///
+/// 边界取「非过程行」而不是「最后一条用户消息」：过程段本来就被非过程行断开（[`is_process_row`]），
+/// 所以这样既等价，又兜住「这一轮没有用户气泡」（命令式的一轮）那种形状。
+/// 锚点找不到（会话被清 / 水合换了一批 id）时返回 `None` → 退回 `Finished`。
+#[must_use]
+pub fn aborted_turn_region(
+    turns: &[(usize, &StoredMessage)],
+    anchor_id: &str,
+) -> Option<(usize, usize)> {
+    let to = turns.iter().position(|(_, m)| m.id == anchor_id)?;
+    let from = turns[..to]
+        .iter()
+        .rposition(|(_, m)| !is_process_row(m))
+        .map_or(0, |i| i + 1);
+    (from < to).then_some((from, to))
+}
+
+/// 某段（按它在 `turns` 里的**起始位置**）的整轮结局：落在**任一** [`aborted_turn_region`]
+/// 里的段才听 `Aborted`，其余一律 `Finished`（可以不止一轮被中断过）。
+///
+/// 独立成函数是为了让 [`plan_folds`] 的复杂度只承担「切段 + 计 occurrence」（lizard CCN ≤ 10）。
+fn outcome_at(regions: &[(usize, usize)], start: usize) -> TurnOutcome {
+    if regions
+        .iter()
+        .any(|(from, to)| (*from..*to).contains(&start))
+    {
+        TurnOutcome::Aborted
+    } else {
+        TurnOutcome::Finished
+    }
 }
 
 /// 段的稳定键：`{first_id}#{occurrence}`。
@@ -260,14 +333,23 @@ fn segment_tail(members: &[&StoredMessage], outcome: TurnOutcome) -> RunTail {
 /// `turns` 必须是**挂载后**的行（`mountable_turns` 的产物，`(原下标, 消息)`）——折的
 /// 只能是屏幕上存在的行，用原始 `messages` 会把被过滤掉的行也算进段长。
 ///
+/// `aborted_anchors` 是用户主动中断过的那些轮的**锚点行 id**（[`AbortedTurnAnchor::anchor_id`]，
+/// 已由调用方按 `session_id` 过滤）：只有落在任一 [`aborted_turn_region`] 里的段听到
+/// `TurnOutcome::Aborted`，其余段一律 `Finished`；空切片 = 没有中断事实。可以不止一个
+/// —— 同会话里中断过两轮时，两轮各自保持「已中断」。
+///
 /// `expanded` 是用户手动展开过的 [`FoldRun::key`] 集合：命中时该段**仍留在计划里**，
 /// 只是 `folded = false` —— 摘要行必须一直在，用户才能点它折回（同 TUI 的 `sticky`）。
 #[must_use]
 pub fn plan_folds(
     turns: &[(usize, &StoredMessage)],
-    outcome: TurnOutcome,
+    aborted_anchors: &[&str],
     expanded: &HashSet<String>,
 ) -> Vec<FoldRun> {
+    let regions: Vec<(usize, usize)> = aborted_anchors
+        .iter()
+        .filter_map(|id| aborted_turn_region(turns, id))
+        .collect();
     let mut runs = Vec::new();
     // 每个 first_id 出现过几次 → 复合键里的 occurrence。按**全部过程段**计数（不是已折段），
     // 否则用户展开其中一段会让后一段的键跟着变，展开态就串到别的段上。
@@ -292,6 +374,7 @@ pub fn plan_folds(
             *counter += 1;
             occurrence
         };
+        let outcome = outcome_at(&regions, start);
         if let Some(run) = make_run(segment, occurrence, outcome, expanded) {
             runs.push(run);
         }
@@ -395,14 +478,15 @@ mod tests {
         msgs.iter().enumerate().map(|(i, m)| (i, *m)).collect()
     }
 
-    fn plan(msgs: &[&StoredMessage], outcome: TurnOutcome) -> Vec<FoldRun> {
-        plan_folds(&turns(msgs), outcome, &HashSet::new())
+    /// `aborted_anchors`：用户中断过的那些轮的锚点行 id（空 = 没有中断事实）。
+    fn plan(msgs: &[&StoredMessage], aborted_anchors: &[&str]) -> Vec<FoldRun> {
+        plan_folds(&turns(msgs), aborted_anchors, &HashSet::new())
     }
 
     #[test]
     fn two_tool_rows_fold_into_one_tool_only_run() {
         let (a, b) = (tool("t1"), tool("turn-tool-t2"));
-        let runs = plan(&[&a, &b], TurnOutcome::Finished);
+        let runs = plan(&[&a, &b], &[]);
         assert_eq!(runs.len(), 1);
         let r = &runs[0];
         assert_eq!(r.first_id, "t1");
@@ -416,13 +500,13 @@ mod tests {
     #[test]
     fn single_process_row_is_not_folded() {
         let a = tool("t1");
-        assert!(plan(&[&a], TurnOutcome::Finished).is_empty());
+        assert!(plan(&[&a], &[]).is_empty());
     }
 
     #[test]
     fn think_plus_tool_counts_both_dimensions() {
         let (a, b, c) = (think("t1"), tool("t1"), tool("t2"));
-        let runs = plan(&[&a, &b, &c], TurnOutcome::Finished);
+        let runs = plan(&[&a, &b, &c], &[]);
         assert_eq!(runs.len(), 1);
         let r = &runs[0];
         assert_eq!((r.steps, r.tools), (3, 2));
@@ -433,7 +517,7 @@ mod tests {
     #[test]
     fn run_with_loading_row_is_left_alone() {
         let (a, b) = (tool("t1"), loading_tool("t2"));
-        assert!(plan(&[&a, &b], TurnOutcome::Finished).is_empty());
+        assert!(plan(&[&a, &b], &[]).is_empty());
     }
 
     #[test]
@@ -441,7 +525,7 @@ mod tests {
         let mut bad = tool("t2");
         bad.state = Some(StoredMessageState::Error);
         let a = tool("t1");
-        let runs = plan(&[&a, &bad], TurnOutcome::Finished);
+        let runs = plan(&[&a, &bad], &[]);
         assert_eq!(runs[0].tail, RunTail::Failed);
     }
 
@@ -451,26 +535,107 @@ mod tests {
         // 用生产同款构造函数：手拼 JSON 容易漏掉 `t: "tool"`，而缺它就判不出 ok。
         bad.state = Some(crate::timeline_scan::timeline_state_tool("t2", false));
         let a = tool("t1");
-        let runs = plan(&[&a, &bad], TurnOutcome::Finished);
+        let runs = plan(&[&a, &bad], &[]);
         assert_eq!(runs[0].tail, RunTail::Failed);
     }
 
     #[test]
-    fn think_only_segment_takes_turn_outcome() {
-        let (a, b) = (think("t1"), think("t2"));
-        let done = plan(&[&a, &b], TurnOutcome::Finished);
+    fn think_only_segment_takes_the_aborted_turn_outcome() {
+        let (a, b, tail) = (think("t1"), think("t2"), final_answer());
+        let done = plan(&[&a, &b, &tail], &[]);
         assert!(done[0].think_only());
         assert_eq!(done[0].tail, RunTail::Done);
 
-        let aborted = plan(&[&a, &b], TurnOutcome::Aborted);
+        // 锚点 = 该轮收口时最后一条挂载行（用户按停止后就是那条助手尾泡）。
+        let aborted = plan(&[&a, &b, &tail], &["turn-final-answer"]);
         assert_eq!(aborted[0].tail, RunTail::Stopped);
     }
 
     #[test]
     fn successful_tools_stay_done_even_if_turn_aborted() {
-        let (a, b) = (tool("t1"), tool("t2"));
-        let runs = plan(&[&a, &b], TurnOutcome::Aborted);
+        let (a, b, tail) = (tool("t1"), tool("t2"), final_answer());
+        let runs = plan(&[&a, &b, &tail], &["turn-final-answer"]);
         assert_eq!(runs[0].tail, RunTail::Done);
+    }
+
+    #[test]
+    fn aborted_turn_region_stops_at_the_previous_non_process_row() {
+        // 两轮：上一轮已收口（完成），这一轮用户按了停止。只有被中断那一轮的段改口。
+        let (u0, prev) = (base("turn-user-u0", "user"), base("a-prev", "assistant"));
+        let (a, b) = (think("t1"), think("t2"));
+        let (u1, tail) = (base("turn-user-u1", "user"), base("a-last", "assistant"));
+        let (c, d) = (think("t3"), think("t4"));
+        let msgs = [&u0, &a, &b, &prev, &u1, &c, &d, &tail];
+
+        let runs = plan(&msgs, &["a-last"]);
+        assert_eq!(runs.len(), 2);
+        assert_eq!(
+            runs[0].tail,
+            RunTail::Done,
+            "上一轮已收口，不该被这条事实命中"
+        );
+        assert_eq!(
+            runs[1].tail,
+            RunTail::Stopped,
+            "被中断那一轮的纯思考段该说已中断"
+        );
+
+        // 没有中断事实时两段都是完成。
+        assert_eq!(plan(&msgs, &[])[1].tail, RunTail::Done);
+    }
+
+    #[test]
+    fn a_later_turn_does_not_clear_the_old_abort() {
+        // 中断后用户又发了一轮并正常收口：旧锚点仍钉住旧那一轮（不靠「下次收口置 false」）。
+        let (u0, tail0) = (base("turn-user-u0", "user"), base("a-last", "assistant"));
+        let (a, b) = (think("t1"), think("t2"));
+        let (u1, tail1) = (base("turn-user-u1", "user"), base("a-next", "assistant"));
+        let (c, d) = (think("t3"), think("t4"));
+        let msgs = [&u0, &a, &b, &tail0, &u1, &c, &d, &tail1];
+
+        let runs = plan(&msgs, &["a-last"]);
+        assert_eq!(runs[0].tail, RunTail::Stopped, "锚点不该被下一轮冲掉");
+        assert_eq!(runs[1].tail, RunTail::Done, "下一轮自己正常收口");
+    }
+
+    #[test]
+    fn every_aborted_turn_keeps_its_label() {
+        // 同会话里中断过两轮：两个锚点都在，两轮的纯思考段各自「已中断」——
+        // 只记一个锚点会把前一轮翻回「完成」（review 找回的那条）。
+        let (u0, tail0) = (base("turn-user-u0", "user"), base("a-first", "assistant"));
+        let (a, b) = (think("t1"), think("t2"));
+        let (u1, tail1) = (base("turn-user-u1", "user"), base("a-second", "assistant"));
+        let (c, d) = (think("t3"), think("t4"));
+        let msgs = [&u0, &a, &b, &tail0, &u1, &c, &d, &tail1];
+
+        let runs = plan(&msgs, &["a-first", "a-second"]);
+        assert_eq!(runs[0].tail, RunTail::Stopped, "第 1 轮仍是被中断的");
+        assert_eq!(runs[1].tail, RunTail::Stopped, "第 2 轮也是被中断的");
+
+        // 只带后一个锚点时，前一轮确实是「完成」——这正是单锚点会退化的形状。
+        let only_second = plan(&msgs, &["a-second"]);
+        assert_eq!(only_second[0].tail, RunTail::Done);
+        assert_eq!(only_second[1].tail, RunTail::Stopped);
+    }
+
+    #[test]
+    fn aborted_turn_without_process_rows_leaves_the_previous_run_alone() {
+        // 被中断那一轮没留下过程行（只按了停止）：区间紧贴锚点、为空 → 上一轮段不动。
+        let (u0, tail0) = (base("turn-user-u0", "user"), base("a-prev", "assistant"));
+        let (a, b) = (tool("t1"), tool("t2"));
+        let (u1, tail1) = (base("turn-user-u1", "user"), base("a-last", "assistant"));
+        let msgs = [&u0, &a, &b, &tail0, &u1, &tail1];
+        assert_eq!(plan(&msgs, &["a-last"])[0].tail, RunTail::Done);
+    }
+
+    #[test]
+    fn unknown_anchor_falls_back_to_finished() {
+        // 会话被清 / 水合换了一批 id：锚点找不到 → 退回完成（「展开态刷新即失效」同类边界）。
+        let (a, b) = (think("t1"), think("t2"));
+        assert!(aborted_turn_region(&turns(&[&a, &b]), "gone").is_none());
+        assert_eq!(plan(&[&a, &b], &["gone"])[0].tail, RunTail::Done);
+        // 锚点落在第一行（它之前没有任何行）→ 区间为空，同样退回完成。
+        assert!(aborted_turn_region(&turns(&[&a, &b]), "turn-think-t1").is_none());
     }
 
     #[test]
@@ -483,20 +648,17 @@ mod tests {
         assert!(!is_process_row(&user));
         assert!(!is_process_row(&sys));
         // 终答把两段隔开：只有前两行成段。
-        let runs = plan(&[&a, &b, &final_answer()], TurnOutcome::Finished);
+        let runs = plan(&[&a, &b, &final_answer()], &[]);
         assert_eq!(runs.len(), 1);
         assert_eq!(runs[0].member_ids, vec!["t1", "t2"]);
-        let runs = plan(
-            &[&user, &a, &b, &final_answer(), &user],
-            TurnOutcome::Finished,
-        );
+        let runs = plan(&[&user, &a, &b, &final_answer(), &user], &[]);
         assert_eq!(runs.len(), 1);
     }
 
     #[test]
     fn two_runs_split_by_final_answer() {
         let (a, b, c, d) = (tool("t1"), tool("t2"), tool("t3"), tool("t4"));
-        let runs = plan(&[&a, &b, &final_answer(), &c, &d], TurnOutcome::Finished);
+        let runs = plan(&[&a, &b, &final_answer(), &c, &d], &[]);
         assert_eq!(runs.len(), 2);
         assert_eq!(runs[0].first_id, "t1");
         assert_eq!(runs[1].first_id, "t3");
@@ -514,11 +676,11 @@ mod tests {
         let (a, b) = (tool("t1"), tool("t2"));
         let mut expanded = HashSet::new();
         expanded.insert(fold_run_key("t1", 0));
-        let runs = plan_folds(&turns(&[&a, &b]), TurnOutcome::Finished, &expanded);
+        let runs = plan_folds(&turns(&[&a, &b]), &[], &expanded);
         assert_eq!(runs.len(), 1, "展开过也要留在计划里（摘要行不能消失）");
         assert!(!runs[0].folded);
         expanded.remove(&fold_run_key("t1", 0));
-        let runs = plan_folds(&turns(&[&a, &b]), TurnOutcome::Finished, &expanded);
+        let runs = plan_folds(&turns(&[&a, &b]), &[], &expanded);
         assert!(runs[0].folded, "折回后恢复「可被自动折」");
     }
 
@@ -529,11 +691,7 @@ mod tests {
         let (a, b) = (tool("tcid"), tool("tcid"));
         let mut expanded = HashSet::new();
         expanded.insert(fold_run_key("tcid", 0));
-        let runs = plan_folds(
-            &turns(&[&a, &b, &final_answer(), &a, &b]),
-            TurnOutcome::Finished,
-            &expanded,
-        );
+        let runs = plan_folds(&turns(&[&a, &b, &final_answer(), &a, &b]), &[], &expanded);
         assert_eq!(runs.len(), 2);
         assert!(!runs[0].folded, "第 1 段用户展开过");
         assert!(runs[1].folded, "第 2 段不该被第 1 段的展开态带走");
@@ -545,18 +703,14 @@ mod tests {
         // 第 1 段只有 1 行（MIN_RUN 不折）时，后面同 id 的段仍拿 occurrence 1。
         // 若改成「只对已折段计数」，前一段一旦变长就会把后一段的键抢走。
         let (a, b, c) = (tool("tcid"), tool("tcid"), tool("tcid"));
-        let runs = plan_folds(
-            &turns(&[&a, &final_answer(), &b, &c]),
-            TurnOutcome::Finished,
-            &HashSet::new(),
-        );
+        let runs = plan_folds(&turns(&[&a, &final_answer(), &b, &c]), &[], &HashSet::new());
         assert_eq!(runs.len(), 1);
         assert_eq!(runs[0].key, fold_run_key("tcid", 1));
     }
 
     #[test]
     fn empty_input_yields_no_runs() {
-        assert!(plan(&[], TurnOutcome::Finished).is_empty());
+        assert!(plan(&[], &[]).is_empty());
     }
 
     #[test]
@@ -569,7 +723,7 @@ mod tests {
             assert!(is_process_row(&m), "role={role} 的工具行必须算过程行");
         }
         let (a, b) = (tool_with_role("t1", "system"), tool_with_role("t2", "tool"));
-        assert_eq!(plan(&[&a, &b], TurnOutcome::Finished).len(), 1);
+        assert_eq!(plan(&[&a, &b], &[]).len(), 1);
     }
 
     #[test]
@@ -578,10 +732,7 @@ mod tests {
         let mut bad = tool("t2");
         bad.text = "运行 ls -l (exit=1)".to_string();
         let a = tool("t1");
-        assert_eq!(
-            plan(&[&a, &bad], TurnOutcome::Finished)[0].tail,
-            RunTail::Failed
-        );
+        assert_eq!(plan(&[&a, &bad], &[])[0].tail, RunTail::Failed);
     }
 
     #[test]
@@ -589,10 +740,7 @@ mod tests {
         let mut bad = tool("t2");
         bad.text = "命令执行失败：permission denied".to_string();
         let a = tool("t1");
-        assert_eq!(
-            plan(&[&a, &bad], TurnOutcome::Finished)[0].tail,
-            RunTail::Failed
-        );
+        assert_eq!(plan(&[&a, &bad], &[])[0].tail, RunTail::Failed);
     }
 
     #[test]
@@ -603,7 +751,7 @@ mod tests {
             let mut m = tool("t2");
             m.reasoning_text = format!("{status}\n部分输出");
             let a = tool("t1");
-            let runs = plan(&[&a, &m], TurnOutcome::Finished);
+            let runs = plan(&[&a, &m], &[]);
             assert_eq!(runs[0].tail, RunTail::Stopped, "status={status}");
         }
     }
@@ -614,7 +762,7 @@ mod tests {
         failed.state = Some(StoredMessageState::Error);
         let mut stopped = tool("t2");
         stopped.reasoning_text = "status: stopped (user)".to_string();
-        let runs = plan(&[&failed, &stopped], TurnOutcome::Finished);
+        let runs = plan(&[&failed, &stopped], &[]);
         assert_eq!(runs[0].tail, RunTail::Failed);
     }
 
@@ -650,7 +798,7 @@ mod tests {
         commentary.state = Some(StoredMessageState::CommentaryBeforeTools);
         commentary.text = "准备读文件".to_string();
         let a = tool("t1");
-        let runs = plan(&[&commentary, &a], TurnOutcome::Finished);
+        let runs = plan(&[&commentary, &a], &[]);
         assert_eq!(runs.len(), 1);
         assert_eq!((runs[0].steps, runs[0].tools), (2, 1));
         assert_eq!(runs[0].first_id, "legacy-note");
@@ -661,7 +809,7 @@ mod tests {
         // 模型跨回合复用同一 `tool_call_id` 时两段 `first_id` 相同：不能因为 id 撞了就吞掉
         // 一段，`first_index` 必须各不相同（② 刀拿它做 DOM 节点键）。
         let (a, b) = (tool("tcid"), tool("tcid"));
-        let runs = plan(&[&a, &b, &final_answer(), &a, &b], TurnOutcome::Finished);
+        let runs = plan(&[&a, &b, &final_answer(), &a, &b], &[]);
         assert_eq!(runs.len(), 2);
         assert_eq!(runs[0].first_id, runs[1].first_id);
         assert_ne!(runs[0].first_index, runs[1].first_index);

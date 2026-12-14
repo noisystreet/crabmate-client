@@ -313,6 +313,7 @@ pub(crate) fn ChatTuiStreamView(
         ide_narrow: ide_open_file.narrow,
         think_manually_open,
         fold_manually_open,
+        aborted_turn_anchors: chat.aborted_turn_anchors,
         transcript_ref,
         mount_state,
         scroll_shell,

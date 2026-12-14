@@ -329,8 +329,12 @@ because its worker is serial: without it the new turn would queue behind a run t
 WASM (Desktop / Android / Web), issue #691. Once the conversation holds no `Loading` row — the closest thing to TUI's
 `fold_after_turn`, since Desktop has no turn object — each run of **≥ 2 consecutive** process rows (a tool row, or a
 `turn-think-*` / `turn-commentary-*` row) collapses into one summary row reading `12 步 · 12 个工具 · 完成`. A
-think-only run says `N 段思考`, a tool-only run says `N 个工具`; the tail is `完成` / `有失败` / `已中断` and is judged
-from that run's own facts (a `Loading` member vetoes the fold), not from the turn as a whole.
+think-only run says `N 段思考`, a tool-only run says `N 个工具`; the tail is `完成` / `有失败` / `已中断`, judged from
+that run's own facts (a `Loading` member vetoes the fold) and — **only for a run with no tool rows**, which has no facts
+of its own — from the turn outcome (issue #705). A turn the user stopped through Stop leaves an **anchor** (session id +
+the message id of its last row at abort time) in a bounded list (16): runs inside that turn read `N 段思考 · 已中断`, an
+earlier turn's run keeps `完成`, the next turn does not clear the old label, and a **second** abort adds its own anchor
+instead of replacing the first. A reload drops the anchors (the same known limit as the sticky expand state).
 
 Members stay in the DOM and are only hidden (`.chat-tui-turn-wrap--folded`, deliberately separate from
 `chat-tui-turn--hidden`, which `reconcile_answer_hidden` owns), so expanding restores the rows verbatim. The summary row
