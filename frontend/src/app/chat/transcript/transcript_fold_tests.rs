@@ -150,3 +150,59 @@ fn fold_state_returns_once_the_turn_settles() {
     assert_eq!(settled.next.folded, first.next.folded);
     assert!(settled.fold_ops.is_empty(), "同一内容不该反复发折叠操作");
 }
+#[test]
+fn a_manually_expanded_run_stays_open_across_later_turns() {
+    // sticky 全链路：用户点开第 1 轮的过程段 → 第 2 轮流式 → 第 2 轮收口，该段都不得被自动折回。
+    // （domain 单测只钉「expanded 命中 → folded=false」；这里钉接线侧跨回合保持。）
+    let msgs = folded_turn_messages();
+    let first = sync_with_fold(None, &msgs, &HashSet::new());
+    let key = first
+        .next
+        .folded
+        .first()
+        .map(|stamp| stamp.key.clone())
+        .expect("首帧应记下一段折叠段戳");
+
+    let mut expanded = HashSet::new();
+    expanded.insert(key.clone());
+    let opened = sync_with_fold(Some(&first.next), &msgs, &expanded);
+    assert!(
+        opened
+            .fold_ops
+            .iter()
+            .any(|op| matches!(op, FoldOp::Set { folded: false, .. })),
+        "点开应发一条 folded=false 的 op：{:?}",
+        opened.fold_ops
+    );
+
+    // 第 2 轮正在跑。
+    let mut running = msgs.clone();
+    let mut live = message("a2", "assistant", "");
+    live.state = Some(StoredMessageState::Loading);
+    running.push(live);
+    let during = sync_with_fold(Some(&opened.next), &running, &expanded);
+    assert!(during.fold_ops.is_empty(), "流式期间不动折叠态");
+
+    // 第 2 轮收口（同一条消息落地成终答）。
+    let mut settled = running.clone();
+    if let Some(last) = settled.last_mut() {
+        last.state = None;
+        last.text = "第二轮完成。".to_string();
+    }
+    let after = sync_with_fold(Some(&during.next), &settled, &expanded);
+    let stamp = after
+        .next
+        .folded
+        .iter()
+        .find(|stamp| stamp.key == key)
+        .expect("第 1 轮的段戳应保留");
+    assert!(!stamp.folded, "用户展开过的段不该被后续回合自动折回");
+    assert!(
+        !after
+            .fold_ops
+            .iter()
+            .any(|op| matches!(op, FoldOp::Set { folded: true, key: k, .. } if *k == key)),
+        "不该给该段发折叠 op：{:?}",
+        after.fold_ops
+    );
+}
