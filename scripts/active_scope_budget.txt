@@ -7,29 +7,48 @@
 # 重新盘点当前值：python3 scripts/active_scope_check.py --print-baseline
 #
 # 统计口径：api_base_url / api_url / prepare_api_auth / auth_headers / web_api_bearer_token
-# 的调用点，排除注释、字符串字面量、定义行与方法调用（x.name( )），带 :: 限定的算命中。
+# 的调用点**加上零参读者 active_holder**，排除注释、字符串字面量、定义行与方法调用
+# （x.name( )），带 :: 限定的算命中。`active_holder` 进同一张表：它读的就是「前台那条
+# lane」的作用域，是「切几次 lane 工作区变同一条 / 右栏一直加载中」那两个症状的入口。
+# 注：`active_holder` 是 #708 **一次性并入**计数口径（不是放松预算）—— 那次 diff 里多
+# 个文件的数字整体上调就是这个原因；此后才是 ratchet（只收紧）。
 
-frontend/src/api/browser.rs                    3
+frontend/src/api/browser.rs                    11
 # 已知待收窄：SSE 请求构造（auth_headers / api_url）仍取前台那份；后台 lane 断线重连
 # （Last-Event-ID）会打到前台 lane 的 serve。收窄时这条数字应归 0。
 frontend/src/api/chat_stream/http_request.rs   2
+frontend/src/api/client_llm_cache.rs            2
 frontend/src/api/github_oauth.rs               8
 frontend/src/api/http.rs                      12
 frontend/src/api/http_conversation_state.rs    3
 frontend/src/api/http_permission.rs            2
+frontend/src/api/http_scoped.rs                 2
 frontend/src/api/http_workspace_clone.rs       3
 frontend/src/api/http_workspace_fs_extra.rs    3
 frontend/src/api/http_workspace_projects.rs    3
 frontend/src/api/http_workspace_raw.rs         6
 frontend/src/api/session_store.rs              3
-frontend/src/api/user_data.rs                  3
-frontend/src/app/app_signals/connection.rs     1
+frontend/src/api/user_data.rs                  8
+frontend/src/api/web_api_bearer_local.rs        2
+frontend/src/app/app_signals/connection.rs     2
 # 新建 lane 时读「当前前台基址」作为「同 Origin」的基址（#561）：这是语义要求，
 # 新 lane 继承的就是此刻前台那条的 serve。
 frontend/src/app/app_signals/lane_set.rs       1
+frontend/src/app/app_signals/lane_signals.rs   1
+frontend/src/app/app_signals/mod.rs             1
+# 变更集 / 会话水合 / slash / 流式回调里剩下的零参读者：都是待收窄项，收窄时逐条归 0。
+# 不要拿「前台天然唯一」当理由留在这里 —— 后台 lane 照样跑这些路径。
+frontend/src/app/changelist/mod.rs               1
+frontend/src/app/chat/composer/slash_control/handlers.rs  4
+frontend/src/app/chat/composer/stream/callbacks/builders/tool_callbacks.rs  2
+frontend/src/app/chat/hydrate/session.rs         2
+frontend/src/app/chat/message_row_actions.rs     1
+frontend/src/app/chat/session_storage.rs         1
+frontend/src/app/chat/transcript/stream_view.rs   1
+frontend/src/app/connection_feed.rs             1
+frontend/src/app/settings/sections.rs           2
 # 启动期给 lane0 的行定基址（同 Origin 兜底）：此刻 ACTIVE 就是 lane0 本身。
-frontend/src/app/shell/bootstrap.rs              1
-frontend/src/app/connection_feed.rs            1
+frontend/src/app/shell/bootstrap.rs              2
 frontend/src/app/shell/rail/mod.rs               1
-frontend/src/app/settings/sections.rs           1
 frontend/src/app/workspace/root_actions.rs       1
+frontend/src/user_data_bootstrap.rs              1

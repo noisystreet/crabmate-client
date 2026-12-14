@@ -17,7 +17,12 @@
 ## 规则 B · 调用面预算 ratchet（`frontend/src/**`）
 
 零参包装 `api_base_url` / `api_url` / `prepare_api_auth` / `auth_headers` /
-`web_api_bearer_token` 的**每文件调用次数**必须等于 `scripts/active_scope_budget.txt`。
+`web_api_bearer_token` 与零参读者 `active_holder` 的**每文件调用次数**必须等于
+`scripts/active_scope_budget.txt`。
+
+`active_holder` 算进来是因为它是最露骨的那一处：`fetch_workspace(&active_holder(), …)`
+写在 lane 级的刷新里，后台 lane 一刷就把**前台 serve** 的目录树写进自己的信号
+（「切几次 lane 工作区变同一条」那一类）。它跟零参包装一个口径、同一个 ratchet。
 
 - 多一处 → 失败：会被后台 lane 并发触发的路径必须改用 `*_on(holder)` 显式带作用域。
 - 少一处 → 也失败：预算只收紧不放松（ratchet，不是 floor）；改少了就同步下调。
@@ -49,6 +54,9 @@ WRAPPER_IDENTS = (
     "prepare_api_auth",
     "auth_headers",
     "web_api_bearer_token",
+    # `active_holder` 也是零参：它读的就是「前台那条 lane」的作用域。跨 lane 的刷新
+    # 必须用自己 lane 的 holder（`LaneFetch::scope()`），所以它同样进 ratchet。
+    "active_holder",
 )
 
 CALL_RE = r"(?<![\w.$])(?:\w+\s*::\s*)*{ident}\s*\("
