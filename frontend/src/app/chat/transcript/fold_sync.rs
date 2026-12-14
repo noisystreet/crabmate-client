@@ -337,11 +337,8 @@ mod tests {
             summary_label(&mixed, Locale::ZhHans),
             "3 步 · 1 个工具 · 完成"
         );
-        // 英文口径
-        assert_eq!(
-            summary_label(&mixed, Locale::En),
-            "3 steps · 1 tools · done"
-        );
+        // 英文口径（`tools == 1` 用单数）
+        assert_eq!(summary_label(&mixed, Locale::En), "3 steps · 1 tool · done");
     }
 
     #[test]

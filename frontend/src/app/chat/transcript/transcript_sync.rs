@@ -776,14 +776,24 @@ pub(crate) fn plan_tui_sync(args: PlanTuiSyncArgs<'_>) -> TuiSyncPlan {
     // 结构判定在移出缓存前完成：移出后不能再整体借用 prev。
     let structural_noop = append_sections.is_empty() && promote_id.is_none();
     let same_ids = same_turn_ids(&prev, &turns);
-    // 折叠差量要在 prev 仍完整时算；`fold_ops` 非空也必须绕过 `live_unchanged` 短路
-    // （用户点摘要展开时结构、committed_key、live 都不变，只有折叠态变了）。
-    let runs = plan_runs(&turns, live_id.as_deref(), fold_expanded);
-    let (fold_ops, folded) = plan_fold_ops(&prev.folded, &runs, locale);
-    let live_unchanged = structural_noop
-        && prev.committed_key == committed_key
-        && prev.live_id == live_id
-        && fold_ops.is_empty();
+    // 折叠差量要在 prev 仍完整时算。
+    //
+    // 有 live 行（本轮正在跑）时**冻结**折叠态：既不再折新段，也不把已折段展开。后者是必需的
+    // —— `plan_runs` 在 live 期间返回空 runs，若照常求差会把每个已折段发一条 `Clear`，于是
+    // 用户每发一条消息，整列折叠段就展开一次、收口后再折回（大段布局抖动）。冻结只需保持
+    // `prev.folded` 原样，代价是流式期间新出现的过程段要等收口那帧才折（本来也该如此）。
+    let (fold_ops, folded) = if live_id.is_some() {
+        (Vec::new(), prev.folded.clone())
+    } else {
+        let runs = plan_runs(&turns, None, fold_expanded);
+        plan_fold_ops(&prev.folded, &runs, locale)
+    };
+    // 注意：`live_unchanged` **不能**把 `fold_ops` 纳入 —— 那个分支返回的计划本身就带
+    // `fold_ops`，DOM 仍会应用它。若在这里因折叠变化而放行，就会掉进下面 `same_ids` 分支的
+    // `plan_refresh_bodies`（对**全部**消息 ReplaceAll：重跑 Markdown、撤图片 blob），即
+    // 「点一下摘要重建整列气泡」。
+    let live_unchanged =
+        structural_noop && prev.committed_key == committed_key && prev.live_id == live_id;
     let live_parse = take_live_parse(&mut prev, live_id.as_deref());
     let next = next_mount_state(NextMountStateArgs {
         turns: &turns,
@@ -842,3 +852,7 @@ pub(crate) fn plan_tui_sync(args: PlanTuiSyncArgs<'_>) -> TuiSyncPlan {
 #[cfg(test)]
 #[path = "transcript_sync_tests.rs"]
 mod tests;
+
+#[cfg(test)]
+#[path = "transcript_fold_tests.rs"]
+mod fold_tests;
