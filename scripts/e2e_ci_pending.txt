@@ -26,5 +26,6 @@ mock-thinking-bubble-drift.spec.ts  # 本机跑绿；尚未在 CI 同源 serve �
 mock-tui-stream-flicker.spec.ts  # 本机跑绿；尚未在 CI 同源 serve 下验证
 mock-tui-stream-view.spec.ts  # 本机跑绿；尚未在 CI 同源 serve 下验证
 mock-tui-tool-process.spec.ts  # 本机跑绿；尚未在 CI 同源 serve 下验证
+mock-turn-process-fold.spec.ts  # 本机跑绿（#691 ② 折叠/展开 DOM）；尚未在 CI 同源 serve 下验证
 raf-stall-repro.spec.ts  # 本机跑绿；尚未在 CI 同源 serve 下验证
 

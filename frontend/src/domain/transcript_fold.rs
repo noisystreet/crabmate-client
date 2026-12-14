@@ -106,6 +106,9 @@ pub struct FoldRun {
     /// 段内工具行数。
     pub tools: usize,
     pub tail: RunTail,
+    /// 本帧是否应当折叠。用户手动展开过的段仍然**留在计划里**（摘要行要一直在，点它才能
+    /// 折回），只是 `folded = false`；这正是 TUI `sticky` 的语义。
+    pub folded: bool,
 }
 
 impl FoldRun {
@@ -257,8 +260,8 @@ fn segment_tail(members: &[&StoredMessage], outcome: TurnOutcome) -> RunTail {
 /// `turns` 必须是**挂载后**的行（`mountable_turns` 的产物，`(原下标, 消息)`）——折的
 /// 只能是屏幕上存在的行，用原始 `messages` 会把被过滤掉的行也算进段长。
 ///
-/// `expanded` 是用户手动展开过的 [`FoldRun::key`] 集合：命中即跳过该段（TUI 的 `sticky`
-/// 语义）。折回时由接线侧把 key 移出集合，该段就恢复「可被自动折」。
+/// `expanded` 是用户手动展开过的 [`FoldRun::key`] 集合：命中时该段**仍留在计划里**，
+/// 只是 `folded = false` —— 摘要行必须一直在，用户才能点它折回（同 TUI 的 `sticky`）。
 #[must_use]
 pub fn plan_folds(
     turns: &[(usize, &StoredMessage)],
@@ -296,7 +299,7 @@ pub fn plan_folds(
     runs
 }
 
-/// 把一段连续过程行做成 [`FoldRun`]；不够长 / 仍在加载 / 用户展开过时返回 `None`。
+/// 把一段连续过程行做成 [`FoldRun`]；不够长 / 仍在加载时返回 `None`。
 ///
 /// 独立成函数是为了让 [`plan_folds`] 的复杂度只承担「切段 + 计 occurrence」这两件事
 /// （lizard CCN ≤ 10）。
@@ -313,15 +316,13 @@ fn make_run(
         return None;
     }
     let members: Vec<&StoredMessage> = segment.iter().map(|(_, m)| *m).collect();
-    // 段长已 >= MIN_RUN(2)，`first()` 恒为 `Some`；`?` 只为让三个 `None` 出口共用一条返回路径。
+    // 段长已 >= MIN_RUN(2)，`first()` 恒为 `Some`；`?` 只为让两个 `None` 出口共用一条返回路径。
     let (first_index, first_msg) = *segment.first()?;
     let first_id = first_msg.id.clone();
     let key = fold_run_key(&first_id, occurrence);
-    if expanded.contains(&key) {
-        return None;
-    }
     let tools = members.iter().filter(|m| m.is_tool).count();
     Some(FoldRun {
+        folded: !expanded.contains(&key),
         key,
         member_ids: members.iter().map(|m| m.id.clone()).collect(),
         first_index,
@@ -509,22 +510,22 @@ mod tests {
     }
 
     #[test]
-    fn expanded_key_is_skipped_and_reincluded_when_removed() {
+    fn expanded_key_keeps_run_but_marks_it_unfolded() {
         let (a, b) = (tool("t1"), tool("t2"));
         let mut expanded = HashSet::new();
         expanded.insert(fold_run_key("t1", 0));
-        assert!(plan_folds(&turns(&[&a, &b]), TurnOutcome::Finished, &expanded).is_empty());
+        let runs = plan_folds(&turns(&[&a, &b]), TurnOutcome::Finished, &expanded);
+        assert_eq!(runs.len(), 1, "展开过也要留在计划里（摘要行不能消失）");
+        assert!(!runs[0].folded);
         expanded.remove(&fold_run_key("t1", 0));
-        assert_eq!(
-            plan_folds(&turns(&[&a, &b]), TurnOutcome::Finished, &expanded).len(),
-            1
-        );
+        let runs = plan_folds(&turns(&[&a, &b]), TurnOutcome::Finished, &expanded);
+        assert!(runs[0].folded, "折回后恢复「可被自动折」");
     }
 
     #[test]
     fn expanded_key_on_first_run_does_not_hide_second_run() {
         // 模型跨回合复用同一 `tool_call_id` 时两段 `first_id` 相同。用户只展开了第 1 段，
-        // 第 2 段必须仍在计划里 —— 裸 `first_id` 当键会让两段一起消失（#691 ① 实测缺陷）。
+        // 第 2 段必须仍然**折叠** —— 裸 `first_id` 当键会把展开态串到第 2 段上（#691 ①）。
         let (a, b) = (tool("tcid"), tool("tcid"));
         let mut expanded = HashSet::new();
         expanded.insert(fold_run_key("tcid", 0));
@@ -533,8 +534,10 @@ mod tests {
             TurnOutcome::Finished,
             &expanded,
         );
-        assert_eq!(runs.len(), 1);
-        assert_eq!(runs[0].key, fold_run_key("tcid", 1));
+        assert_eq!(runs.len(), 2);
+        assert!(!runs[0].folded, "第 1 段用户展开过");
+        assert!(runs[1].folded, "第 2 段不该被第 1 段的展开态带走");
+        assert_eq!(runs[1].key, fold_run_key("tcid", 1));
     }
 
     #[test]

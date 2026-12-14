@@ -11,7 +11,8 @@
 
 ### 1.1 Desktop 聊天易用性骨架（参照物，均已勾选落地）
 
-`frontend/`（Desktop/Web 共用 WASM）围绕会话侧栏、消息区、composer 三处铺开的易用性能力：会话 **排序（置顶/星标）+ 标题过滤 + 跨会话全文搜索命中跳转 + 右键/长按菜单（管理/星标/置顶/导出/删除）+ 键盘删除**（`sidebar_nav/`、`session_list_modal.rs`、`session_search.rs`）；消息区 **回合右键菜单（复制/编辑/重试/再生/分支）+ 就地编辑 + 流式排队 + 代码块复制按钮 + stick-to-bottom + thinking/工具行折叠**（`message_turn_menu.rs`、`user_message_edit.rs`、`composer/follow_up.rs`、`md_code_copy.rs`、`chat_ui_todo.md` P1/P2 全部勾完）；composer **每会话草稿 flush/恢复 + `/` 斜杠浮层（含 skills）+
+`frontend/`（Desktop/Web 共用 WASM）围绕会话侧栏、消息区、composer 三处铺开的易用性能力：会话 **排序（置顶/星标）+ 标题过滤 + 跨会话全文搜索命中跳转 + 右键/长按菜单（管理/星标/置顶/导出/删除）+ 键盘删除**（`sidebar_nav/`、`session_list_modal.rs`、`session_search.rs`）；消息区 **回合右键菜单（复制/编辑/重试/再生/分支）+ 就地编辑 + 流式排队 + 代码块复制按钮 + stick-to-bottom + thinking/工具行折叠 + 回合结束把过程段折成一条摘要**
+（`message_turn_menu.rs`、`user_message_edit.rs`、`composer/follow_up.rs`、`md_code_copy.rs`、`transcript/fold_sync.rs`（#691）、`chat_ui_todo.md` P1/P2 全部勾完）；composer **每会话草稿 flush/恢复 + `/` 斜杠浮层（含 skills）+
 澄清表单**。
 
 ### 1.2 TUI 现状与缺口对照

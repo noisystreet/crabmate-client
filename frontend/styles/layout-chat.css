@@ -499,6 +499,47 @@
   display: none !important;
 }
 
+/* 过程段成员（issue #691）：回合结束后折进摘要行。DOM 保留 → 展开即逐字还原。
+   刻意与上面的 `chat-tui-turn--hidden` 分开：那个由 `reconcile_answer_hidden` 按
+   「正文是否为空」增删，两者共用会让同一节点被双方互相覆盖。 */
+.chat-tui-turn-wrap--folded {
+  display: none !important;
+}
+
+/* 过程段摘要：点它展开 / 折回（`.chat-tui-think-summary` 的 ▸/▾ 同款观感）。 */
+.chat-tui-fold-summary {
+  cursor: pointer;
+  user-select: none;
+  display: flex;
+  align-items: center;
+  gap: 0.4em;
+  width: fit-content;
+  max-width: 100%;
+  padding: 0.35rem 0.6rem;
+  border: 1px solid color-mix(in srgb, var(--border-subtle) 62%, transparent);
+  border-radius: var(--radius-md);
+  background: var(--bg-elevated);
+  color: var(--muted);
+  font-size: var(--text-xs);
+  font-weight: var(--font-weight-label, 600);
+  letter-spacing: 0.04em;
+  text-align: left;
+}
+
+.chat-tui-fold-summary:hover {
+  color: var(--text);
+}
+
+.chat-tui-fold-caret {
+  font-size: var(--text-2xs);
+  color: color-mix(in srgb, var(--accent) 72%, var(--muted));
+}
+
+.chat-tui-fold-text {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
 /* —— 系统 —— */
 .chat-tui-turn--system,
 .chat-tui-turn--other {

@@ -31,6 +31,54 @@ pub fn chat_tui_tool_status_failed(l: Locale) -> &'static str {
     }
 }
 
+/// 过程段（折叠段）的收尾词，口径同 TUI：按**段内**事实判。
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ChatProcessTail {
+    Done,
+    Failed,
+    /// 段内没有工具行、整轮被中断，只能听整轮的。
+    Interrupted,
+}
+
+/// 过程段摘要（issue #691）：`12 步 · 12 个工具 · 完成`。
+///
+/// 三种口径对齐 TUI：混合段讲「步 + 工具」，纯思考段只讲「段思考」，纯工具段只讲「个工具」。
+pub fn chat_process_summary(
+    l: Locale,
+    steps: usize,
+    tools: usize,
+    tail: ChatProcessTail,
+) -> String {
+    format!(
+        "{} · {}",
+        chat_process_head(l, steps, tools),
+        chat_process_tail_word(l, tail)
+    )
+}
+
+/// 摘要的读数部分（不含收尾词）。
+fn chat_process_head(l: Locale, steps: usize, tools: usize) -> String {
+    match (l, tools == 0, tools == steps) {
+        (Locale::ZhHans, true, _) => format!("{steps} 段思考"),
+        (Locale::En, true, _) => format!("{steps} thinking blocks"),
+        (Locale::ZhHans, false, true) => format!("{tools} 个工具"),
+        (Locale::En, false, true) => format!("{tools} tools"),
+        (Locale::ZhHans, false, false) => format!("{steps} 步 · {tools} 个工具"),
+        (Locale::En, false, false) => format!("{steps} steps · {tools} tools"),
+    }
+}
+
+fn chat_process_tail_word(l: Locale, tail: ChatProcessTail) -> &'static str {
+    match (l, tail) {
+        (Locale::ZhHans, ChatProcessTail::Done) => "完成",
+        (Locale::En, ChatProcessTail::Done) => "done",
+        (Locale::ZhHans, ChatProcessTail::Failed) => "有失败",
+        (Locale::En, ChatProcessTail::Failed) => "with failures",
+        (Locale::ZhHans, ChatProcessTail::Interrupted) => "已中断",
+        (Locale::En, ChatProcessTail::Interrupted) => "interrupted",
+    }
+}
+
 pub fn composer_ph(l: Locale) -> &'static str {
     match l {
         Locale::ZhHans => {

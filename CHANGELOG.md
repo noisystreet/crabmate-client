@@ -13,6 +13,8 @@ On release: move `[Unreleased]` entries into a new version section and tag (e.g.
 
 ### Added
 
+- **A finished turn's process rows fold into one summary row; click it to expand.**
+
 - **CI pins `ubuntu-24.04`; `ubuntu-latest` moved to 26.04 and lost the GTK/WebKit packages.**
 
 - **CI's cargo cache no longer carries `~/.cargo/bin`; 26.04-built tools broke on 24.04.**

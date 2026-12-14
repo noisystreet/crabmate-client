@@ -44,6 +44,7 @@ fn sync_with_think(
         tool_file_paths: &empty_paths,
         open_file_enabled: false,
         think_open,
+        fold_expanded: &HashSet::new(),
     })
 }
 
@@ -516,6 +517,7 @@ fn build_html_opts(
             tool_file_paths: &tool_file_paths,
             open_file_enabled: false,
             think_open,
+            fold_expanded: &HashSet::new(),
         },
     )
 }

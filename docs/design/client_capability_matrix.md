@@ -68,6 +68,7 @@ Blank cells are forbidden.
 | Export session as JSON / Markdown | yes | yes | yes | yes | Display projection only (`projection=display`), **not** the CLI/TUI `projection=raw` file (that one feeds `tool-replay`). Desktop: native save dialog. Android: SAF picker over the chunked base64 bridge, 16 MiB decoded cap; JSON keeps `application/json`, Markdown `text/markdown`; a picker cancel is silent and a write failure is reported in-app (issue #29). Web: browser download. TUI: `/conv export`. |
 | In-app stream resume after background | yes | yes | reduced | yes | 注 13（见文末） |
 | Per-turn inject / trim transcript notes | yes | yes | yes | partial | 注 12（见文末） |
+| Fold a finished turn's process rows into one summary row | yes | yes | yes | yes | 注 15（见文末「表格长备注」） |
 | Permission-level projection (`GET /permission`) | reduced | reduced | reduced | reduced | 注 2（见文末「表格长备注」） |
 
 ### Settings (serve user-data, Desktop-aligned)
@@ -322,3 +323,30 @@ Sending a new turn in another session first stops the parked one (`abandon_parke
 `StreamCancel` cancel, no connection-level `JobCancel`). This is Desktop's rule too — `reset_abort_state_for_new_attach`
 calls `ac.abort()` and bumps `attach_generation`, i.e. one turn at a time per connection — and it matters more for the TUI
 because its worker is serial: without it the new turn would queue behind a run the user can no longer see.
+
+### 注 15 · Fold a finished turn's process rows into one summary row
+
+WASM (Desktop / Android / Web), issue #691. Once the conversation holds no `Loading` row — the closest thing to TUI's
+`fold_after_turn`, since Desktop has no turn object — each run of **≥ 2 consecutive** process rows (a tool row, or a
+`turn-think-*` / `turn-commentary-*` row) collapses into one summary row reading `12 步 · 12 个工具 · 完成`. A
+think-only run says `N 段思考`, a tool-only run says `N 个工具`; the tail is `完成` / `有失败` / `已中断` and is judged
+from that run's own facts (a `Loading` member vetoes the fold), not from the turn as a whole.
+
+Members stay in the DOM and are only hidden (`.chat-tui-turn-wrap--folded`, deliberately separate from
+`chat-tui-turn--hidden`, which `reconcile_answer_hidden` owns), so expanding restores the rows verbatim. The summary row
+itself always stays — that is what makes a run foldable again by clicking it. A run the user opened is **sticky**: later
+turn ends do not re-fold it until it is clicked closed, and closing it re-arms the automatic fold. Final answers, user
+messages and system notes never join a run.
+
+Scroll position needs no re-anchor pass of its own: the browser's native scroll anchoring (`overflow-anchor: auto` on
+`.messages-inner`) compensates when a fold **above** the viewport shrinks the content — measured on both Chromium and
+WebKit, `scrollTop` follows the shrink exactly. Only a fold that removes rows from **inside** the viewport moves what is
+on screen, and that content was going away anyway.
+
+Fold state is per-run (`{first_id}#{occurrence}` — the composite key exists because models reuse one `tool_call_id`
+across turns, and a bare id made one run's expansion suppress another's fold) and is **not** carried across a reload:
+hydration rewrites tool-row ids (`turn-tool-{id}`), so the plan simply re-folds on load.
+
+Deliberately not the same as TUI's (注 1): no `/fold` slash command, no cursor mode over the summaries, no keyboard
+toggle, and the summary counts steps and tools rather than naming the tool. The TUI also keeps a per-run re-anchor log,
+which the browser's own anchoring makes unnecessary here.

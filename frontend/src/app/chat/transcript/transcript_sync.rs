@@ -10,9 +10,11 @@ use crate::stream_text_overlay::StreamTextOverlay;
 
 use super::body_chunks::{message_body_chunks, message_body_chunks_cached, tool_live_overlay};
 use super::body_parse_cache::TuiBodyParseCache;
+use super::fold_sync::{FOLDED_WRAP_CLASS, FoldOp, FoldStamp, plan_fold_ops, summary_html_for};
 use super::line_markdown::{TuiBodyChunks, TuiBodyPatch, plan_tui_body_patch};
 use super::thinking_block::THINK_SECTION_CLASS;
 use super::tool_process::tool_row_live_fields;
+use crate::domain::transcript_fold::{FoldRun, TurnOutcome, plan_folds};
 use crate::visible_messages::tui_should_render_message;
 
 /// 可挂载回合（跳过空助手壳；保留原始下标供操作条）。
@@ -44,6 +46,8 @@ pub(crate) struct TuiMountState {
     pub live_parse: Option<TuiBodyParseCache>,
     /// live 工具行是否已挂载 details（用于决定 ToolRow vs ReplaceAll）。
     pub live_tool_has_details: Option<bool>,
+    /// 上一帧已渲染的折叠段（差量同步的基准；`plan_fold_ops` 用它算最小操作集）。
+    pub folded: Vec<FoldStamp>,
 }
 
 /// 一次 Effect 的 DOM 计划（可组合：先 promote/append，再 live / refresh patch）。
@@ -59,6 +63,8 @@ pub(crate) struct TuiSyncPlan {
     /// 刷新回合下方操作条（状态变化：loading→done / error）。
     pub refresh_actions: Vec<TurnActionsPlan>,
     pub live: Option<LiveBodyPlan>,
+    /// 过程段折叠的增量操作（在 promote/append 之后、body patch 之前应用）。
+    pub fold_ops: Vec<FoldOp>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -168,6 +174,8 @@ struct TurnSectionArgs<'a> {
     message: &'a StoredMessage,
     msg_idx: usize,
     is_live: bool,
+    /// 该行是某个折叠段的成员（成员隐藏，但 DOM 保留 → 展开即逐字还原）。
+    folded: bool,
     ctx: &'a TuiRenderCtx<'a>,
 }
 
@@ -176,6 +184,7 @@ fn turn_section_html(args: TurnSectionArgs<'_>) -> String {
         message,
         msg_idx,
         is_live,
+        folded,
         ctx,
     } = args;
     let locale = ctx.locale;
@@ -243,11 +252,34 @@ fn turn_section_html(args: TurnSectionArgs<'_>) -> String {
     } else {
         ""
     };
+    // 折叠段成员：整块 wrap 隐藏（DOM 保留，展开即逐字还原）。类名不能复用
+    // `chat-tui-turn--hidden`（那个由 `reconcile_answer_hidden` 管，见 fold_sync 文档）。
+    let wrap_fold = if folded {
+        format!(" {FOLDED_WRAP_CLASS}")
+    } else {
+        String::new()
+    };
     // 操作改为右键 / 长按菜单；idx 供菜单分发 regen/branch。
     format!(
-        "<div class=\"chat-tui-turn-wrap{wrap_align}\" data-tui-wrap-id=\"{id_esc}\" \
+        "<div class=\"chat-tui-turn-wrap{wrap_align}{wrap_fold}\" data-tui-wrap-id=\"{id_esc}\" \
          data-tui-msg-idx=\"{msg_idx}\">{role_block}{sections}</div>"
     )
+}
+
+/// 本帧的可折段：只有「会话里没有 Loading 行」（= 这轮已收口）才折。
+///
+/// Desktop 没有「轮」的数据结构，这是最接近 TUI `fold_after_turn` 的近似（issue #691）。
+/// 整轮结局按 `Finished` 传入：中断态在 Desktop 不可得（`abort_cell` 属 composer 运行时，
+/// 收口即清），只影响「段内完全没有工具行」这一稀有组合（见 domain 模块文档）。
+fn plan_runs(
+    turns: &[(usize, &StoredMessage)],
+    live_id: Option<&str>,
+    expanded: &HashSet<String>,
+) -> Vec<FoldRun> {
+    if live_id.is_some() {
+        return Vec::new();
+    }
+    plan_folds(turns, TurnOutcome::Finished, expanded)
 }
 
 #[must_use]
@@ -262,13 +294,28 @@ fn build_tui_transcript_html(messages: &[StoredMessage], ctx: &TuiRenderCtx<'_>)
         return empty_transcript_html(ctx.locale);
     }
     let live_id = live_message_id(messages, ctx.overlay);
+    let runs = plan_runs(&turns, live_id.as_deref(), ctx.fold_expanded);
+    // 摘要插在段首 wrap **之前**（按 `first_index` 对齐本循环里的 `msg_idx`）。
+    // 展开过的段也在这里插摘要（`▾` 态）：摘要行必须一直在，用户才能点它折回。
+    let mut summary_at: HashMap<usize, &FoldRun> = HashMap::new();
+    let mut folded_ids: HashSet<&str> = HashSet::new();
+    for run in &runs {
+        summary_at.insert(run.first_index, run);
+        if run.folded {
+            folded_ids.extend(run.member_ids.iter().map(String::as_str));
+        }
+    }
     let mut html = String::new();
     for &(msg_idx, message) in &turns {
+        if let Some(run) = summary_at.get(&msg_idx) {
+            html.push_str(&summary_html_for(run, ctx.locale));
+        }
         let is_live = live_id.as_deref() == Some(message.id.as_str());
         html.push_str(&turn_section_html(TurnSectionArgs {
             message,
             msg_idx,
             is_live,
+            folded: folded_ids.contains(message.id.as_str()),
             ctx,
         }));
     }
@@ -328,6 +375,10 @@ fn full_rebuild_plan(messages: &[StoredMessage], ctx: &TuiRenderCtx<'_>) -> TuiS
     });
     let live_tool_has_details =
         live_tool_has_details_flag(messages, live_id.as_deref(), ctx.locale, ctx.tool_chunks);
+    // 全量重建的 HTML 里已经带上了摘要节点与成员隐藏类，故这里只需把段戳记进 next；
+    // `fold_ops` 留空（否则会对刚重建的 DOM 再做一次等价操作）。
+    let runs = plan_runs(&turns, live_id.as_deref(), ctx.fold_expanded);
+    let (_, folded) = plan_fold_ops(&[], &runs, ctx.locale);
     TuiSyncPlan {
         next: TuiMountState {
             session_id: ctx.session_id.to_string(),
@@ -337,6 +388,7 @@ fn full_rebuild_plan(messages: &[StoredMessage], ctx: &TuiRenderCtx<'_>) -> TuiS
             live_body,
             live_parse,
             live_tool_has_details,
+            folded,
         },
         full_html: Some(build_tui_transcript_html(messages, ctx)),
         promote_id: None,
@@ -344,6 +396,7 @@ fn full_rebuild_plan(messages: &[StoredMessage], ctx: &TuiRenderCtx<'_>) -> TuiS
         refresh_bodies: Vec::new(),
         refresh_actions: Vec::new(),
         live: None,
+        fold_ops: Vec::new(),
     }
 }
 
@@ -383,6 +436,8 @@ pub(crate) struct TuiRenderCtx<'a> {
     pub(crate) open_file_enabled: bool,
     /// 用户**手动展开**的思维链折叠块（message id 集合；`refresh` 重建 body 时保持展开）。
     pub(crate) think_open: &'a HashSet<String>,
+    /// 用户**手动展开**的过程段（`FoldRun::key` 集合，即 `plan_folds` 的 `expanded`）。
+    pub(crate) fold_expanded: &'a HashSet<String>,
 }
 
 impl<'a> TuiRenderCtx<'a> {
@@ -414,6 +469,9 @@ fn append_new_turn_sections(
                 message,
                 msg_idx,
                 is_live: live_id == Some(message.id.as_str()),
+                // 新追加的 wrap 先按可见渲染，随后的 `fold_ops` 会在同一帧把它折起来
+                // （同一帧内应用，不会闪）。
+                folded: false,
                 ctx,
             })
         })
@@ -559,15 +617,29 @@ fn actions_for_promote(
     Vec::new()
 }
 
-fn next_mount_state(
-    turns: &[(usize, &StoredMessage)],
-    messages: &[StoredMessage],
+/// [`next_mount_state`] 入参袋（避免形参超 frontend clippy 上限）。
+struct NextMountStateArgs<'a> {
+    turns: &'a [(usize, &'a StoredMessage)],
+    messages: &'a [StoredMessage],
     live_id: Option<String>,
     committed_key: u64,
     live_chunks: Option<TuiBodyChunks>,
     live_parse: Option<TuiBodyParseCache>,
-    ctx: &TuiRenderCtx<'_>,
-) -> TuiMountState {
+    folded: Vec<FoldStamp>,
+    ctx: &'a TuiRenderCtx<'a>,
+}
+
+fn next_mount_state(args: NextMountStateArgs<'_>) -> TuiMountState {
+    let NextMountStateArgs {
+        turns,
+        messages,
+        live_id,
+        committed_key,
+        live_chunks,
+        live_parse,
+        folded,
+        ctx,
+    } = args;
     // live chunks 由调用方算好传入（与 plan_live_patch 共用一次解析）；
     // 仅当 live 消息确实可挂载时才采用，保持与旧实现（turns 内查找）一致的边界。
     let live_body = live_id
@@ -592,6 +664,7 @@ fn next_mount_state(
         live_body,
         live_parse,
         live_tool_has_details,
+        folded,
     }
 }
 
@@ -638,6 +711,8 @@ pub(crate) struct PlanTuiSyncArgs<'a> {
     pub open_file_enabled: bool,
     /// 用户**手动展开**的思维链折叠块（message id 集合）。
     pub think_open: &'a HashSet<String>,
+    /// 用户**手动展开**的过程段（`FoldRun::key` 集合）。
+    pub fold_expanded: &'a HashSet<String>,
 }
 
 /// 规划 transcript DOM 更新。
@@ -657,6 +732,7 @@ pub(crate) fn plan_tui_sync(args: PlanTuiSyncArgs<'_>) -> TuiSyncPlan {
         tool_file_paths,
         open_file_enabled,
         think_open,
+        fold_expanded,
     } = args;
     let turns = mountable_turns(messages, session_id, overlay, show_turn_context_inject);
     let ctx = TuiRenderCtx {
@@ -671,6 +747,7 @@ pub(crate) fn plan_tui_sync(args: PlanTuiSyncArgs<'_>) -> TuiSyncPlan {
         tool_file_paths,
         open_file_enabled,
         think_open,
+        fold_expanded,
     };
     let Some(mut prev) = prev else {
         return full_rebuild_plan(messages, &ctx);
@@ -699,18 +776,25 @@ pub(crate) fn plan_tui_sync(args: PlanTuiSyncArgs<'_>) -> TuiSyncPlan {
     // 结构判定在移出缓存前完成：移出后不能再整体借用 prev。
     let structural_noop = append_sections.is_empty() && promote_id.is_none();
     let same_ids = same_turn_ids(&prev, &turns);
-    let live_unchanged =
-        structural_noop && prev.committed_key == committed_key && prev.live_id == live_id;
+    // 折叠差量要在 prev 仍完整时算；`fold_ops` 非空也必须绕过 `live_unchanged` 短路
+    // （用户点摘要展开时结构、committed_key、live 都不变，只有折叠态变了）。
+    let runs = plan_runs(&turns, live_id.as_deref(), fold_expanded);
+    let (fold_ops, folded) = plan_fold_ops(&prev.folded, &runs, locale);
+    let live_unchanged = structural_noop
+        && prev.committed_key == committed_key
+        && prev.live_id == live_id
+        && fold_ops.is_empty();
     let live_parse = take_live_parse(&mut prev, live_id.as_deref());
-    let next = next_mount_state(
-        &turns,
+    let next = next_mount_state(NextMountStateArgs {
+        turns: &turns,
         messages,
-        live_id.clone(),
+        live_id: live_id.clone(),
         committed_key,
         live_chunks,
         live_parse,
-        &ctx,
-    );
+        folded,
+        ctx: &ctx,
+    });
 
     if live_unchanged {
         return TuiSyncPlan {
@@ -721,6 +805,7 @@ pub(crate) fn plan_tui_sync(args: PlanTuiSyncArgs<'_>) -> TuiSyncPlan {
             refresh_bodies: Vec::new(),
             refresh_actions: Vec::new(),
             live,
+            fold_ops,
         };
     }
 
@@ -737,6 +822,7 @@ pub(crate) fn plan_tui_sync(args: PlanTuiSyncArgs<'_>) -> TuiSyncPlan {
             refresh_bodies,
             refresh_actions,
             live,
+            fold_ops,
         };
     }
 
@@ -749,6 +835,7 @@ pub(crate) fn plan_tui_sync(args: PlanTuiSyncArgs<'_>) -> TuiSyncPlan {
         refresh_bodies: Vec::new(),
         refresh_actions,
         live,
+        fold_ops,
     }
 }
 
