@@ -14,7 +14,7 @@ use super::fold_sync::{FOLDED_WRAP_CLASS, FoldOp, FoldStamp, plan_fold_ops, summ
 use super::line_markdown::{TuiBodyChunks, TuiBodyPatch, plan_tui_body_patch};
 use super::thinking_block::THINK_SECTION_CLASS;
 use super::tool_process::tool_row_live_fields;
-use crate::domain::transcript_fold::{FoldRun, TurnOutcome, plan_folds};
+use crate::domain::transcript_fold::{AbortedTurnAnchor, FoldRun, plan_folds};
 use crate::visible_messages::tui_should_render_message;
 
 /// 可挂载回合（跳过空助手壳；保留原始下标供操作条）。
@@ -269,17 +269,26 @@ fn turn_section_html(args: TurnSectionArgs<'_>) -> String {
 /// 本帧的可折段：只有「会话里没有 Loading 行」（= 这轮已收口）才折。
 ///
 /// Desktop 没有「轮」的数据结构，这是最接近 TUI `fold_after_turn` 的近似（issue #691）。
-/// 整轮结局按 `Finished` 传入：中断态在 Desktop 不可得（`abort_cell` 属 composer 运行时，
-/// 收口即清），只影响「段内完全没有工具行」这一稀有组合（见 domain 模块文档）。
+/// 「本轮被用户中断」由 [`AbortedTurnAnchor`] 列表供给（#705）：只有**锚点所属会话 + 锚点前
+/// 那一轮**里的段听到 `Aborted`，其余一律 `Finished`。换会话后同一批锚点还在，所以这里
+/// 必须比 `session_id`（否则别人的纯思考段会被标成「已中断」）；同会话里中断过多轮时
+/// 命中多个锚点，各轮各自保持「已中断」。
 fn plan_runs(
     turns: &[(usize, &StoredMessage)],
     live_id: Option<&str>,
+    session_id: &str,
     expanded: &HashSet<String>,
+    aborted_anchors: &[AbortedTurnAnchor],
 ) -> Vec<FoldRun> {
     if live_id.is_some() {
         return Vec::new();
     }
-    plan_folds(turns, TurnOutcome::Finished, expanded)
+    let anchors: Vec<&str> = aborted_anchors
+        .iter()
+        .filter(|a| a.session_id == session_id)
+        .map(|a| a.anchor_id.as_str())
+        .collect();
+    plan_folds(turns, &anchors, expanded)
 }
 
 #[must_use]
@@ -294,7 +303,13 @@ fn build_tui_transcript_html(messages: &[StoredMessage], ctx: &TuiRenderCtx<'_>)
         return empty_transcript_html(ctx.locale);
     }
     let live_id = live_message_id(messages, ctx.overlay);
-    let runs = plan_runs(&turns, live_id.as_deref(), ctx.fold_expanded);
+    let runs = plan_runs(
+        &turns,
+        live_id.as_deref(),
+        ctx.session_id,
+        ctx.fold_expanded,
+        ctx.aborted_anchors,
+    );
     // 摘要插在段首 wrap **之前**（按 `first_index` 对齐本循环里的 `msg_idx`）。
     // 展开过的段也在这里插摘要（`▾` 态）：摘要行必须一直在，用户才能点它折回。
     let mut summary_at: HashMap<usize, &FoldRun> = HashMap::new();
@@ -377,7 +392,13 @@ fn full_rebuild_plan(messages: &[StoredMessage], ctx: &TuiRenderCtx<'_>) -> TuiS
         live_tool_has_details_flag(messages, live_id.as_deref(), ctx.locale, ctx.tool_chunks);
     // 全量重建的 HTML 里已经带上了摘要节点与成员隐藏类，故这里只需把段戳记进 next；
     // `fold_ops` 留空（否则会对刚重建的 DOM 再做一次等价操作）。
-    let runs = plan_runs(&turns, live_id.as_deref(), ctx.fold_expanded);
+    let runs = plan_runs(
+        &turns,
+        live_id.as_deref(),
+        ctx.session_id,
+        ctx.fold_expanded,
+        ctx.aborted_anchors,
+    );
     let (_, folded) = plan_fold_ops(&[], &runs, ctx.locale);
     TuiSyncPlan {
         next: TuiMountState {
@@ -438,6 +459,9 @@ pub(crate) struct TuiRenderCtx<'a> {
     pub(crate) think_open: &'a HashSet<String>,
     /// 用户**手动展开**的过程段（`FoldRun::key` 集合，即 `plan_folds` 的 `expanded`）。
     pub(crate) fold_expanded: &'a HashSet<String>,
+    /// 用户主动中断过的那些轮的定位戳（#705）；`plan_runs` 按 `session_id` 过滤后
+    /// 转成 `plan_folds` 的锚点。空切片 = 没有中断事实。
+    pub(crate) aborted_anchors: &'a [AbortedTurnAnchor],
 }
 
 impl<'a> TuiRenderCtx<'a> {
@@ -713,6 +737,8 @@ pub(crate) struct PlanTuiSyncArgs<'a> {
     pub think_open: &'a HashSet<String>,
     /// 用户**手动展开**的过程段（`FoldRun::key` 集合）。
     pub fold_expanded: &'a HashSet<String>,
+    /// 用户主动中断过的那些轮的定位戳（#705；[`AbortedTurnAnchor`]）。空切片 = 没有中断事实。
+    pub aborted_anchors: &'a [AbortedTurnAnchor],
 }
 
 /// 规划 transcript DOM 更新。
@@ -733,6 +759,7 @@ pub(crate) fn plan_tui_sync(args: PlanTuiSyncArgs<'_>) -> TuiSyncPlan {
         open_file_enabled,
         think_open,
         fold_expanded,
+        aborted_anchors,
     } = args;
     let turns = mountable_turns(messages, session_id, overlay, show_turn_context_inject);
     let ctx = TuiRenderCtx {
@@ -748,6 +775,7 @@ pub(crate) fn plan_tui_sync(args: PlanTuiSyncArgs<'_>) -> TuiSyncPlan {
         open_file_enabled,
         think_open,
         fold_expanded,
+        aborted_anchors,
     };
     let Some(mut prev) = prev else {
         return full_rebuild_plan(messages, &ctx);
@@ -785,7 +813,7 @@ pub(crate) fn plan_tui_sync(args: PlanTuiSyncArgs<'_>) -> TuiSyncPlan {
     let (fold_ops, folded) = if live_id.is_some() {
         (Vec::new(), prev.folded.clone())
     } else {
-        let runs = plan_runs(&turns, None, fold_expanded);
+        let runs = plan_runs(&turns, None, session_id, fold_expanded, aborted_anchors);
         plan_fold_ops(&prev.folded, &runs, locale)
     };
     // 注意：`live_unchanged` **不能**把 `fold_ops` 纳入 —— 那个分支返回的计划本身就带

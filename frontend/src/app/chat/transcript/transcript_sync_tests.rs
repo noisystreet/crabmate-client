@@ -45,6 +45,7 @@ fn sync_with_think(
         open_file_enabled: false,
         think_open,
         fold_expanded: &HashSet::new(),
+        aborted_anchors: &[],
     })
 }
 
@@ -518,6 +519,7 @@ fn build_html_opts(
             open_file_enabled: false,
             think_open,
             fold_expanded: &HashSet::new(),
+            aborted_anchors: &[],
         },
     )
 }

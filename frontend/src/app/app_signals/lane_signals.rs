@@ -90,6 +90,7 @@ impl LaneSignals {
                 context_used_watermark: RwSignal::new(
                     crate::chat_session_state::ContextUsedWatermark::default(),
                 ),
+                aborted_turn_anchors: RwSignal::new(Vec::new()),
             },
             chat_composer: ChatComposerSignals::new(),
             approval: ApprovalSignals::new(),
