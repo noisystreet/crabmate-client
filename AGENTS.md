@@ -100,9 +100,12 @@
   registered decision — inside `frontend/src/api/**` the zero-arg readers (`active_holder` / `bearer` / `is_active`)
   are only allowed for entries in `scripts/active_scope_allowlist.txt` (reason required; a stale entry fails too),
   and every file's count of zero-arg wrappers (`api_base_url` / `api_url` / `prepare_api_auth` / `auth_headers` /
-  `web_api_bearer_token`) must **equal** its line in `scripts/active_scope_budget.txt` — one more fails (a
-  background-lane path must take a `holder`), and one fewer fails as well (the budget ratchets down, it is not a
-  floor). Reason: a request that resolves its base URL / Bearer through `ACTIVE` is served by whichever lane
+  `web_api_bearer_token`) **plus zero-arg reads of `active_holder`** must **equal** its line in
+  `scripts/active_scope_budget.txt` — one more fails (a background-lane path must take a `holder`), and one fewer
+  fails as well (the budget ratchets down, it is not a floor). A lane-scoped async refresh takes its lane's
+  `LaneFetch` (`api/lane_fetch.rs`: scope + per-lane generation) instead of reading `ACTIVE` or a module-level
+  `static` counter — take a ballot, and only the newest ballot resets the loading flag
+  (`docs/design/desktop_single_window_lanes.md` §7.1). Reason: a request that resolves its base URL / Bearer through `ACTIVE` is served by whichever lane
   happens to be in front, which is exactly the 2026-11-22 report where switching lanes showed the other serve's
   data. `python3 scripts/active_scope_check.py --print-baseline` re-lists current values; enforced by
   `scripts/check-active-scope.sh` (hook + `scripts/check.sh`)
