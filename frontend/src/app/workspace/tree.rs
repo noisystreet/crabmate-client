@@ -10,6 +10,7 @@ use leptos::prelude::*;
 use leptos::task::spawn_local;
 use leptos_dom::helpers::event_target_value;
 
+use crate::api::lane_fetch::LaneFetch;
 use crate::api::{WorkspaceData, WorkspaceEntry, fetch_workspace};
 use crate::app::app_shell_effects::on_mobile_focus_keep_visible;
 use crate::app::workspace::context_menu::{
@@ -109,12 +110,14 @@ pub(crate) fn workspace_data_error_entry(error: String) -> WorkspaceData {
     }
 }
 
-fn fetch_workspace_subtree_if_needed(
-    rel: String,
-    subtree_cache: RwSignal<HashMap<String, WorkspaceData>>,
-    subtree_loading: RwSignal<HashSet<String>>,
-    locale: RwSignal<Locale>,
-) {
+fn fetch_workspace_subtree_if_needed(rel: String, subtree: WorkspaceSubtreeSignals) {
+    let WorkspaceSubtreeSignals {
+        subtree_cache,
+        subtree_loading,
+        locale,
+        lane_fetch,
+        ..
+    } = subtree;
     if subtree_cache.with(|m| m.contains_key(&rel)) {
         return;
     }
@@ -126,12 +129,10 @@ fn fetch_workspace_subtree_if_needed(
     });
     spawn_local(async move {
         let path_key = rel.clone();
-        let res = fetch_workspace(
-            &crate::api::connection_scope::active_holder(),
-            Some(&path_key),
-            locale.get_untracked(),
-        )
-        .await;
+        // 子树拉取走**本 lane** 的作用域（不是前台那条）：后台 lane 展开目录时把前台
+        // serve 的子项写进自己的缓存，是同一个串 lane 形状。
+        let fetch = lane_fetch.get_value();
+        let res = fetch_workspace(fetch.scope(), Some(&path_key), locale.get_untracked()).await;
         subtree_loading.update(|s| {
             s.remove(&path_key);
         });
@@ -151,39 +152,21 @@ fn fetch_workspace_subtree_if_needed(
 }
 
 /// 展开目录并在尚无缓存时拉取子项（行内新建前调用）。
-pub fn ensure_workspace_dir_open(
-    rel: String,
-    subtree_expanded: RwSignal<HashSet<String>>,
-    subtree_cache: RwSignal<HashMap<String, WorkspaceData>>,
-    subtree_loading: RwSignal<HashSet<String>>,
-    locale: RwSignal<Locale>,
-) {
-    subtree_expanded.update(|s| {
+pub(crate) fn ensure_workspace_dir_open(rel: String, subtree: WorkspaceSubtreeSignals) {
+    subtree.subtree_expanded.update(|s| {
         s.insert(rel.clone());
     });
-    fetch_workspace_subtree_if_needed(rel, subtree_cache, subtree_loading, locale);
+    fetch_workspace_subtree_if_needed(rel, subtree);
 }
 
-fn toggle_workspace_dir(
-    rel: String,
-    subtree_expanded: RwSignal<HashSet<String>>,
-    subtree_cache: RwSignal<HashMap<String, WorkspaceData>>,
-    subtree_loading: RwSignal<HashSet<String>>,
-    locale: RwSignal<Locale>,
-) {
-    if subtree_expanded.with(|s| s.contains(&rel)) {
-        subtree_expanded.update(|s| {
+fn toggle_workspace_dir(rel: String, subtree: WorkspaceSubtreeSignals) {
+    if subtree.subtree_expanded.with(|s| s.contains(&rel)) {
+        subtree.subtree_expanded.update(|s| {
             s.remove(&rel);
         });
         return;
     }
-    ensure_workspace_dir_open(
-        rel,
-        subtree_expanded,
-        subtree_cache,
-        subtree_loading,
-        locale,
-    );
+    ensure_workspace_dir_open(rel, subtree);
 }
 
 fn workspace_filesystem_ul_class(entries_empty: bool, show_inline: bool) -> &'static str {
@@ -195,11 +178,13 @@ fn workspace_filesystem_ul_class(entries_empty: bool, show_inline: bool) -> &'st
 }
 
 #[derive(Clone, Copy)]
-struct WorkspaceSubtreeSignals {
-    subtree_expanded: RwSignal<HashSet<String>>,
-    subtree_cache: RwSignal<HashMap<String, WorkspaceData>>,
-    subtree_loading: RwSignal<HashSet<String>>,
-    locale: RwSignal<Locale>,
+pub(crate) struct WorkspaceSubtreeSignals {
+    pub(crate) subtree_expanded: RwSignal<HashSet<String>>,
+    pub(crate) subtree_cache: RwSignal<HashMap<String, WorkspaceData>>,
+    pub(crate) subtree_loading: RwSignal<HashSet<String>>,
+    pub(crate) locale: RwSignal<Locale>,
+    /// 本 lane 的刷新句柄（子树拉取用它的作用域）。
+    pub(crate) lane_fetch: StoredValue<LaneFetch>,
 }
 
 /// 文件行上的三个手势回调。
@@ -554,9 +539,8 @@ fn WorkspaceTreeDirHead(
 ) -> impl IntoView {
     let WorkspaceSubtreeSignals {
         subtree_expanded,
-        subtree_cache,
-        subtree_loading,
         locale,
+        ..
     } = subtree;
     let rel_aria = rel.clone();
     let rel_aria_label = rel.clone();
@@ -600,24 +584,12 @@ fn WorkspaceTreeDirHead(
                 if try_consume_suppress_click() {
                     return;
                 }
-                toggle_workspace_dir(
-                    rel_head.clone(),
-                    subtree_expanded,
-                    subtree_cache,
-                    subtree_loading,
-                    locale,
-                );
+                toggle_workspace_dir(rel_head.clone(), subtree);
             }
             on:keydown=move |ev: web_sys::KeyboardEvent| {
                 if ev.key() == "Enter" || ev.key() == " " {
                     ev.prevent_default();
-                    toggle_workspace_dir(
-                        rel_keydown.clone(),
-                        subtree_expanded,
-                        subtree_cache,
-                        subtree_loading,
-                        locale,
-                    );
+                    toggle_workspace_dir(rel_keydown.clone(), subtree);
                 }
             }
             on:contextmenu=move |ev| on_contextmenu(ev)
@@ -756,6 +728,8 @@ pub struct WorkspaceFilesystemTreeInput {
     pub on_file_double_click: StoredValue<Arc<dyn Fn(String) + Send + Sync>>,
     pub on_file_activate: StoredValue<Arc<dyn Fn(String) + Send + Sync>>,
     pub on_file_single_click: StoredValue<Arc<dyn Fn(String) + Send + Sync>>,
+    /// 本 lane 的刷新句柄（子树拉取用它的作用域）。
+    pub lane_fetch: StoredValue<LaneFetch>,
 }
 
 /// 根级 `ul` 内：空数据占位或树节点列表。
@@ -773,6 +747,7 @@ pub fn WorkspaceFilesystemTree(input: WorkspaceFilesystemTreeInput) -> impl Into
         on_file_double_click,
         on_file_activate,
         on_file_single_click,
+        lane_fetch,
     } = input;
     let env = WorkspaceTreeEnv {
         subtree: WorkspaceSubtreeSignals {
@@ -780,6 +755,7 @@ pub fn WorkspaceFilesystemTree(input: WorkspaceFilesystemTreeInput) -> impl Into
             subtree_cache,
             subtree_loading,
             locale,
+            lane_fetch,
         },
         chrome,
         create_actions,

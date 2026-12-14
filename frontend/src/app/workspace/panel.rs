@@ -23,17 +23,7 @@ pub(in crate::app) fn make_refresh_workspace(
 ) -> Arc<dyn Fn() + Send + Sync> {
     Arc::new(move || {
         spawn_local(async move {
-            reload_workspace_panel(
-                ws.workspace_loading,
-                ws.workspace_err,
-                ws.workspace_path_draft,
-                ws.workspace_data,
-                ws.workspace_subtree_expanded,
-                ws.workspace_subtree_cache,
-                ws.workspace_subtree_loading,
-                locale,
-            )
-            .await;
+            reload_workspace_panel(ws, locale).await;
         });
     })
 }
@@ -45,17 +35,7 @@ pub(in crate::app) fn make_refresh_workspace_after_mutation(
 ) -> Arc<dyn Fn(WorkspaceTreeRefreshHint) + Send + Sync> {
     Arc::new(move |hint: WorkspaceTreeRefreshHint| {
         spawn_local(async move {
-            refresh_workspace_panel_after_mutation(
-                ws.workspace_err,
-                ws.workspace_path_draft,
-                ws.workspace_data,
-                ws.workspace_subtree_expanded,
-                ws.workspace_subtree_cache,
-                ws.workspace_subtree_loading,
-                locale,
-                &hint,
-            )
-            .await;
+            refresh_workspace_panel_after_mutation(ws, locale, &hint).await;
         });
     })
 }
@@ -132,10 +112,32 @@ pub(crate) fn take_workspace_visible_auto_refresh(
     true
 }
 
+/// 「这次该不该真的发一次 `GET /workspace`」：状态机照常推进，只有前台那条 lane 才真刷。
+///
+/// **门控必须放在状态机之后**：`was_initialized` 只有状态机跑过才会记上。若在它之前
+/// `return`（后台 lane 直接返回），一条「在后台完成初始化」的 lane 第一次切到前台时会被
+/// 判成冷启动 → `skip_cold_start_fetch` 把这次刷新吃掉 → 工作区面板空着，得再切一次
+/// 视图才有数据。后台丢掉的那次 `should` 不要紧：切到前台时 `phase` 变，Effect 会再跑
+/// 一次，那时状态机给的仍是 `true`。
+#[must_use]
+pub(crate) fn workspace_visible_refresh_decision(
+    initialized: bool,
+    is_workspace_panel: bool,
+    is_foreground: bool,
+    state: &mut WorkspaceVisibleRefreshState,
+) -> bool {
+    take_workspace_visible_auto_refresh(initialized, is_workspace_panel, state) && is_foreground
+}
+
 /// 初始化完成且侧栏为 Workspace 时拉取一次（冷启动已是 Workspace 则跳过）。
+///
+/// **只让前台那条 lane 跑**：`side_panel_view` 是窗口级信号，每条 lane 的这条 Effect
+/// 都订阅着它 —— 不过这道门，一次「切到工作区视图」会扇出 N 次刷新（N 条 lane 各刷
+/// 一次）。`phase` 一起进依赖：切到这条 lane（变前台）时也会刷新一次。
 pub(in crate::app) fn wire_workspace_refresh_when_visible(
     side_panel_view: RwSignal<SidePanelView>,
     initialized: RwSignal<bool>,
+    phase: RwSignal<crabmate_client_api::lane_phase::LanePhase>,
     refresh_workspace: Arc<dyn Fn() + Send + Sync>,
 ) {
     let refresh_state = StoredValue::new(WorkspaceVisibleRefreshState::default());
@@ -143,13 +145,14 @@ pub(in crate::app) fn wire_workspace_refresh_when_visible(
         let refresh_workspace = Arc::clone(&refresh_workspace);
         move |_| {
             let mut state = refresh_state.get_value();
-            let should = take_workspace_visible_auto_refresh(
+            let fire = workspace_visible_refresh_decision(
                 initialized.get(),
                 matches!(side_panel_view.get(), SidePanelView::Workspace),
+                phase.get().is_foreground(),
                 &mut state,
             );
             refresh_state.set_value(state);
-            if should {
+            if fire {
                 refresh_workspace();
             }
         }
@@ -158,7 +161,10 @@ pub(in crate::app) fn wire_workspace_refresh_when_visible(
 
 #[cfg(test)]
 mod workspace_visible_refresh_tests {
-    use super::{WorkspaceVisibleRefreshState, take_workspace_visible_auto_refresh};
+    use super::{
+        WorkspaceVisibleRefreshState, take_workspace_visible_auto_refresh,
+        workspace_visible_refresh_decision,
+    };
 
     #[test]
     fn skips_first_workspace_fetch_when_already_open_at_init() {
@@ -183,5 +189,37 @@ mod workspace_visible_refresh_tests {
             true, false, &mut state
         ));
         assert!(take_workspace_visible_auto_refresh(true, true, &mut state));
+    }
+
+    /// 一条「在后台完成初始化」的 lane：第一次切到前台必须真的刷。
+    ///
+    /// 回归锁：门控若放在状态机**之前**，这次会被误判成冷启动（`skip_cold_start_fetch`）
+    /// 而吃掉刷新 —— 工作区面板空着，得再切一次视图才有数据。
+    #[test]
+    fn a_lane_initialized_in_the_background_still_refreshes_on_its_first_foreground_turn() {
+        let mut state = WorkspaceVisibleRefreshState::default();
+        // 后台完成初始化：状态机推进（记下 `was_initialized`），但不发请求。
+        assert!(!workspace_visible_refresh_decision(
+            true, true, false, &mut state
+        ));
+        // 第一次切到前台：必须刷（不能被判成冷启动）。
+        assert!(workspace_visible_refresh_decision(
+            true, true, true, &mut state
+        ));
+    }
+
+    /// 后台那条 lane 一次都不刷（窗口级视图切换只该唤醒前台那条）。
+    #[test]
+    fn a_background_lane_never_fires_even_when_the_view_switches() {
+        let mut state = WorkspaceVisibleRefreshState::default();
+        assert!(!workspace_visible_refresh_decision(
+            true, true, false, &mut state
+        ));
+        assert!(!workspace_visible_refresh_decision(
+            true, true, false, &mut state
+        ));
+        assert!(workspace_visible_refresh_decision(
+            true, true, true, &mut state
+        ));
     }
 }

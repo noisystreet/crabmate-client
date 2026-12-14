@@ -1,12 +1,11 @@
 //! 工作区文件树右键菜单与行内新建（VS Code 风格：在树中直接输入名称）。
 
-use std::collections::{HashMap, HashSet};
-
 use leptos::prelude::*;
 use leptos::task::spawn_local;
 
 use crate::app::ide::confirm::IdeConfirmSignals;
 use crate::app::ide::tabs::{IdeTabsEditorSignals, IdeTabsHandle};
+use crate::app::workspace::tree::WorkspaceSubtreeSignals;
 use crate::confirm_dialog::confirm_user_message;
 use crate::i18n::Locale;
 
@@ -114,20 +113,11 @@ pub fn begin_workspace_inline_create(
     parent_rel: String,
     kind: WorkspaceInlineCreateKind,
     chrome: WorkspaceTreeChromeSignals,
-    subtree_expanded: RwSignal<HashSet<String>>,
-    subtree_cache: RwSignal<HashMap<String, crate::api::WorkspaceData>>,
-    subtree_loading: RwSignal<HashSet<String>>,
-    locale: RwSignal<Locale>,
+    subtree: WorkspaceSubtreeSignals,
 ) {
     chrome.context_menu.set(None);
     if !parent_rel.is_empty() {
-        crate::app::workspace::tree::ensure_workspace_dir_open(
-            parent_rel.clone(),
-            subtree_expanded,
-            subtree_cache,
-            subtree_loading,
-            locale,
-        );
+        crate::app::workspace::tree::ensure_workspace_dir_open(parent_rel.clone(), subtree);
     }
     chrome.pending_create.set(Some(WorkspacePendingCreate {
         parent_rel,
@@ -218,23 +208,12 @@ fn start_create_from_open_menu(
     menu: RwSignal<Option<WorkspaceContextAnchor>>,
     kind: WorkspaceInlineCreateKind,
     chrome: WorkspaceTreeChromeSignals,
-    subtree_expanded: RwSignal<HashSet<String>>,
-    subtree_cache: RwSignal<HashMap<String, crate::api::WorkspaceData>>,
-    subtree_loading: RwSignal<HashSet<String>>,
-    locale: RwSignal<Locale>,
+    subtree: WorkspaceSubtreeSignals,
 ) {
     let Some(anchor) = menu.get() else {
         return;
     };
-    begin_workspace_inline_create(
-        anchor.parent_rel,
-        kind,
-        chrome,
-        subtree_expanded,
-        subtree_cache,
-        subtree_loading,
-        locale,
-    );
+    begin_workspace_inline_create(anchor.parent_rel, kind, chrome, subtree);
 }
 
 fn save_open_menu_entry_to_device(
@@ -333,10 +312,7 @@ fn confirm_and_delete_from_menu(
 struct WorkspaceContextMenuBodyInput {
     workspace_context_menu: RwSignal<Option<WorkspaceContextAnchor>>,
     chrome: WorkspaceTreeChromeSignals,
-    subtree_expanded: RwSignal<HashSet<String>>,
-    subtree_cache: RwSignal<HashMap<String, crate::api::WorkspaceData>>,
-    subtree_loading: RwSignal<HashSet<String>>,
-    locale: RwSignal<Locale>,
+    subtree: WorkspaceSubtreeSignals,
     workspace_err: RwSignal<Option<String>>,
     actions: StoredValue<WorkspaceContextMenuActions>,
 }
@@ -370,13 +346,11 @@ fn WorkspaceContextMenuBody(input: WorkspaceContextMenuBodyInput) -> impl IntoVi
     let WorkspaceContextMenuBodyInput {
         workspace_context_menu,
         chrome,
-        subtree_expanded,
-        subtree_cache,
-        subtree_loading,
-        locale,
+        subtree,
         workspace_err,
         actions,
     } = input;
+    let locale = subtree.locale;
     let open_in_editor = actions.get_value().open_in_editor;
     view! {
         <WorkspaceOpenInEditorItem
@@ -393,10 +367,7 @@ fn WorkspaceContextMenuBody(input: WorkspaceContextMenuBodyInput) -> impl IntoVi
                     workspace_context_menu,
                     WorkspaceInlineCreateKind::File,
                     chrome,
-                    subtree_expanded,
-                    subtree_cache,
-                    subtree_loading,
-                    locale,
+                    subtree,
                 );
             }
         >
@@ -411,10 +382,7 @@ fn WorkspaceContextMenuBody(input: WorkspaceContextMenuBodyInput) -> impl IntoVi
                     workspace_context_menu,
                     WorkspaceInlineCreateKind::Dir,
                     chrome,
-                    subtree_expanded,
-                    subtree_cache,
-                    subtree_loading,
-                    locale,
+                    subtree,
                 );
             }
         >
@@ -476,10 +444,7 @@ fn WorkspaceContextMenuBody(input: WorkspaceContextMenuBodyInput) -> impl IntoVi
 pub fn WorkspaceContextMenuLayer(
     workspace_context_menu: RwSignal<Option<WorkspaceContextAnchor>>,
     workspace_pending_create: RwSignal<Option<WorkspacePendingCreate>>,
-    subtree_expanded: RwSignal<HashSet<String>>,
-    subtree_cache: RwSignal<HashMap<String, crate::api::WorkspaceData>>,
-    subtree_loading: RwSignal<HashSet<String>>,
-    locale: RwSignal<Locale>,
+    subtree: WorkspaceSubtreeSignals,
     workspace_err: RwSignal<Option<String>>,
     actions: WorkspaceContextMenuActions,
 ) -> impl IntoView {
@@ -497,10 +462,7 @@ pub fn WorkspaceContextMenuLayer(
     let body = WorkspaceContextMenuBodyInput {
         workspace_context_menu,
         chrome,
-        subtree_expanded,
-        subtree_cache,
-        subtree_loading,
-        locale,
+        subtree,
         workspace_err,
         actions,
     };

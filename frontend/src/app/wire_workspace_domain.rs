@@ -22,6 +22,8 @@ pub(crate) struct WireWorkspaceDomainEffectsArgs {
     pub changelist_body_ref: NodeRef<Div>,
     pub side_panel_view: RwSignal<SidePanelView>,
     pub initialized: RwSignal<bool>,
+    /// 这条 lane 的生命周期阶段：自动刷新只让**前台**那条跑（见 `wire_workspace_refresh_when_visible`）。
+    pub phase: RwSignal<crabmate_client_api::lane_phase::LanePhase>,
     pub refresh_workspace: Arc<dyn Fn() + Send + Sync>,
 }
 
@@ -35,6 +37,7 @@ pub(crate) fn wire_workspace_domain_effects(args: WireWorkspaceDomainEffectsArgs
         changelist_body_ref,
         side_panel_view,
         initialized,
+        phase,
         refresh_workspace,
     } = args;
     wire_changelist_fetch_effects(
@@ -48,6 +51,7 @@ pub(crate) fn wire_workspace_domain_effects(args: WireWorkspaceDomainEffectsArgs
     wire_workspace_refresh_when_visible(
         side_panel_view,
         initialized,
+        phase,
         Arc::clone(&refresh_workspace),
     );
 }

@@ -5,6 +5,8 @@ use std::collections::{HashMap, HashSet};
 use leptos::prelude::*;
 
 use crate::api::WorkspaceData;
+use crate::api::connection_scope::ScopeHolder;
+use crate::api::lane_fetch::LaneFetch;
 use crate::user_prefs_sync_state::UserPrefsSyncPhase;
 
 #[derive(Clone, Copy)]
@@ -41,10 +43,15 @@ pub struct WorkspaceSignals {
         RwSignal<Option<crate::app::workspace::context_menu::WorkspaceContextAnchor>>,
     pub workspace_pending_create:
         RwSignal<Option<crate::app::workspace::context_menu::WorkspacePendingCreate>>,
+    /// 这条 lane 的刷新句柄（连接作用域 + 世代）。**每 lane 一份**：请求打哪台
+    /// serve、哪次刷新算最新，都跟着 lane 走 —— 不再读 `ACTIVE`，也不再用模块级
+    /// `static`（那两样曾让「切 lane 后工作区变同一条 / 右栏一直加载中」）。
+    pub(crate) lane_fetch: StoredValue<LaneFetch>,
 }
 
 impl WorkspaceSignals {
-    pub fn new() -> Self {
+    /// `scope` 是**这条 lane 的**连接作用域（`AppSignals::new_lane` 传下来那份）。
+    pub fn new(scope: &ScopeHolder) -> Self {
         Self {
             workspace_data: RwSignal::new(None),
             workspace_subtree_expanded: RwSignal::new(HashSet::new()),
@@ -67,12 +74,7 @@ impl WorkspaceSignals {
             user_prefs_reload_nonce: RwSignal::new(1),
             workspace_context_menu: RwSignal::new(None),
             workspace_pending_create: RwSignal::new(None),
+            lane_fetch: StoredValue::new(LaneFetch::new(scope.clone())),
         }
-    }
-}
-
-impl Default for WorkspaceSignals {
-    fn default() -> Self {
-        Self::new()
     }
 }

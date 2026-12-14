@@ -22,6 +22,7 @@ mod http_workspace_fs_extra;
 mod http_workspace_git;
 mod http_workspace_projects;
 mod http_workspace_raw;
+pub(crate) mod lane_fetch;
 pub(crate) mod llm_secrets_local;
 mod saved_models;
 mod session_store;

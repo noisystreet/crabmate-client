@@ -4,21 +4,22 @@ use std::cell::RefCell;
 use std::collections::{HashMap, HashSet};
 use std::path::Path;
 use std::rc::Rc;
-use std::sync::atomic::{AtomicU32, Ordering};
 
 use leptos::prelude::*;
 use leptos_dom::helpers::WindowListenerHandle;
 use leptos_dom::helpers::window_event_listener;
 
-use crate::api::{WorkspaceData, fetch_workspace};
+use crate::api::fetch_workspace;
 use crate::app::workspace::context_menu::WorkspaceTreeRefreshHint;
+use crate::app::workspace::panel_state::WorkspacePanelSignals;
 use crate::app::workspace::tree::workspace_data_error_entry;
 use crate::app_prefs::{SidePanelView, clamp_side_width_for_viewport};
 use crate::i18n::Locale;
 use crate::icon::Icon;
 
-/// 并发 `GET /workspace` 的世代号：新刷新递增，仅「仍为最新」的异步结果写回 UI，避免首屏多路刷新互相覆盖造成路径闪烁。
-static WORKSPACE_PANEL_FETCH_GEN: AtomicU32 = AtomicU32::new(0);
+// 世代号不再是模块级 static：`WORKSPACE_PANEL_FETCH_GEN` 是窗口唯一的计数，两条 lane
+// 的刷新会互相判过期，先发的那条早退后 `workspace_loading` 留在 true（右栏永久骨架屏）。
+// 现在它在 `WorkspaceSignals.lane_fetch`（每 lane 一份，见 `api::lane_fetch`）。
 
 /// 工作区列表中「文件」行的图标类别（目录单独用文件夹图标）。
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -210,124 +211,117 @@ pub fn workspace_list_row_icon(is_dir: bool, name: &str) -> AnyView {
     }
 }
 
-#[allow(clippy::too_many_arguments)]
-pub async fn reload_workspace_panel(
-    workspace_loading: RwSignal<bool>,
-    workspace_err: RwSignal<Option<String>>,
-    workspace_path_draft: RwSignal<String>,
-    workspace_data: RwSignal<Option<WorkspaceData>>,
-    workspace_subtree_expanded: RwSignal<HashSet<String>>,
-    workspace_subtree_cache: RwSignal<HashMap<String, WorkspaceData>>,
-    workspace_subtree_loading: RwSignal<HashSet<String>>,
-    locale: Locale,
-) {
-    let prev = WORKSPACE_PANEL_FETCH_GEN.fetch_add(1, Ordering::AcqRel);
-    let my_gen = prev.wrapping_add(1);
+/// 整页重载工作区侧栏（切工作区 / 手动刷新 / 侧栏可见时的自动刷新）。
+///
+/// 世代与作用域都在 `ws.lane_fetch` 里（**每 lane 一份**）：`begin()` 取票，票过期就
+/// 早退、且不复位 `workspace_loading` —— 收尾交给同一条 lane 里更新那次刷新。
+/// 「只有最新那张票负责收尾」是这条不变量的另一半：少了它，早退的人就把 loading 留在
+/// 了 `true`（右栏永久骨架屏）。
+pub(crate) async fn reload_workspace_panel(ws: WorkspacePanelSignals, locale: Locale) {
+    let fetch = ws.lane_fetch.get_value();
+    let ballot = fetch.begin();
 
-    workspace_subtree_expanded.set(HashSet::new());
-    workspace_subtree_cache.set(HashMap::new());
-    workspace_subtree_loading.set(HashSet::new());
-    workspace_loading.set(true);
-    let outcome =
-        fetch_workspace(&crate::api::connection_scope::active_holder(), None, locale).await;
-    if WORKSPACE_PANEL_FETCH_GEN.load(Ordering::Acquire) != my_gen {
+    ws.workspace_subtree_expanded.set(HashSet::new());
+    ws.workspace_subtree_cache.set(HashMap::new());
+    ws.workspace_subtree_loading.set(HashSet::new());
+    ws.workspace_loading.set(true);
+    let outcome = fetch_workspace(fetch.scope(), None, locale).await;
+    if !fetch.is_latest(ballot) {
         return;
     }
     match outcome {
         Ok(d) => {
-            workspace_err.set(None);
-            workspace_path_draft.set(d.path.clone());
-            workspace_data.set(Some(d));
+            ws.workspace_err.set(None);
+            ws.workspace_path_draft.set(d.path.clone());
+            ws.workspace_data.set(Some(d));
         }
         Err(e) => {
-            workspace_err.set(Some(e));
-            workspace_data.set(None);
+            ws.workspace_err.set(Some(e));
+            ws.workspace_data.set(None);
         }
     }
-    workspace_loading.set(false);
+    ws.workspace_loading.set(false);
 }
 
 /// 新建/删除后刷新：保留展开状态，更新根目录与已展开子目录列表（不整页骨架屏）。
-#[allow(clippy::too_many_arguments)]
-pub async fn refresh_workspace_panel_after_mutation(
-    workspace_err: RwSignal<Option<String>>,
-    workspace_path_draft: RwSignal<String>,
-    workspace_data: RwSignal<Option<WorkspaceData>>,
-    workspace_subtree_expanded: RwSignal<HashSet<String>>,
-    workspace_subtree_cache: RwSignal<HashMap<String, WorkspaceData>>,
-    workspace_subtree_loading: RwSignal<HashSet<String>>,
+pub(crate) async fn refresh_workspace_panel_after_mutation(
+    ws: WorkspacePanelSignals,
     locale: Locale,
     hint: &WorkspaceTreeRefreshHint,
 ) {
-    let prev = WORKSPACE_PANEL_FETCH_GEN.fetch_add(1, Ordering::AcqRel);
-    let my_gen = prev.wrapping_add(1);
+    let fetch = ws.lane_fetch.get_value();
+    let ballot = fetch.begin();
 
     if let Some(deleted_rel) = hint.deleted_rel.as_deref() {
-        let mut expanded = workspace_subtree_expanded.get_untracked();
-        let mut cache = workspace_subtree_cache.get_untracked();
+        let mut expanded = ws.workspace_subtree_expanded.get_untracked();
+        let mut cache = ws.workspace_subtree_cache.get_untracked();
         crate::app::workspace::tree::workspace_prune_subtree_state(
             &mut expanded,
             &mut cache,
             deleted_rel,
         );
-        workspace_subtree_expanded.set(expanded);
-        workspace_subtree_cache.set(cache);
+        ws.workspace_subtree_expanded.set(expanded);
+        ws.workspace_subtree_cache.set(cache);
     }
 
-    workspace_subtree_expanded.update(|expanded| {
+    ws.workspace_subtree_expanded.update(|expanded| {
         crate::app::workspace::tree::workspace_expand_ancestor_dirs(
             expanded,
             hint.parent_rel.as_str(),
         );
     });
 
-    match fetch_workspace(&crate::api::connection_scope::active_holder(), None, locale).await {
+    let root_ok = match fetch_workspace(fetch.scope(), None, locale).await {
         Ok(d) => {
-            if WORKSPACE_PANEL_FETCH_GEN.load(Ordering::Acquire) != my_gen {
+            if !fetch.is_latest(ballot) {
                 return;
             }
-            workspace_err.set(None);
-            workspace_path_draft.set(d.path.clone());
-            workspace_data.set(Some(d));
+            ws.workspace_err.set(None);
+            ws.workspace_path_draft.set(d.path.clone());
+            ws.workspace_data.set(Some(d));
+            true
         }
         Err(e) => {
-            if WORKSPACE_PANEL_FETCH_GEN.load(Ordering::Acquire) != my_gen {
+            if !fetch.is_latest(ballot) {
                 return;
             }
-            workspace_err.set(Some(e));
-            return;
+            ws.workspace_err.set(Some(e));
+            false
         }
+    };
+    // 收尾：把 `workspace_loading` 落回 `false`。本函数自己从不把它置 `true`，但
+    // `reload_workspace_panel` 可能刚被这次刷新顶掉、在「票过期」处早退（它不再收尾）——
+    // 这里不清理就是永久骨架屏。
+    ws.workspace_loading.set(false);
+    if !root_ok {
+        return;
     }
 
-    let expanded: Vec<String> = workspace_subtree_expanded
+    let expanded: Vec<String> = ws
+        .workspace_subtree_expanded
         .get_untracked()
         .into_iter()
         .filter(|p| !p.is_empty())
         .collect();
 
     for rel in expanded {
-        if WORKSPACE_PANEL_FETCH_GEN.load(Ordering::Acquire) != my_gen {
+        if !fetch.is_latest(ballot) {
             return;
         }
-        subtree_loading_path(rel.clone(), workspace_subtree_loading);
-        let res = fetch_workspace(
-            &crate::api::connection_scope::active_holder(),
-            Some(rel.as_str()),
-            locale,
-        )
-        .await;
-        subtree_loading_path_done(rel.as_str(), workspace_subtree_loading);
-        if WORKSPACE_PANEL_FETCH_GEN.load(Ordering::Acquire) != my_gen {
+        subtree_loading_path(rel.clone(), ws.workspace_subtree_loading);
+        let res = fetch_workspace(fetch.scope(), Some(rel.as_str()), locale).await;
+        subtree_loading_path_done(rel.as_str(), ws.workspace_subtree_loading);
+        if !fetch.is_latest(ballot) {
             return;
         }
         match res {
             Ok(d) => {
-                workspace_subtree_cache.update(|m| {
+                ws.workspace_subtree_cache.update(|m| {
                     m.insert(rel, d);
                 });
             }
             Err(e) => {
-                workspace_subtree_cache.update(|m| {
+                ws.workspace_subtree_cache.update(|m| {
                     m.insert(rel, workspace_data_error_entry(e));
                 });
             }
@@ -421,5 +415,24 @@ mod workspace_file_kind_tests {
         assert_eq!(workspace_file_kind("Makefile"), WorkspaceFileKind::Shell);
         assert_eq!(workspace_file_kind("Dockerfile"), WorkspaceFileKind::Shell);
         assert_eq!(workspace_file_kind("weird.bin"), WorkspaceFileKind::Generic);
+    }
+
+    /// `refresh_workspace_panel_after_mutation` 必须能把 `workspace_loading` 落回 `false`。
+    ///
+    /// 只锁源码里那一句：async + 信号的组合在 host 单测里跑不动，而这条不变量正是
+    /// 「`reload_workspace_panel` 被它顶掉 → 在票过期处早退、没人再收尾 → 永久骨架屏」
+    /// 的挡板（抄 `status/bar.rs` 的源码断言先例）。
+    #[test]
+    fn the_after_mutation_refresh_clears_the_loading_flag() {
+        let src = include_str!("shell.rs");
+        let start = src
+            .find("pub(crate) async fn refresh_workspace_panel_after_mutation(")
+            .expect("函数还在");
+        let body = &src[start..];
+        let end = body.find("\n}\n").expect("函数体结束");
+        assert!(
+            body[..end].contains("workspace_loading.set(false)"),
+            "after_mutation 刷新不收尾 loading → reload 被顶掉后永久骨架屏"
+        );
     }
 }

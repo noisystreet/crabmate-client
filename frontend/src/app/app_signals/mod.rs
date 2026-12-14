@@ -172,6 +172,7 @@ impl AppSignals {
             recent_workspace_roots: self.workspace.recent_workspace_roots,
             workspace_context_menu: self.workspace.workspace_context_menu,
             workspace_pending_create: self.workspace.workspace_pending_create,
+            lane_fetch: self.workspace.lane_fetch,
         }
     }
 }
