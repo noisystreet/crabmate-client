@@ -339,14 +339,16 @@ turn ends do not re-fold it until it is clicked closed, and closing it re-arms t
 messages and system notes never join a run.
 
 Scroll position needs no re-anchor pass of its own: the browser's native scroll anchoring (`overflow-anchor: auto` on
-`.messages-inner`) compensates when a fold **above** the viewport shrinks the content — measured on both Chromium and
-WebKit, `scrollTop` follows the shrink exactly. Only a fold that removes rows from **inside** the viewport moves what is
-on screen, and that content was going away anyway.
+`.messages-inner`) compensates when a fold **above** the viewport shrinks the content — `scrollTop` follows the shrink
+exactly. That is guarded by `e2e/specs/scroll-anchor-fold-offset.spec.ts` (Chromium, runs in CI without a serve) and was
+additionally verified on WebKit with the same probe. Only a fold that removes rows from **inside** the viewport moves
+what is on screen, and that content was going away anyway.
 
 Fold state is per-run (`{first_id}#{occurrence}` — the composite key exists because models reuse one `tool_call_id`
 across turns, and a bare id made one run's expansion suppress another's fold) and is **not** carried across a reload:
 hydration rewrites tool-row ids (`turn-tool-{id}`), so the plan simply re-folds on load.
 
-Deliberately not the same as TUI's (注 1): no `/fold` slash command, no cursor mode over the summaries, no keyboard
-toggle, and the summary counts steps and tools rather than naming the tool. The TUI also keeps a per-run re-anchor log,
-which the browser's own anchoring makes unnecessary here.
+Deliberately not the same as TUI's (注 1): no `/fold` slash command and no cursor mode over the summaries. The summary is
+a native `<button>`, so Tab + Enter/Space toggles it — there is simply no dedicated hotkey — and the counts are
+steps/tools rather than the tool's name. The TUI also keeps a per-run re-anchor log, which the browser's own anchoring
+makes unnecessary here.
