@@ -18,6 +18,7 @@ use super::super::scroll::follow::follow_after_content_paint;
 use super::super::scroll::shell::ChatScrollShellSignals;
 use super::super::user_message_edit::{UserMessageEdit, mount_user_message_editor};
 use super::body_dom::{apply_incremental_tail, find_answer_body, reconcile_answer_hidden};
+use super::fold_sync::{apply_fold_ops, find_turn_wrap};
 use super::line_markdown::TuiBodyPatch;
 use super::transcript_sync::{
     LiveBodyPlan, PlanTuiSyncArgs, TuiMountState, TuiSyncPlan, TurnActionsPlan, plan_tui_sync,
@@ -46,6 +47,8 @@ struct PlanActiveSessionArgs<'a> {
     tool_file_paths: &'a HashMap<String, String>,
     open_file_enabled: bool,
     think_open: &'a HashSet<String>,
+    /// 用户手动展开过的过程段（`FoldRun::key` 集合）。
+    fold_expanded: &'a HashSet<String>,
 }
 
 fn plan_for_active_session(args: PlanActiveSessionArgs<'_>) -> TuiSyncPlan {
@@ -63,6 +66,7 @@ fn plan_for_active_session(args: PlanActiveSessionArgs<'_>) -> TuiSyncPlan {
         tool_file_paths,
         open_file_enabled,
         think_open,
+        fold_expanded,
     } = args;
     match sessions.iter().find(|session| session.id == active_id) {
         None => plan_tui_sync(PlanTuiSyncArgs {
@@ -79,6 +83,7 @@ fn plan_for_active_session(args: PlanActiveSessionArgs<'_>) -> TuiSyncPlan {
             tool_file_paths,
             open_file_enabled,
             think_open,
+            fold_expanded,
         }),
         Some(session) => plan_tui_sync(PlanTuiSyncArgs {
             prev,
@@ -94,6 +99,7 @@ fn plan_for_active_session(args: PlanActiveSessionArgs<'_>) -> TuiSyncPlan {
             tool_file_paths,
             open_file_enabled,
             think_open,
+            fold_expanded,
         }),
     }
 }
@@ -259,18 +265,6 @@ fn apply_body_patch(
     }
 }
 
-fn find_turn_wrap(
-    transcript: &web_sys::HtmlElement,
-    message_id: &str,
-) -> Option<web_sys::HtmlElement> {
-    let selector = format!(".chat-tui-turn-wrap[data-tui-wrap-id=\"{message_id}\"]");
-    transcript
-        .query_selector(&selector)
-        .ok()
-        .flatten()
-        .and_then(|n| n.dyn_into::<web_sys::HtmlElement>().ok())
-}
-
 fn apply_actions_html(transcript: &web_sys::HtmlElement, message_id: &str, html: &str) -> bool {
     let Some(wrap) = find_turn_wrap(transcript, message_id) else {
         return false;
@@ -395,6 +389,10 @@ fn apply_tui_sync_plan(transcript: &web_sys::HtmlElement, plan: &mut TuiSyncPlan
     if !apply_tui_promote_and_appends(transcript, plan) {
         return false;
     }
+    // 折叠：必须在 promote / append 之后（成员 wrap 此时已在 DOM 里）、body patch 之前。
+    if !apply_fold_ops(transcript, &plan.fold_ops) {
+        return false;
+    }
     // 图片判定要在移出 patch 之前完成。
     let touches_images = plan_touches_images(plan);
     let live = plan.live.take();
@@ -457,6 +455,7 @@ fn sync_chat_tui_stream_dom(
     mount_state: RwSignal<Option<TuiMountState>>,
     scroll_shell: ChatScrollShellSignals,
     think_open: &HashSet<String>,
+    fold_expanded: &HashSet<String>,
 ) -> (FindRestoreScope, Option<String>) {
     let active_id = chat.active_id.get();
     let prev = mount_state.get_untracked();
@@ -488,6 +487,7 @@ fn sync_chat_tui_stream_dom(
                             tool_file_paths,
                             open_file_enabled: display.open_file_enabled,
                             think_open,
+                            fold_expanded,
                         });
                         let Some(node) = transcript_ref.get() else {
                             return (FindRestoreScope::None, live_id);
@@ -510,6 +510,7 @@ fn sync_chat_tui_stream_dom(
                                 tool_file_paths,
                                 open_file_enabled: display.open_file_enabled,
                                 think_open,
+                                fold_expanded,
                             })
                         });
                         follow_after_content_paint(scroll_shell);
@@ -615,6 +616,8 @@ pub(super) struct TuiStreamSyncSignals {
     pub(super) show_turn_context_inject: RwSignal<bool>,
     pub(super) ide_narrow: RwSignal<bool>,
     pub(super) think_manually_open: RwSignal<HashSet<String>>,
+    /// 用户手动展开过的过程段（`FoldRun::key` 集合；`plan_folds` 的 `expanded`）。
+    pub(super) fold_manually_open: RwSignal<HashSet<String>>,
     pub(super) transcript_ref: NodeRef<leptos::html::Div>,
     pub(super) mount_state: RwSignal<Option<TuiMountState>>,
     pub(super) scroll_shell: ChatScrollShellSignals,
@@ -635,6 +638,8 @@ fn run_tui_stream_dom_sync_once(s: &TuiStreamSyncSignals) {
     };
     // untracked 快照：toggle 时 DOM 已原生生效，无需因此重渲染；仅在 body 重建时读取。
     let think_open = s.think_manually_open.get_untracked();
+    // 折叠段同理：点击时只记集合，真正的 DOM 变更由下一次同步的差量 op 完成。
+    let fold_expanded = s.fold_manually_open.get_untracked();
     let (scope, live_id) = sync_chat_tui_stream_dom(
         s.chat,
         opts,
@@ -642,6 +647,7 @@ fn run_tui_stream_dom_sync_once(s: &TuiStreamSyncSignals) {
         s.mount_state,
         s.scroll_shell,
         &think_open,
+        &fold_expanded,
     );
     restore_overlays_after_tui_sync(
         s.transcript_ref,
@@ -668,6 +674,9 @@ pub(super) fn wire_tui_stream_sync_effect(s: TuiStreamSyncSignals) {
         let _ = s.apply_assistant_display_filters.get();
         let _ = s.markdown_render.get();
         let _ = s.show_turn_context_inject.get();
+        // 折叠段集合变化（点摘要展开 / 折回）也必须触发一次同步：它不改 messages，
+        // 只改 `fold_ops`，不在这里建立依赖的话点击就只改 DOM、与 mount_state 脱节。
+        let _ = s.fold_manually_open.get();
         // 宽屏才注入「打开此文件」；窄屏 / 移动远端无 IDE 布局。tracked 读取（有意）：
         // resize 跨阈值时按钮即时出现/消失，无需等下一个 token。
         let _ = s.ide_narrow.get();
@@ -725,6 +734,7 @@ mod tests {
             refresh_bodies: Vec::new(),
             refresh_actions: Vec::new(),
             live: None,
+            fold_ops: Vec::new(),
         }
     }
 

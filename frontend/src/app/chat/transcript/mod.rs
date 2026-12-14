@@ -20,6 +20,7 @@ mod body_chunks;
 mod body_dom;
 mod body_parse_cache;
 mod diff_render;
+mod fold_sync;
 pub(super) mod line_markdown;
 pub(super) mod stream_dom_sync;
 pub(super) mod stream_view;

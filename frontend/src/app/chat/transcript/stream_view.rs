@@ -74,6 +74,38 @@ fn try_handle_think_toggle_click(
     true
 }
 
+/// 过程段摘要点击（`.chat-tui-fold-summary`）：切换该段的**手动展开**状态。
+///
+/// 只改信号、不改 DOM：下一次同步按 `fold_expanded` 重算 `fold_ops`，由 plan 侧幂等地
+/// 设置 caret / `aria-expanded` / 成员可见性 —— 两套真源会打架（点开又被 plan 折回）。
+/// 返回是否已消费该点击。
+fn try_handle_fold_summary_click(
+    ev: &web_sys::MouseEvent,
+    fold_manually_open: RwSignal<HashSet<String>>,
+) -> bool {
+    let Some(btn) = ev
+        .target()
+        .and_then(|t| t.dyn_into::<web_sys::Element>().ok())
+        .and_then(|el| el.closest(".chat-tui-fold-summary").ok().flatten())
+    else {
+        return false;
+    };
+    let Some(key) = btn.get_attribute("data-tui-fold-key") else {
+        return false;
+    };
+    ev.prevent_default();
+    // 当前 `aria-expanded` 就是本段现状：true = 已展开，这次点击是「折回」。
+    let now_open = btn.get_attribute("aria-expanded").as_deref() == Some("true");
+    fold_manually_open.update(|set| {
+        if now_open {
+            set.remove(&key);
+        } else {
+            set.insert(key);
+        }
+    });
+    true
+}
+
 /// 后台任务取消按钮点击（`.chat-tui-tool-job-cancel`）：消费点击、禁用按钮并 POST 取消，
 /// 成功后把任务状态落为返回值（`cancelled` 或当前终态）。返回是否已消费该点击。
 fn try_handle_tool_job_cancel_click(
@@ -244,6 +276,8 @@ pub(crate) fn ChatTuiStreamView(
     let mount_state = RwSignal::new(None::<TuiMountState>);
     // 用户手动展开的思维链折叠块（message id 集合）：原生 toggle 后记录，body 重建时保持展开。
     let think_manually_open = RwSignal::new(HashSet::<String>::new());
+    // 用户手动展开的过程段（`FoldRun::key` 集合）：命中即不再被自动折回（TUI 的 sticky）。
+    let fold_manually_open = RwSignal::new(HashSet::<String>::new());
     let turn_menu = RwSignal::new(None::<MessageTurnMenuAnchor>);
     let press = build_message_turn_press_handlers(chat, turn_menu);
     let on_contextmenu = press.on_contextmenu.clone();
@@ -278,6 +312,7 @@ pub(crate) fn ChatTuiStreamView(
         show_turn_context_inject,
         ide_narrow: ide_open_file.narrow,
         think_manually_open,
+        fold_manually_open,
         transcript_ref,
         mount_state,
         scroll_shell,
@@ -343,6 +378,9 @@ pub(crate) fn ChatTuiStreamView(
                     try_sync_user_edit_draft(&ev, editing_user_message);
                 }
                 on:click=move |ev| {
+                    if try_handle_fold_summary_click(&ev, fold_manually_open) {
+                        return;
+                    }
                     if try_handle_think_toggle_click(&ev, think_manually_open) {
                         return;
                     }
