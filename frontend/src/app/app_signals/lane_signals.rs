@@ -94,7 +94,7 @@ impl LaneSignals {
             chat_composer: ChatComposerSignals::new(),
             approval: ApprovalSignals::new(),
             stream: StreamControlSignals::new(),
-            workspace: WorkspaceSignals::new(),
+            workspace: WorkspaceSignals::new(scope),
             status: StatusSignals::new(),
             llm_settings: LLMSettingsSignals::new(),
             // 新建的 lane 就是用户正要看的那条（`LanePhase::default()` = Foreground）。

@@ -7,6 +7,7 @@ use std::collections::{HashMap, HashSet};
 use leptos::prelude::*;
 
 use crate::api::WorkspaceData;
+use crate::api::lane_fetch::LaneFetch;
 
 /// 右栏「工作区」面板相关的响应式句柄（不含任务清单；任务仍由 `App` 单独传）。
 #[derive(Clone, Copy)]
@@ -34,4 +35,8 @@ pub struct WorkspacePanelSignals {
         RwSignal<Option<crate::app::workspace::context_menu::WorkspaceContextAnchor>>,
     pub workspace_pending_create:
         RwSignal<Option<crate::app::workspace::context_menu::WorkspacePendingCreate>>,
+    /// 这条 lane 的刷新句柄（连接作用域 + 世代）。`StoredValue` 是 `Copy`，所以本
+    /// 结构仍是 `Copy`；而「用哪个 holder / 哪次刷新算最新」跟着 lane 走 —— 后台 lane
+    /// 的刷新不该读前台 serve，也不该被另一条 lane 的刷新判成过期。
+    pub(crate) lane_fetch: StoredValue<LaneFetch>,
 }

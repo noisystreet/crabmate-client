@@ -44,6 +44,15 @@ fn WorkspaceSideCardLoaded(
     let on_pointermove = blank_press.on_pointermove;
     let on_pointer_end = std::rc::Rc::clone(&blank_press.on_pointer_end);
     let on_pointer_end_cancel = std::rc::Rc::clone(&blank_press.on_pointer_end);
+    // 子树那组信号打成一包：右键菜单的「新建」也要展开目录（`ensure_workspace_dir_open`），
+    // 它同样需要这条 lane 的刷新句柄 —— 打包传比再加一个形参稳（形参数棘轮 ≤ 9）。
+    let subtree = crate::app::workspace::tree::WorkspaceSubtreeSignals {
+        subtree_expanded: ws.workspace_subtree_expanded,
+        subtree_cache: ws.workspace_subtree_cache,
+        subtree_loading: ws.workspace_subtree_loading,
+        locale,
+        lane_fetch: ws.lane_fetch,
+    };
     view! {
         <div class="workspace-side-card-loaded">
             <Show when=move || {
@@ -80,14 +89,12 @@ fn WorkspaceSideCardLoaded(
                     on_file_double_click,
                     on_file_activate: insert_workspace_file_ref,
                     on_file_single_click,
+                    lane_fetch: ws.lane_fetch,
                 } />
                 <WorkspaceContextMenuLayer
                     workspace_context_menu=ws.workspace_context_menu
                     workspace_pending_create=ws.workspace_pending_create
-                    subtree_expanded=ws.workspace_subtree_expanded
-                    subtree_cache=ws.workspace_subtree_cache
-                    subtree_loading=ws.workspace_subtree_loading
-                    locale=locale
+                    subtree=subtree
                     workspace_err=ws.workspace_err
                     actions=ctx_actions.get_value()
                 />

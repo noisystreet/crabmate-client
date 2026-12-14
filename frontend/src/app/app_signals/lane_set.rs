@@ -268,6 +268,16 @@ impl LaneSet {
         // 行先建：接线的 phase 5 要往里写读数（见 `run_shell_wiring_in_order`）。
         let row = LaneRailRow::new(name.map(str::to_string), api_base);
         let signals = AppSignals::new_lane(&self.window, scope);
+        // 新 lane **不在前台**（上面那条：前台下标不动），所以它不能自称 `Foreground` ——
+        // `LanePhase::default()` 恰好是 `Foreground`，不降级的话这段窗口里两条 lane 都自称
+        // 前台：前台门控（工作区自动刷新 / `connection_report` 可见性 / 后台审批弹窗 /
+        // 连通性恢复）会把它当成用户正看着的那条。切过去的 `set_active` 会把它推回前台。
+        let phase = signals.phase;
+        phase.set(
+            phase
+                .get_untracked()
+                .next(LaneEvent::FocusChanged { foreground: false }),
+        );
         let wiring = run_shell_wiring_in_order(&signals, row);
         let runtime = Rc::new(LaneRuntime::new(signals, wiring));
         self.lanes.borrow_mut().push(Rc::clone(&runtime));

@@ -131,17 +131,7 @@ pub(crate) async fn finish_workspace_root_ui(
         request_empty_session_after_next_partition();
     }
     remember_workspace_root(&path, ws.recent_workspace_roots);
-    reload_workspace_panel(
-        ws.workspace_loading,
-        ws.workspace_err,
-        ws.workspace_path_draft,
-        ws.workspace_data,
-        ws.workspace_subtree_expanded,
-        ws.workspace_subtree_cache,
-        ws.workspace_subtree_loading,
-        loc,
-    )
-    .await;
+    reload_workspace_panel(ws, loc).await;
     await_workspace_session_handoff(
         chat,
         ws.workspace_path_draft,
