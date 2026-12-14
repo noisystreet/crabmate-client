@@ -28,22 +28,25 @@
 //! （`make test-frontend`）。渲染、增量同步与「用户展开过就别折」的信号状态都在
 //! `app/chat/transcript/` 的接线侧。
 //!
-//! # 段键的两难（② 刀必须先决定）
+//! # 段键：`{first_id}#{occurrence}`
 //!
-//! 摘要段需要一个「这一轮的这一段」的稳定键，两条候选各有硬伤：
+//! 摘要段需要一个「这一轮的这一段」的稳定键。两条单因子候选各有硬伤：
 //!
-//! - **消息 id**（[`FoldRun::first_id`]）：`turn-think-{tool_call_id}` 与
+//! - **只按消息 id**（[`FoldRun::first_id`]）：`turn-think-{tool_call_id}` 与
 //!   `turn-commentary-{tool_call_id}` 以 `tool_call_id` 为键，而模型**会跨回合复用同一个
 //!   `tool_call_id`**（`turn_row_queue` 的 `reused_tool_call_id_across_turns_*` 用例即为此设）。
-//!   同一会话里可能出现两个同键段，摘要节点 id 会撞、`expanded` 会跨回合误抑制。
-//! - **挂载后下标**（[`FoldRun::first_index`]）：会话内唯一，但往前补历史会让它整体漂移，
+//!   用裸 `first_id` 当 `expanded` 键时，用户展开第 1 段会让**同一 id 的第 2 段也从计划里
+//!   消失**（`expanded_key_on_first_run_does_not_hide_second_run` 用例钉住）。
+//! - **只按挂载后下标**（[`FoldRun::first_index`]）：会话内唯一，但往前补历史会让它整体漂移，
 //!   已经「展开过」的段在补历史后对不上。
 //!
-//! 结论：DOM 节点键用 `first_index`（唯一性优先，补历史后重算计划即可），`expanded`
-//! 粘住键暂时用 `first_id`（补历史不常见，可容忍同键重复）；两种错法都该在 ② 刀的
-//! e2e 里各覆盖一次。
+//! 结论：键取 `{first_id}#{occurrence}`（[`FoldRun::key`]），`occurrence` 是该 `first_id`
+//! 在**全部过程段**里的序号 —— 不是「已折段」的序号，否则用户展开一段会让后一段的键跟着
+//! 变。这既解决同 id 误抑制，也不随补历史漂移。代价：水合会把工具行 id 改写成
+//! `turn-tool-{id}`，键随 `first_id` 变化，展开态在刷新后失效 —— 刷新后由本规则重新自动
+//! 折一次即可（issue #691 的非目标）。
 
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 
 use crate::storage::{
     StoredMessage, StoredMessageState, V2_COMMENTARY_ROW_ID_PREFIX, V2_THINK_ROW_ID_PREFIX,
@@ -75,19 +78,26 @@ pub enum TurnOutcome {
     Aborted,
 }
 
+/// 段的稳定键：`{first_id}#{occurrence}`。
+///
+/// `occurrence` 是该 `first_id` 在全部过程段里的序号（0 起）。用复合键而不是裸
+/// `first_id`，因为模型会跨回合复用同一个 `tool_call_id`（见模块文档「段键」）。
+#[must_use]
+pub fn fold_run_key(first_id: &str, occurrence: usize) -> String {
+    format!("{first_id}#{occurrence}")
+}
+
 /// 一段可折的过程行段。
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct FoldRun {
+    /// 段的稳定键（`{first_id}#{occurrence}`）：摘要节点的 DOM 键与 `expanded` 粘住键。
+    pub key: String,
     /// 段首行在**挂载后 turns** 里的下标（不是 `messages` 下标：中间被过滤掉的行不计）。
     ///
-    /// ② 刀建 DOM 时用它做节点键比用 id 稳（id 可能跨回合复用），但它会随「往前补历史」
-    /// 整体漂移，所以两者各有一半场景会错，取舍见模块文档「段键的两难」。
+    /// 接线侧建 DOM 时用它兜「wrap 找不到」的顺序定位；它会随「往前补历史」整体漂移，
+    /// 所以**不要**拿它当持久键。
     pub first_index: usize,
-    /// 段首行的消息 id：摘要的显示键与 `expanded`（用户展开过）的粘住键。
-    ///
-    /// 注意 `turn-think-{tool_call_id}` / `turn-commentary-{tool_call_id}` 以
-    /// `tool_call_id` 为键，而模型**会跨回合复用同一个 `tool_call_id`**
-    /// （`turn_row_queue` 的 `reused_tool_call_id_across_turns_*` 用例即为此设）。
+    /// 段首行的消息 id：直接对应段首 wrap 的 `data-tui-wrap-id`。
     pub first_id: String,
     /// 段内成员的消息 id（顺序与屏幕一致；展开时逐字还原用）。
     pub member_ids: Vec<String>,
@@ -247,8 +257,8 @@ fn segment_tail(members: &[&StoredMessage], outcome: TurnOutcome) -> RunTail {
 /// `turns` 必须是**挂载后**的行（`mountable_turns` 的产物，`(原下标, 消息)`）——折的
 /// 只能是屏幕上存在的行，用原始 `messages` 会把被过滤掉的行也算进段长。
 ///
-/// `expanded` 是用户手动展开过的 `first_id` 集合：命中即跳过该段（TUI 的 `sticky`
-/// 语义）。折回时由接线侧把 id 移出集合，该段就恢复「可被自动折」。
+/// `expanded` 是用户手动展开过的 [`FoldRun::key`] 集合：命中即跳过该段（TUI 的 `sticky`
+/// 语义）。折回时由接线侧把 key 移出集合，该段就恢复「可被自动折」。
 #[must_use]
 pub fn plan_folds(
     turns: &[(usize, &StoredMessage)],
@@ -256,6 +266,9 @@ pub fn plan_folds(
     expanded: &HashSet<String>,
 ) -> Vec<FoldRun> {
     let mut runs = Vec::new();
+    // 每个 first_id 出现过几次 → 复合键里的 occurrence。按**全部过程段**计数（不是已折段），
+    // 否则用户展开其中一段会让后一段的键跟着变，展开态就串到别的段上。
+    let mut seen: HashMap<&str, usize> = HashMap::new();
     let mut i = 0usize;
     while i < turns.len() {
         if !is_process_row(turns[i].1) {
@@ -266,7 +279,17 @@ pub fn plan_folds(
         while i < turns.len() && is_process_row(turns[i].1) {
             i += 1;
         }
-        if let Some(run) = make_run(&turns[start..i], outcome, expanded) {
+        let segment = &turns[start..i];
+        let Some((_, first)) = segment.first() else {
+            continue;
+        };
+        let occurrence = {
+            let counter = seen.entry(first.id.as_str()).or_insert(0);
+            let occurrence = *counter;
+            *counter += 1;
+            occurrence
+        };
+        if let Some(run) = make_run(segment, occurrence, outcome, expanded) {
             runs.push(run);
         }
     }
@@ -275,9 +298,11 @@ pub fn plan_folds(
 
 /// 把一段连续过程行做成 [`FoldRun`]；不够长 / 仍在加载 / 用户展开过时返回 `None`。
 ///
-/// 独立成函数是为了让 [`plan_folds`] 的复杂度只承担「切段」这一件事（lizard CCN ≤ 10）。
+/// 独立成函数是为了让 [`plan_folds`] 的复杂度只承担「切段 + 计 occurrence」这两件事
+/// （lizard CCN ≤ 10）。
 fn make_run(
     segment: &[(usize, &StoredMessage)],
+    occurrence: usize,
     outcome: TurnOutcome,
     expanded: &HashSet<String>,
 ) -> Option<FoldRun> {
@@ -291,11 +316,13 @@ fn make_run(
     // 段长已 >= MIN_RUN(2)，`first()` 恒为 `Some`；`?` 只为让三个 `None` 出口共用一条返回路径。
     let (first_index, first_msg) = *segment.first()?;
     let first_id = first_msg.id.clone();
-    if expanded.contains(&first_id) {
+    let key = fold_run_key(&first_id, occurrence);
+    if expanded.contains(&key) {
         return None;
     }
     let tools = members.iter().filter(|m| m.is_tool).count();
     Some(FoldRun {
+        key,
         member_ids: members.iter().map(|m| m.id.clone()).collect(),
         first_index,
         first_id,
@@ -482,16 +509,46 @@ mod tests {
     }
 
     #[test]
-    fn expanded_first_id_is_skipped_and_reincluded_when_removed() {
+    fn expanded_key_is_skipped_and_reincluded_when_removed() {
         let (a, b) = (tool("t1"), tool("t2"));
         let mut expanded = HashSet::new();
-        expanded.insert("t1".to_string());
+        expanded.insert(fold_run_key("t1", 0));
         assert!(plan_folds(&turns(&[&a, &b]), TurnOutcome::Finished, &expanded).is_empty());
-        expanded.remove("t1");
+        expanded.remove(&fold_run_key("t1", 0));
         assert_eq!(
             plan_folds(&turns(&[&a, &b]), TurnOutcome::Finished, &expanded).len(),
             1
         );
+    }
+
+    #[test]
+    fn expanded_key_on_first_run_does_not_hide_second_run() {
+        // 模型跨回合复用同一 `tool_call_id` 时两段 `first_id` 相同。用户只展开了第 1 段，
+        // 第 2 段必须仍在计划里 —— 裸 `first_id` 当键会让两段一起消失（#691 ① 实测缺陷）。
+        let (a, b) = (tool("tcid"), tool("tcid"));
+        let mut expanded = HashSet::new();
+        expanded.insert(fold_run_key("tcid", 0));
+        let runs = plan_folds(
+            &turns(&[&a, &b, &final_answer(), &a, &b]),
+            TurnOutcome::Finished,
+            &expanded,
+        );
+        assert_eq!(runs.len(), 1);
+        assert_eq!(runs[0].key, fold_run_key("tcid", 1));
+    }
+
+    #[test]
+    fn occurrence_counts_every_segment_not_only_folded_ones() {
+        // 第 1 段只有 1 行（MIN_RUN 不折）时，后面同 id 的段仍拿 occurrence 1。
+        // 若改成「只对已折段计数」，前一段一旦变长就会把后一段的键抢走。
+        let (a, b, c) = (tool("tcid"), tool("tcid"), tool("tcid"));
+        let runs = plan_folds(
+            &turns(&[&a, &final_answer(), &b, &c]),
+            TurnOutcome::Finished,
+            &HashSet::new(),
+        );
+        assert_eq!(runs.len(), 1);
+        assert_eq!(runs[0].key, fold_run_key("tcid", 1));
     }
 
     #[test]
@@ -605,5 +662,8 @@ mod tests {
         assert_eq!(runs.len(), 2);
         assert_eq!(runs[0].first_id, runs[1].first_id);
         assert_ne!(runs[0].first_index, runs[1].first_index);
+        // 键必须也能区分这两段（裸 first_id 会撞，见 `expanded_key_on_first_run_*`）。
+        assert_eq!(runs[0].key, fold_run_key("tcid", 0));
+        assert_eq!(runs[1].key, fold_run_key("tcid", 1));
     }
 }
