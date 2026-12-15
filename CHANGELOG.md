@@ -57,6 +57,8 @@ On release: move `[Unreleased]` entries into a new version section and tag (e.g.
 
 ### Fixed
 
+- **Desktop thinking blocks append blocks per token; no full re-render each frame** (#711).
+
 - **Each lane's workspace panel fetches with its own serve scope and refresh counter** (#708).
 
 - **Desktop window buttons act on their own window, not always on `main`** (#687).
