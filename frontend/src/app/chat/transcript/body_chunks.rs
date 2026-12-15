@@ -15,7 +15,7 @@ use super::body_parse_cache::{TuiBodyParseCache, parse_tui_body_chunks_increment
 use super::line_markdown::{
     TuiBodyChunks, open_active_block_class, parse_tui_body_chunks_with, render_open_active_html,
 };
-use super::thinking_block::{build_think_block, message_think_answer_display_text};
+use super::thinking_block::{ThinkBlockOpts, build_think_block, message_think_answer_display_text};
 use super::tool_process::tool_process_body_html;
 use super::transcript_sync::TuiRenderCtx;
 
@@ -485,7 +485,7 @@ pub(crate) fn message_body_chunks(
 pub(crate) fn message_body_chunks_cached(
     message: &StoredMessage,
     ctx: &TuiRenderCtx<'_>,
-    cache: Option<&mut TuiBodyParseCache>,
+    mut cache: Option<&mut TuiBodyParseCache>,
 ) -> TuiBodyChunks {
     if message.is_tool {
         let live = tool_live_overlay(message, ctx.tool_chunks);
@@ -550,30 +550,27 @@ pub(crate) fn message_body_chunks_cached(
         ctx.locale,
         ctx.apply_filters,
     );
-    let mut chunks = match cache {
+    let finalize_open_block = message_finalize_open_block(message);
+    let mut chunks = match cache.as_mut() {
         Some(cache) => {
             if cache.message_id() != message.id.as_str()
                 || cache.markdown_render() != ctx.markdown_render
             {
-                *cache = TuiBodyParseCache::new(&message.id, ctx.markdown_render);
+                **cache = TuiBodyParseCache::new(&message.id, ctx.markdown_render);
             }
-            parse_tui_body_chunks_incremental(cache, &answer, message_finalize_open_block(message))
+            parse_tui_body_chunks_incremental(cache, &answer, finalize_open_block)
         }
-        None => parse_tui_body_chunks_with(
-            &answer,
-            message_finalize_open_block(message),
-            ctx.markdown_render,
-        ),
+        None => parse_tui_body_chunks_with(&answer, finalize_open_block, ctx.markdown_render),
     };
     if !thinking.trim().is_empty() {
         // 默认折叠：流式生成时也不自动展开，避免渲染过程视觉跳动；用户点击 summary 展开。
         let open = ctx.think_open.contains(&message.id);
-        chunks.think = Some(build_think_block(
-            &thinking,
-            open,
-            ctx.markdown_render,
-            ctx.locale,
-        ));
+        let opts = ThinkBlockOpts {
+            markdown_render: ctx.markdown_render,
+            finalize_open_block,
+            locale: ctx.locale,
+        };
+        chunks.think = Some(build_think_block(&thinking, open, opts, cache));
     }
     chunks
 }

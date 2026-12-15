@@ -3,13 +3,18 @@
 //! 覆盖 [`crate::app::chat::transcript::line_markdown::TuiBodyPatch::ThinkBody`] 与 `think` 字段的
 //! `plan_tui_body_patch` 分派：正文增长走定向 patch、冻结后终答走 Incremental、open 翻转/出现走 ReplaceAll。
 
+use super::super::body_parse_cache::parse_think_chunks_full;
 use super::*;
 
+/// 用真实的块化路径造思考块：`body` 是**源文本**（与生产路径一致）。
 fn think(open: bool, body: &str) -> ThinkBlock {
+    let chunks = parse_think_chunks_full(body, false, true);
     ThinkBlock {
         open,
         summary_html: "<summary class=\"chat-tui-think-summary\">思考</summary>".to_string(),
-        body_html: body.to_string(),
+        closed: chunks.closed,
+        open_plain: chunks.open_plain,
+        markdown_render: true,
     }
 }
 
@@ -26,13 +31,39 @@ fn growing_think_body_uses_think_body_patch() {
     let b = chunks(Some(think(true, "第一第二")), "");
     match plan_tui_body_patch(Some(&a), &b) {
         TuiBodyPatch::ThinkBody {
-            body_html,
+            think_append_closed,
+            think_open_plain,
             append_closed,
             open_plain,
         } => {
-            assert_eq!(body_html, "第一第二");
+            // 单行思考未到块边界：没有新冻结块，只换活跃尾块。
+            assert!(think_append_closed.is_empty());
+            assert_eq!(think_open_plain.as_deref(), Some("第一第二"));
             assert!(append_closed.is_empty());
             assert_eq!(open_plain, None);
+        }
+        other => panic!("expected ThinkBody, got {other:?}"),
+    }
+}
+
+#[test]
+fn think_block_freeze_appends_only_the_new_block() {
+    // 思考跨过块边界（空行）后，只有新冻结的那块进 append；更早的块锁在缓存里不重渲（#711）。
+    let a = chunks(Some(think(true, "第一段\n\n第二")), "");
+    let b = chunks(Some(think(true, "第一段\n\n第二段\n\n第三")), "");
+    match plan_tui_body_patch(Some(&a), &b) {
+        TuiBodyPatch::ThinkBody {
+            think_append_closed,
+            think_open_plain,
+            ..
+        } => {
+            assert_eq!(think_append_closed.len(), 1, "只应追加新冻结的一块");
+            assert!(
+                think_append_closed[0].contains("第二段"),
+                "got {:?}",
+                think_append_closed
+            );
+            assert_eq!(think_open_plain.as_deref(), Some("第三"));
         }
         other => panic!("expected ThinkBody, got {other:?}"),
     }

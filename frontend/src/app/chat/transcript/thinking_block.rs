@@ -2,15 +2,20 @@
 //!
 //! 从 `tui_transcript_sync` 拆出，控制该文件行数与函数形参数目（fn-param / fn-nloc ratchet）。
 
+use std::sync::Arc;
+
 use crate::i18n::Locale;
-use crate::markdown::{plaintext_to_safe_html, to_safe_html};
+use crate::markdown::plaintext_to_safe_html;
 use crate::storage::StoredMessage;
 use crate::stream_text_overlay::{
     StreamTextOverlay, message_think_answer_for_display_including_stream_overlay,
 };
 use wasm_bindgen::JsCast;
 
-use super::line_markdown::ThinkBlock;
+use super::body_parse_cache::{
+    TuiBodyParseCache, parse_think_chunks_full, parse_think_chunks_incremental,
+};
+use super::line_markdown::{THINK_TAIL_ATTR, ThinkBlock, render_open_active_html};
 
 /// 与 [`crate::stream_text_overlay::message_text_for_display_including_stream_overlay`] 相同的
 /// 合并规则，但返回拆分后的（思维链, 终答），供折叠思考块渲染。
@@ -30,27 +35,104 @@ pub(super) fn message_think_answer_display_text(
     )
 }
 
-/// 组装思维链折叠块渲染数据：`open` 默认展开，`summary_html` 带 i18n 标签，`body_html` 为已转义正文。
+/// 组装思维链折叠块渲染数据（`summary_html` 带 i18n 标签，正文按块持有）。
 ///
-/// 流式增量只更新 `body_html`（[`crate::app::chat::transcript::line_markdown::TuiBodyPatch::ThinkBody`]）；
+/// 有缓存时只吸收新增行（[`parse_think_chunks_incremental`]），无缓存（历史消息 / 整段重建）
+/// 走全量块解析 —— 两条路径产出**同一份** HTML（冻结块 + 活跃尾块）。
 /// `summary_html` 稳定且不参与增量比较，避免每帧重渲整个 `<details>`。
 pub(super) fn build_think_block(
     thinking: &str,
     open: bool,
-    markdown_render: bool,
-    locale: Locale,
+    opts: ThinkBlockOpts,
+    cache: Option<&mut TuiBodyParseCache>,
 ) -> ThinkBlock {
-    let label = plaintext_to_safe_html(crate::i18n::chat_thinking_label(locale));
-    let body_html = if markdown_render {
-        to_safe_html(thinking)
-    } else {
-        plaintext_to_safe_html(thinking)
-    };
+    let label = plaintext_to_safe_html(crate::i18n::chat_thinking_label(opts.locale));
+    let (closed, open_plain) = think_body_chunks(thinking, opts, cache);
     ThinkBlock {
         open,
         summary_html: format!("<summary class=\"chat-tui-think-summary\">{label}</summary>"),
-        body_html,
+        closed,
+        open_plain,
+        markdown_render: opts.markdown_render,
     }
+}
+
+/// [`build_think_block`] 的渲染开关袋（避免形参超 frontend clippy 上限）。
+#[derive(Clone, Copy)]
+pub(super) struct ThinkBlockOpts {
+    pub markdown_render: bool,
+    /// 非 loading 消息：活跃末块也收口成冻结块（与整段 `to_safe_html` 同位）。
+    pub finalize_open_block: bool,
+    pub locale: Locale,
+}
+
+/// 思考正文的块化。`markdown_render=false` 时整段纯文本转义、**不切块**
+/// —— 纯文本模式下换行靠 `<br />`，切块会把块间的换行吃掉。
+fn think_body_chunks(
+    thinking: &str,
+    opts: ThinkBlockOpts,
+    cache: Option<&mut TuiBodyParseCache>,
+) -> (Vec<Arc<String>>, Option<String>) {
+    if !opts.markdown_render {
+        return (Vec::new(), Some(thinking.to_string()));
+    }
+    let chunks = match cache {
+        Some(cache) => parse_think_chunks_incremental(cache, thinking, opts.finalize_open_block),
+        None => parse_think_chunks_full(thinking, opts.finalize_open_block, opts.markdown_render),
+    };
+    (chunks.closed, chunks.open_plain)
+}
+
+/// 思维链流式正文的增量应用：追加新冻结块、只替换活跃尾块（[`THINK_TAIL_ATTR`] 锚点）。
+///
+/// 整段 `set_inner_html` 会把长思考的 DOM 每帧重建（#711），故与终答同型只做尾部追加。
+pub(super) fn apply_think_body_tail(
+    think_body: &web_sys::HtmlElement,
+    append_closed: &[Arc<String>],
+    open_plain: Option<&str>,
+    markdown_render: bool,
+) -> bool {
+    let Some(tail) = ensure_think_tail(think_body) else {
+        return false;
+    };
+    for chunk in append_closed {
+        // 冻结块插在尾块**之前**，尾块恒为最后一个子节点。
+        if tail
+            .insert_adjacent_html("beforebegin", chunk.as_str())
+            .is_err()
+        {
+            return false;
+        }
+    }
+    let html = match open_plain {
+        Some(plain) => render_open_active_html(plain, markdown_render),
+        None => String::new(),
+    };
+    if tail.inner_html() != html {
+        tail.set_inner_html(&html);
+    }
+    true
+}
+
+/// 定位 / 创建思考正文的尾块锚点（始终是 `.chat-tui-think-body` 的最后一个子节点）。
+fn ensure_think_tail(think_body: &web_sys::HtmlElement) -> Option<web_sys::HtmlElement> {
+    if let Some(existing) = think_body
+        .query_selector(&format!("[{THINK_TAIL_ATTR}]"))
+        .ok()
+        .flatten()
+        .and_then(|n| n.dyn_into::<web_sys::HtmlElement>().ok())
+    {
+        return Some(existing);
+    }
+    let tail = think_body
+        .owner_document()?
+        .create_element("span")
+        .ok()?
+        .dyn_into::<web_sys::HtmlElement>()
+        .ok()?;
+    let _ = tail.set_attribute(THINK_TAIL_ATTR, "");
+    let _ = think_body.append_child(&tail);
+    Some(tail)
 }
 
 /// 思考段（独立气泡）section 的 class 标识。
@@ -106,10 +188,13 @@ pub(super) fn update_think_section(
             .ok()
             .flatten()
             .and_then(|n| n.dyn_into::<web_sys::HtmlElement>().ok())
-            && body.inner_html() != block.body_html
         {
             // 思考正文变化（刷新/重读）时按需更新；finalize 收起时通常与流式一致。
-            body.set_inner_html(&block.body_html);
+            // 这里只在整段重建路径上，按字节比较整份 HTML 是可接受的（非每帧）。
+            let body_html = block.body_html();
+            if body.inner_html() != body_html {
+                body.set_inner_html(&body_html);
+            }
         }
         return true;
     }
