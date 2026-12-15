@@ -523,6 +523,8 @@ fn build_html_opts(
             fold_expanded: &HashSet::new(),
             aborted_anchors: &[],
         },
+        // 这一组用例只渲染单条消息（没有折叠段戳可沿用）。
+        &[],
     )
 }
 

@@ -145,6 +145,15 @@ pub(super) fn summary_html_for(run: &FoldRun, locale: Locale) -> String {
     summary_node_html(&run.key, &summary_label(run, locale), run.folded)
 }
 
+/// 用段戳里**已渲染好的文案**生成摘要节点。
+///
+/// 整段重建期间沿用上一帧折叠段时用它（live 期间 `plan_runs` 返回空，没有 `FoldRun`
+/// 可算文案）：文案在上一帧已经定稿，按 i18n / 收尾词重算只会在重建那一刻换词。
+#[must_use]
+pub(super) fn summary_html_from_stamp(stamp: &FoldStamp) -> String {
+    summary_node_html(&stamp.key, &stamp.label, stamp.folded)
+}
+
 fn query_html(element: &web_sys::HtmlElement, selector: &str) -> Option<web_sys::HtmlElement> {
     element
         .query_selector(selector)

@@ -151,6 +151,58 @@ fn a_running_turn_freezes_fold_state_instead_of_unfolding() {
 }
 
 #[test]
+fn a_full_rebuild_while_live_keeps_the_folded_run() {
+    // 新轮声明工具调用时 `insert_declared_tool` 把工具行 push 进 messages、再把 loading
+    // 尾泡挪到末尾 ⇒ 上一帧的 `mounted_ids` 不再是前缀 ⇒ live 期间的**整段重建**。
+    // `plan_runs` 在 live 时按设计返回空（正在跑的那轮不折），若整段重建照它算，摘要节点
+    // 与 `--folded` 会一起消失 —— 就是「发一轮新消息，上一轮折好的过程段自己展开、收口
+    // 又折回」。整段重建必须沿用上一帧的折叠段戳。
+    let msgs = folded_turn_messages();
+    let first = sync_with_fold(None, &msgs, &HashSet::new());
+    let key = first
+        .next
+        .folded
+        .first()
+        .map(|stamp| stamp.key.clone())
+        .expect("首帧应记下一段折叠段戳");
+
+    // ① 发送：用户行 + loading 尾泡追加（这一帧还是增量，折叠态冻结）。
+    let mut running = msgs.clone();
+    running.push(message("u2", "user", "再来一轮"));
+    let mut tail = message("a2", "assistant", "再读一个文件。");
+    tail.state = Some(StoredMessageState::Loading);
+    running.push(tail.clone());
+    let during = sync_with_fold(Some(&first.next), &running, &HashSet::new());
+    assert!(during.fold_ops.is_empty(), "流式期间不动折叠态");
+    assert!(during.full_html.is_none(), "追加两行不该整段重建");
+
+    // ② 声明工具调用：工具行插在 loading 尾泡之前（尾泡被挪到末尾）。
+    let mut declared = msgs.clone();
+    declared.push(message("u2", "user", "再来一轮"));
+    let mut t9 = message("t9", "system", "read_file");
+    t9.is_tool = true;
+    t9.tool_call_id = Some("t9".to_string());
+    t9.tool_name = Some("read_file".to_string());
+    declared.push(t9);
+    declared.push(tail);
+
+    let plan = sync_with_fold(Some(&during.next), &declared, &HashSet::new());
+    let html = plan.full_html.expect("前缀被插断 ⇒ 应当走整段重建");
+    assert!(
+        html.contains(&format!("data-tui-fold-key=\"{key}\"")),
+        "整段重建丢了摘要节点"
+    );
+    assert!(
+        html.contains("chat-tui-turn-wrap--folded"),
+        "整段重建丢了成员折叠类（旧折叠段被展开）"
+    );
+    assert_eq!(
+        plan.next.folded, first.next.folded,
+        "折叠段戳必须原样沿用（不是清空重算）"
+    );
+}
+
+#[test]
 fn fold_state_returns_once_the_turn_settles() {
     // 冻结只是延后：本轮收口后新段照样折。
     let msgs = folded_turn_messages();

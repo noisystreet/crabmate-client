@@ -32,6 +32,20 @@ use crate::i18n::{self, Locale};
 use crate::md_code_copy::try_copy_md_code_block;
 use std::collections::HashSet;
 
+/// `<summary>` 点击之后该思考块是否处于展开态。
+///
+/// 入参是 **click 派发时**读到的 `open`：浏览器把 `<details>` 的切换放在事件的
+/// activation behavior 里（派发**结束**之后才执行），所以处理器里读到的恒是切换**前**
+/// 的旧值 —— 翻转要自己算。实测 chromium 与 webkit 一致：连点两次在 click 处理器里
+/// 读到的序列是 `[false, true]`，而 DOM 最终是 `true` → `false`。
+///
+/// 直接当「新状态」用会把 [`think_manually_open`] 记反：**折回**一块思考被记成
+/// 「展开过」，下一次 body 重建（全量重建 / `ReplaceAll`）就把它重新翻开 —— 用户看到
+/// 的是「折叠过的思考块，发一轮新消息后自己又展开了」。
+fn think_open_after_summary_click(pre_open: bool) -> bool {
+    !pre_open
+}
+
 /// 思维链折叠块 summary 点击：记录该 message 的**手动展开状态**（原生 `<details>` 已自行切换，
 /// 此处仅持久化到 [`think_manually_open`]，供后续 body 重建时保持；流式自动展开/结束后收起不受影响）。
 fn try_handle_think_toggle_click(
@@ -58,12 +72,11 @@ fn try_handle_think_toggle_click(
     let Some(message_id) = section.get_attribute("data-tui-msg-id") else {
         return false;
     };
-    // 点击已触发原生 toggle，此刻 `open` 属性反映**新**状态。
-    let now_open = section
-        .query_selector(".chat-tui-think")
-        .ok()
-        .flatten()
-        .is_some_and(|el| el.has_attribute("open"));
+    let Some(details) = section.query_selector(".chat-tui-think").ok().flatten() else {
+        // 结构异常（这一行没有 `<details>`）：点击已被消费，但不猜状态。
+        return true;
+    };
+    let now_open = think_open_after_summary_click(details.has_attribute("open"));
     think_manually_open.update(|set| {
         if now_open {
             set.insert(message_id);
@@ -411,5 +424,19 @@ pub(crate) fn ChatTuiStreamView(
                 action_handlers=action_handlers
             />
         </div>
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::think_open_after_summary_click;
+
+    #[test]
+    fn summary_click_flips_the_pre_toggle_open_state() {
+        // 浏览器在事件 dispatch 结束之后才跑 `<details>` 的切换，所以 click 处理器里读到的
+        // 是**切换前**的状态：折回（pre=true）必须记成「不再手展开」，展开（pre=false）才记。
+        // 这条若写反，折回的思考块会在下一次 body 重建时被重新翻开。
+        assert!(!think_open_after_summary_click(true));
+        assert!(think_open_after_summary_click(false));
     }
 }
