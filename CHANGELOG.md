@@ -59,6 +59,10 @@ On release: move `[Unreleased]` entries into a new version section and tag (e.g.
 
 ### Fixed
 
+- **A folded process run no longer expands itself while a new turn streams.**
+
+- **A collapsed thinking block no longer re-opens by itself on the next turn.**
+
 - **Desktop reads chat deltas at full rate: yield via MessageChannel, not setTimeout.**
 
 - **Desktop turn end rebuilds only the message bodies whose content changed** (#712).

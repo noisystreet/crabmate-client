@@ -492,6 +492,18 @@ struct TranscriptViewState<'a> {
     aborted_anchors: &'a [AbortedTurnAnchor],
 }
 
+/// 兜底整段重建时交给 planner 的「上一帧状态」：**只带折叠段戳**。
+///
+/// 空 `session_id` 保证 `must_full_rebuild` 为真（真的走整段重建），而带上 `folded` 是
+/// 为了让 live 期间的整段重建沿用上一帧的折叠态 —— 否则一次 apply 失败（或结构对不上）
+/// 就会把已折好的过程段全部展开（见 `transcript_sync::frozen_fold_sets`）。
+fn folded_only_prev(mount_state: RwSignal<Option<TuiMountState>>) -> Option<TuiMountState> {
+    mount_state.get_untracked().map(|s| TuiMountState {
+        folded: s.folded,
+        ..TuiMountState::default()
+    })
+}
+
 fn sync_chat_tui_stream_dom(
     chat: ChatSessionSignals,
     display: TuiStreamDisplayOpts,
@@ -543,7 +555,7 @@ fn sync_chat_tui_stream_dom(
                             plan_for_active_session(PlanActiveSessionArgs {
                                 sessions,
                                 active_id: &active_id,
-                                prev: None,
+                                prev: folded_only_prev(mount_state),
                                 overlay,
                                 locale: display.locale,
                                 apply_filters: display.apply_filters,

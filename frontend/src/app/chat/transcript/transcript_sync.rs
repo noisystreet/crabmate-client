@@ -10,7 +10,9 @@ use crate::stream_text_overlay::StreamTextOverlay;
 
 use super::body_chunks::{message_body_chunks, message_body_chunks_cached, tool_live_overlay};
 use super::body_parse_cache::TuiBodyParseCache;
-use super::fold_sync::{FOLDED_WRAP_CLASS, FoldStamp, plan_fold_ops, summary_html_for};
+use super::fold_sync::{
+    FOLDED_WRAP_CLASS, FoldStamp, plan_fold_ops, summary_html_for, summary_html_from_stamp,
+};
 use super::line_markdown::{TuiBodyChunks, TuiBodyPatch, plan_tui_body_patch};
 use super::thinking_block::THINK_SECTION_CLASS;
 use super::tool_process::tool_row_live_fields;
@@ -200,8 +202,60 @@ fn plan_runs(
     plan_folds(turns, &anchors, expanded)
 }
 
+/// 整段重建时内联的折叠段：`(段首 msg_idx → 摘要节点 HTML, 要隐藏的成员 id)`。
+type FoldSets = (HashMap<usize, String>, HashSet<String>);
+
+/// 由 `plan_folds` 的段算出内联折叠所需的两个集合（非 live 路径）。
+fn run_fold_sets(runs: &[FoldRun], locale: Locale) -> FoldSets {
+    let mut summary_at = HashMap::new();
+    let mut folded_ids = HashSet::new();
+    for run in runs {
+        summary_at.insert(run.first_index, summary_html_for(run, locale));
+        if run.folded {
+            folded_ids.extend(run.member_ids.iter().cloned());
+        }
+    }
+    (summary_at, folded_ids)
+}
+
+/// live 期间整段重建用的折叠段：**沿用上一帧的段戳**。
+///
+/// `plan_runs` 在会话里有 Loading 行时按设计返回空（正在跑的那一轮不折），于是整段
+/// 重建照它算会把上一轮折好的段连摘要带 `--folded` 一起丢掉。这条路径真会发生：
+/// 新轮一声明工具调用，`insert_declared_tool` 把工具行 push 进 messages 再把 loading
+/// 尾泡挪到末尾 ⇒ 已挂载前缀被破坏 ⇒ `must_full_rebuild` ⇒ live 期间的整段重建。
+/// 症状是「发一轮新消息，上一轮折好的过程段自己展开、收口又折回」。语义与增量路径的
+/// 「live 期间冻结折叠态」同一个（见 `plan_tui_sync` 里那段注释）。
+///
+/// 段首已不在屏幕上的段戳直接丢掉（消息被过滤 / 会话被清）。
+fn frozen_fold_sets(turns: &[(usize, &StoredMessage)], stamps: &[FoldStamp]) -> FoldSets {
+    let mut summary_at = HashMap::new();
+    let mut folded_ids = HashSet::new();
+    for stamp in stamps {
+        let Some(first_id) = stamp.member_ids.first() else {
+            continue;
+        };
+        let Some(msg_idx) = turns
+            .iter()
+            .find(|(_, m)| m.id == *first_id)
+            .map(|(idx, _)| *idx)
+        else {
+            continue;
+        };
+        summary_at.insert(msg_idx, summary_html_from_stamp(stamp));
+        if stamp.folded {
+            folded_ids.extend(stamp.member_ids.iter().cloned());
+        }
+    }
+    (summary_at, folded_ids)
+}
+
 #[must_use]
-fn build_tui_transcript_html(messages: &[StoredMessage], ctx: &TuiRenderCtx<'_>) -> String {
+fn build_tui_transcript_html(
+    messages: &[StoredMessage],
+    ctx: &TuiRenderCtx<'_>,
+    frozen: &[FoldStamp],
+) -> String {
     let turns = mountable_turns(
         messages,
         ctx.session_id,
@@ -221,25 +275,22 @@ fn build_tui_transcript_html(messages: &[StoredMessage], ctx: &TuiRenderCtx<'_>)
     );
     // 摘要插在段首 wrap **之前**（按 `first_index` 对齐本循环里的 `msg_idx`）。
     // 展开过的段也在这里插摘要（`▾` 态）：摘要行必须一直在，用户才能点它折回。
-    let mut summary_at: HashMap<usize, &FoldRun> = HashMap::new();
-    let mut folded_ids: HashSet<&str> = HashSet::new();
-    for run in &runs {
-        summary_at.insert(run.first_index, run);
-        if run.folded {
-            folded_ids.extend(run.member_ids.iter().map(String::as_str));
-        }
-    }
+    let (summary_at, folded_ids) = if live_id.is_some() {
+        frozen_fold_sets(&turns, frozen)
+    } else {
+        run_fold_sets(&runs, ctx.locale)
+    };
     let mut html = String::new();
     for &(msg_idx, message) in &turns {
-        if let Some(run) = summary_at.get(&msg_idx) {
-            html.push_str(&summary_html_for(run, ctx.locale));
+        if let Some(summary_html) = summary_at.get(&msg_idx) {
+            html.push_str(summary_html);
         }
         let is_live = live_id.as_deref() == Some(message.id.as_str());
         html.push_str(&turn_section_html(TurnSectionArgs {
             message,
             msg_idx,
             is_live,
-            folded: folded_ids.contains(message.id.as_str()),
+            folded: folded_ids.contains(&message.id),
             ctx,
         }));
     }
@@ -280,11 +331,14 @@ fn live_tool_has_details_flag(
 }
 
 /// 全量重建：可挂载回合 / 提交指纹 / 扫描缓存由调用方（本帧已算好的那份）传入。
+///
+/// `frozen` 是上一帧的折叠段戳：live 期间整段重建要沿用它（见 [`frozen_fold_sets`]）。
 fn full_rebuild_plan(
     messages: &[StoredMessage],
     ctx: &TuiRenderCtx<'_>,
     turns: Vec<(usize, &StoredMessage)>,
     memo: ScanMemo,
+    frozen: &[FoldStamp],
 ) -> TuiSyncPlan {
     let live_id = live_message_id(messages, ctx.overlay);
     let committed_key = memo.committed_key;
@@ -308,7 +362,14 @@ fn full_rebuild_plan(
         ctx.fold_expanded,
         ctx.aborted_anchors,
     );
-    let (_, folded) = plan_fold_ops(&[], &runs, ctx.locale);
+    let (_, stamps) = plan_fold_ops(&[], &runs, ctx.locale);
+    // live 期间 `plan_runs` 返回空（正在跑的那一轮不折）⇒ 段戳必须沿用上一帧的冻结态，
+    // 否则整段重建会把已折段丢掉（见 `frozen_fold_sets`）。
+    let folded = if live_id.is_some() {
+        frozen.to_vec()
+    } else {
+        stamps
+    };
     TuiSyncPlan {
         next: TuiMountState {
             session_id: ctx.session_id.to_string(),
@@ -323,7 +384,7 @@ fn full_rebuild_plan(
             body_fingerprints: all_body_fingerprints(&turns),
             scan: Some(memo),
         },
-        full_html: Some(build_tui_transcript_html(messages, ctx)),
+        full_html: Some(build_tui_transcript_html(messages, ctx, frozen)),
         promote_id: None,
         append_sections: Vec::new(),
         refresh_bodies: Vec::new(),
@@ -730,10 +791,10 @@ pub(crate) fn plan_tui_sync(args: PlanTuiSyncArgs<'_>) -> TuiSyncPlan {
     let turns = memo.turns(messages);
     let committed_key = memo.committed_key;
     let Some(mut prev) = prev else {
-        return full_rebuild_plan(messages, &ctx, turns, memo);
+        return full_rebuild_plan(messages, &ctx, turns, memo, &[]);
     };
     if must_full_rebuild(&prev, &turns, session_id) {
-        return full_rebuild_plan(messages, &ctx, turns, memo);
+        return full_rebuild_plan(messages, &ctx, turns, memo, &prev.folded);
     }
     // live body chunks 只解析一次：plan_live_patch 与 next_mount_state 共用，
     // 流式每 token 省去一次对同一 live 消息的重复 markdown/块解析。
