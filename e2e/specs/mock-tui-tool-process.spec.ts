@@ -33,6 +33,16 @@ test("终端流工具过程：一行摘要 + 可展开详情", async ({ page }) 
     timeout: 25_000,
   });
 
+  // 收口后这一轮的两条过程行（commentary + 工具行，`MIN_RUN = 2`）会被折进一条摘要
+  // （#691 ②），成员 wrap 是 `display: none`：先断言折叠态，点开摘要再断言工具行本身。
+  const summary = page
+    .getByTestId("chat-tui-transcript")
+    .locator(".chat-tui-fold-summary");
+  await expect(summary).toHaveCount(1, { timeout: 10_000 });
+  await expect(summary).toHaveAttribute("aria-expanded", "false");
+  await summary.click();
+  await expect(summary).toHaveAttribute("aria-expanded", "true");
+
   const process = page.getByTestId("chat-tui-tool-process");
   await expect(process).toHaveCount(1, { timeout: 10_000 });
   await expect(process).toContainText("读取文件");
