@@ -31,6 +31,7 @@ use crate::storage::ChatSession;
 use crate::stream_text_overlay::StreamTextOverlay;
 use crabmate_tool_card::{DetailSegment, split_detail_segments};
 use std::collections::{HashMap, HashSet};
+use std::sync::Arc;
 
 struct PlanActiveSessionArgs<'a> {
     sessions: &'a [ChatSession],
@@ -217,40 +218,18 @@ fn apply_body_patch(
             applied
         }
         TuiBodyPatch::ThinkBody {
-            body_html,
+            think_append_closed,
+            think_open_plain,
             append_closed,
             open_plain,
-        } => {
-            // 只更新思考段正文（open/summary 稳定，不重渲整个 details）。
-            let Some(think_body) = wrap
-                .query_selector(".chat-tui-body--think .chat-tui-think-body")
-                .ok()
-                .flatten()
-                .and_then(|n| n.dyn_into::<web_sys::HtmlElement>().ok())
-            else {
-                // DOM 尚无思考段（结构已变）→ 交由全量重建
-                return false;
-            };
-            think_body.set_inner_html(&body_html);
-            let Some(body) = find_answer_body(wrap) else {
-                return false;
-            };
-            if append_closed.is_empty() && open_plain.is_none() {
-                // 纯思考流式：正文尚未开始，维持隐藏状态（若有）。
-                return true;
-            }
-            let applied = apply_incremental_tail(
-                &body,
-                &append_closed,
-                open_plain.as_deref(),
-                markdown_render,
-            );
-            if applied {
-                // 同 Incremental：有正文增量即非空，解除隐藏。
-                reconcile_answer_hidden(wrap, false);
-            }
-            applied
-        }
+        } => apply_think_body_patch(
+            wrap,
+            think_append_closed,
+            think_open_plain,
+            append_closed,
+            open_plain,
+            markdown_render,
+        ),
         TuiBodyPatch::ToolRow {
             status,
             status_label,
@@ -263,6 +242,55 @@ fn apply_body_patch(
             apply_tool_row_patch(&body, &status, &status_label, &one_line, detail.as_deref())
         }
     }
+}
+
+/// 思考正文增量：先应用思考尾部（追加冻结块 + 换活跃尾块），再按需应用终答尾部。
+///
+/// 独立成函数以控制 [`apply_body_patch`] 的圈复杂度（lizard CCN ≤ 10）。
+fn apply_think_body_patch(
+    wrap: &web_sys::HtmlElement,
+    think_append_closed: Vec<Arc<String>>,
+    think_open_plain: Option<String>,
+    append_closed: Vec<Arc<String>>,
+    open_plain: Option<String>,
+    markdown_render: bool,
+) -> bool {
+    // 只追加思考段的新冻结块 + 换活跃尾块（open/summary 稳定，不重渲整个 details）。
+    let Some(think_body) = wrap
+        .query_selector(".chat-tui-body--think .chat-tui-think-body")
+        .ok()
+        .flatten()
+        .and_then(|n| n.dyn_into::<web_sys::HtmlElement>().ok())
+    else {
+        // DOM 尚无思考段（结构已变）→ 交由全量重建
+        return false;
+    };
+    if !super::thinking_block::apply_think_body_tail(
+        &think_body,
+        &think_append_closed,
+        think_open_plain.as_deref(),
+        markdown_render,
+    ) {
+        return false;
+    }
+    let Some(body) = find_answer_body(wrap) else {
+        return false;
+    };
+    if append_closed.is_empty() && open_plain.is_none() {
+        // 纯思考流式：正文尚未开始，维持隐藏状态（若有）。
+        return true;
+    }
+    let applied = apply_incremental_tail(
+        &body,
+        &append_closed,
+        open_plain.as_deref(),
+        markdown_render,
+    );
+    if applied {
+        // 同 Incremental：有正文增量即非空，解除隐藏。
+        reconcile_answer_hidden(wrap, false);
+    }
+    applied
 }
 
 fn apply_actions_html(transcript: &web_sys::HtmlElement, message_id: &str, html: &str) -> bool {
@@ -348,9 +376,9 @@ fn apply_tui_body_and_action_patches(
 
 /// plan 是否会写入可能携带工作区图 / `/uploads/` 附图的新 DOM（需要 hydrate 扫描）。
 ///
-/// 流式每 token 的纯文本增量（活跃块更新）与工具行文案不含新 img；全量重建、
-/// 新回合追加、body 重建（ReplaceAll）、携带新闭合块的增量以及思维链正文
-/// 流式重写（markdown 渲染下 `body_html` 可含工作区图）需要扫描。
+/// 流式每 token 的纯文本增量（活跃块 / 思考尾块更新）与工具行文案不含新 img；全量重建、
+/// 新回合追加、body 重建（ReplaceAll）、携带新闭合块的增量以及思考块**新冻结的块**
+/// （markdown 渲染下可含工作区图）需要扫描。
 fn plan_touches_images(plan: &TuiSyncPlan) -> bool {
     if plan.full_html.is_some()
         || !plan.append_sections.is_empty()
@@ -365,13 +393,13 @@ fn plan_touches_images(plan: &TuiSyncPlan) -> bool {
         TuiBodyPatch::ReplaceAll { .. } => true,
         // 新闭合块由 markdown 渲染（可能含 img）；活跃块未闭合不成图
         TuiBodyPatch::Incremental { append_closed, .. } => !append_closed.is_empty(),
-        // ThinkBody 每帧整块重写思维链正文 innerHTML，img 节点会被重建并丢失
-        // hydrate 标记；body_html 含 img 标记时必须重新扫描（纯文本阶段跳过）。
+        // 思考块新冻结的块可能带图（markdown 渲染出的 <img>），要重新扫描；
+        // 活跃尾块是行内文本（`stream_inline_safe_html` 不出图），不必扫。
         TuiBodyPatch::ThinkBody {
-            body_html,
+            think_append_closed,
             append_closed,
             ..
-        } => !append_closed.is_empty() || body_html.contains("<img"),
+        } => !append_closed.is_empty() || !think_append_closed.is_empty(),
         // 工具行只 set_text_content，绝不引入 img
         TuiBodyPatch::ToolRow { .. } => false,
     }
@@ -773,7 +801,8 @@ mod tests {
                 open_plain: None,
             }),
             with_live(TuiBodyPatch::ThinkBody {
-                body_html: "<p>t</p>".to_string(),
+                think_append_closed: vec![],
+                think_open_plain: Some("t".to_string()),
                 append_closed: vec![],
                 open_plain: Some("t".to_string()),
             }),
@@ -813,14 +842,18 @@ mod tests {
                 open_plain: Some("y".to_string()),
             }),
             with_live(TuiBodyPatch::ThinkBody {
-                body_html: "<p>t</p>".to_string(),
+                think_append_closed: vec![],
+                think_open_plain: None,
                 append_closed: vec![Arc::new("<pre><code>t</code></pre>".to_string())],
                 open_plain: None,
             }),
-            // 回归用例：纯思维链流式阶段（append_closed 为空）但 body_html 含图，
-            // 必须扫描——ThinkBody 每帧重写 innerHTML 会丢掉已有 hydrate 标记。
+            // 回归用例：终答侧无增量，但思考块新冻结的块带图 —— 必须扫描（append 出来的
+            // `<img>` 节点的 hydrate 标记只能靠这一趟补上）。
             with_live(TuiBodyPatch::ThinkBody {
-                body_html: "<p><img src=\"/workspace/file/raw?path=a.png\"></p>".to_string(),
+                think_append_closed: vec![Arc::new(
+                    "<p><img src=\"/workspace/file/raw?path=a.png\"></p>".to_string(),
+                )],
+                think_open_plain: None,
                 append_closed: vec![],
                 open_plain: None,
             }),

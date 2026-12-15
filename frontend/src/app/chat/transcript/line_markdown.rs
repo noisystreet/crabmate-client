@@ -56,16 +56,20 @@ fn wrap_closed_html(inner: &str) -> String {
     format!("<div class=\"chat-tui-line chat-tui-line--block msg-md-prose\">{inner}</div>")
 }
 
-fn closed_md_html(src: &str, markdown_render: bool) -> String {
-    let html = if markdown_render {
+fn md_or_plain(src: &str, markdown_render: bool) -> String {
+    if markdown_render {
         to_safe_html(src)
     } else {
         plaintext_to_safe_html(src)
-    };
-    wrap_closed_html(&html)
+    }
 }
 
-fn fence_html(ch: u8, run: usize, lang: &str, body: &str, markdown_render: bool) -> String {
+fn closed_md_html(src: &str, markdown_render: bool) -> String {
+    wrap_closed_html(&md_or_plain(src, markdown_render))
+}
+
+/// 还原围栏源码（`body` 不以换行收束时补一个）。
+fn fenced_source(ch: u8, run: usize, lang: &str, body: &str) -> String {
     let mark = fence_marker_str(ch, run);
     let mut fenced = String::with_capacity(body.len() + lang.len() + mark.len() * 2 + 8);
     fenced.push_str(&mark);
@@ -76,23 +80,57 @@ fn fence_html(ch: u8, run: usize, lang: &str, body: &str, markdown_render: bool)
         fenced.push('\n');
     }
     fenced.push_str(&mark);
-    let html = if markdown_render {
-        to_safe_html(&fenced)
-    } else {
-        plaintext_to_safe_html(&fenced)
-    };
+    fenced
+}
+
+fn fence_html(ch: u8, run: usize, lang: &str, body: &str, markdown_render: bool) -> String {
+    let html = md_or_plain(&fenced_source(ch, run, lang, body), markdown_render);
     format!("<div class=\"chat-tui-line chat-tui-line--fence msg-md-prose\">{html}</div>")
 }
 
-/// 思维链折叠块（`<details>`）渲染数据：`open` 默认展开，`summary_html` 携带 i18n 标签，`body_html` 为已转义思考正文。
+/// 思维链活跃尾块的 DOM 锚点属性（`<span>` 不带 class，故不进 CSS 契约门禁）。
+pub(super) const THINK_TAIL_ATTR: &str = "data-tui-think-tail";
+
+/// 思维链折叠块（`<details>`）渲染数据：`open` 默认折叠，`summary_html` 携带 i18n 标签；
+/// 正文与终答同型**按块**持有（`closed` 已冻结块 + `open_plain` 活跃末块源文本）。
+///
+/// 流式只追加冻结块、只替换活跃尾块（[`TuiBodyPatch::ThinkBody`]）：整段 `to_safe_html`
+/// 每帧重跑会把长思考的渲染变成二次方（#711）。
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ThinkBlock {
     pub open: bool,
     pub summary_html: String,
-    pub body_html: String,
+    /// 已冻结正文块 HTML（扁平，与整段 `to_safe_html` 的输出同序拼接）。
+    pub closed: Vec<Arc<String>>,
+    /// 活跃末块源文本（尚未到块边界）；`None` = 全部已冻结。
+    pub open_plain: Option<String>,
+    /// 解析时的 Markdown 开关（活跃尾块渲染读它）。
+    pub markdown_render: bool,
 }
 
 impl ThinkBlock {
+    /// 活跃尾块的 HTML：`<span data-tui-think-tail>` 内联渲染；`None` 时是空 span（占位稳定，
+    /// 让流式追加的冻结块永远插在它之前）。
+    #[must_use]
+    pub fn tail_html(&self) -> String {
+        let inner = match &self.open_plain {
+            Some(plain) => render_open_active_html(plain, self.markdown_render),
+            None => String::new(),
+        };
+        format!("<span {THINK_TAIL_ATTR}=\"\">{inner}</span>")
+    }
+
+    /// 思考正文完整 HTML（冻结块 + 活跃尾块）；整块重建与 `details` 拼接走这里。
+    #[must_use]
+    pub fn body_html(&self) -> String {
+        let mut out = String::new();
+        for chunk in &self.closed {
+            out.push_str(chunk);
+        }
+        out.push_str(&self.tail_html());
+        out
+    }
+
     /// 完整 `<details>` 元素 HTML（`to_inner_html` 用）。
     #[must_use]
     pub fn to_details_html(&self) -> String {
@@ -101,7 +139,8 @@ impl ThinkBlock {
             "<details class=\"chat-tui-think\"{open_attr}>{}\
              <div class=\"chat-tui-think-body msg-md-prose\">{}</div>\
              </details>",
-            self.summary_html, self.body_html
+            self.summary_html,
+            self.body_html()
         )
     }
 }
@@ -175,10 +214,13 @@ pub enum TuiBodyPatch {
         /// 活跃块源文本（非 HTML）；`None` 表示移除活跃块节点。
         open_plain: Option<String>,
     },
-    /// 思维链流式：只更新 `.chat-tui-think-body` 的 innerHTML（思考正文逐帧变化时不整块替换）；
-    /// 若同帧还有新闭合块/活跃块则一并应用（思维链冻结与终答开头的过渡帧）。
+    /// 思维链流式：冻结块只**追加**、活跃尾块只**替换**（不重渲整个 `.chat-tui-think-body`）；
+    /// 若同帧还有终答侧的新闭合块/活跃块则一并应用（思维链冻结与终答开头的过渡帧）。
     ThinkBody {
-        body_html: String,
+        /// 思考正文新冻结的块（插到尾部锚点之前）。
+        think_append_closed: Vec<Arc<String>>,
+        /// 思考活跃尾块源文本（`None` = 尾块清空，如收尾冻结）。
+        think_open_plain: Option<String>,
         append_closed: Vec<Arc<String>>,
         open_plain: Option<String>,
     },
@@ -192,6 +234,17 @@ pub enum TuiBodyPatch {
     },
 }
 
+/// 冻结块渲染风格。
+///
+/// - [`BlockRenderMode::Answer`]：每块套 `chat-tui-line` 包装，供 DOM 增量追加定位；
+/// - [`BlockRenderMode::Think`]：**扁平**块 HTML（空行不占位、无包装），与整段 `to_safe_html`
+///   的输出逐字一致 —— 思考块的视觉不因改成按块解析而变化（#711）。
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum BlockRenderMode {
+    Answer,
+    Think,
+}
+
 /// 切分状态机 + 已冻结块的 HTML。判定在 [`BlockSplitter`]，这里只负责把块渲染成 HTML。
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(super) struct BlockAbsorbState {
@@ -199,6 +252,7 @@ pub(super) struct BlockAbsorbState {
     /// 已冻结块 HTML（`Arc` 让相邻两帧共享同一份块字符串）。
     pub(super) closed: Vec<Arc<String>>,
     markdown_render: bool,
+    mode: BlockRenderMode,
     /// 复用缓冲：每行产出的块先落这里，避免每行分配一次 `Vec`。
     ///
     /// **不变量**：只在 `absorb_complete_line` / `seal_for_finalize` 内部非空，返回前必被 drain ——
@@ -207,11 +261,12 @@ pub(super) struct BlockAbsorbState {
 }
 
 impl BlockAbsorbState {
-    pub(super) fn new(markdown_render: bool) -> Self {
+    pub(super) fn new(markdown_render: bool, mode: BlockRenderMode) -> Self {
         Self {
             splitter: BlockSplitter::default(),
             closed: Vec::new(),
             markdown_render,
+            mode,
             scratch: Vec::new(),
         }
     }
@@ -222,9 +277,18 @@ impl BlockAbsorbState {
             return;
         }
         let markdown_render = self.markdown_render;
+        let think = self.mode == BlockRenderMode::Think;
         for block in self.scratch.drain(..) {
-            self.closed
-                .push(Arc::new(render_sealed(&block, markdown_render)));
+            let html = if think {
+                render_sealed_think(&block, markdown_render)
+            } else {
+                render_sealed(&block, markdown_render)
+            };
+            // 思维链的空行不占位（与整段 `to_safe_html` 一致）→ 空串块不进 `closed`。
+            if html.is_empty() {
+                continue;
+            }
+            self.closed.push(Arc::new(html));
         }
     }
 
@@ -245,7 +309,7 @@ impl BlockAbsorbState {
     }
 }
 
-/// 切分产出的块 → HTML（「规则」落脚到「标记」的唯一一处）。
+/// 切分产出的块 → 终答 HTML（「规则」落脚到「标记」的唯一一处）。
 ///
 /// 保持自由函数而不是方法：`render_scratch_into_closed` 在 `self.scratch.drain(..)`
 /// 期间同时借用 `self.closed`（字段级分离借用），改成 `&mut self` 方法会立刻借用冲突。
@@ -259,6 +323,20 @@ fn render_sealed(block: &SealedBlock, markdown_render: bool) -> String {
             lang,
             body,
         } => fence_html(*ch, *run, lang, body, markdown_render),
+    }
+}
+
+/// 切分产出的块 → 思维链 HTML：**不加**包装、空行不占位，与整段 `to_safe_html` 输出逐字一致。
+fn render_sealed_think(block: &SealedBlock, markdown_render: bool) -> String {
+    match block {
+        SealedBlock::Blank => String::new(),
+        SealedBlock::Markdown(src) => md_or_plain(src, markdown_render),
+        SealedBlock::Fence {
+            ch,
+            run,
+            lang,
+            body,
+        } => md_or_plain(&fenced_source(*ch, *run, lang, body), markdown_render),
     }
 }
 
@@ -287,7 +365,7 @@ pub fn parse_tui_body_chunks_with(
         (&raw[..last], Some(raw[last]))
     };
 
-    let mut state = BlockAbsorbState::new(markdown_render);
+    let mut state = BlockAbsorbState::new(markdown_render, BlockRenderMode::Answer);
     for line in complete {
         state.absorb_complete_line(line);
     }
@@ -313,8 +391,9 @@ pub fn parse_tui_body_chunks_with(
 /// 对比上一帧 closed 前缀：可增量则 append，否则整段替换。
 ///
 /// Incremental / ThinkBody 不携带 `markdown_render`；应用侧从 [`TuiBodyChunks::markdown_render`]（`next`）读取。
-/// 思维链：`open` 与 `summary_html` 稳定时，正文变化走定向 [`TuiBodyPatch::ThinkBody`]（不整块替换）；
-/// `open` 翻转（回合结束收起）等结构变化仍整段替换。
+/// 思维链：`open` 与 `summary_html` 稳定、冻结块是上一帧的前缀时，正文变化走定向
+/// [`TuiBodyPatch::ThinkBody`]（只追加冻结块 + 换活跃尾块，**不**整块重渲）；`open` 翻转
+/// （回合结束收起）、思考出现/消失、冻结块被改写等结构变化仍整段替换。
 #[must_use]
 pub fn plan_tui_body_patch(prev: Option<&TuiBodyChunks>, next: &TuiBodyChunks) -> TuiBodyPatch {
     let Some(prev) = prev else {
@@ -322,34 +401,83 @@ pub fn plan_tui_body_patch(prev: Option<&TuiBodyChunks>, next: &TuiBodyChunks) -
             chunks: next.clone(),
         };
     };
-    let think_head_match = match (&prev.think, &next.think) {
+    if !answer_tail_is_incremental(prev, next)
+        || !think_head_match(prev.think.as_ref(), next.think.as_ref())
+    {
+        return TuiBodyPatch::ReplaceAll {
+            chunks: next.clone(),
+        };
+    }
+    let append_closed = next.closed[prev.closed.len()..].to_vec();
+    let open_plain = next.open_plain.clone();
+    match (prev.think.as_ref(), next.think.as_ref()) {
+        (Some(prev_think), Some(next_think)) => think_body_patch(ThinkBodyPatchArgs {
+            prev: prev_think,
+            next: next_think,
+            chunks: next,
+            append_closed,
+            open_plain,
+        }),
+        // (None, None) = 没有思考块；思考出现/消失已被 `think_head_match` 拦成 ReplaceAll。
+        _ => TuiBodyPatch::Incremental {
+            append_closed,
+            open_plain,
+        },
+    }
+}
+
+/// 终答侧可增量：开关未翻转且 `prev.closed` 是 `next.closed` 的前缀。
+fn answer_tail_is_incremental(prev: &TuiBodyChunks, next: &TuiBodyChunks) -> bool {
+    next.markdown_render == prev.markdown_render
+        && next.closed.len() >= prev.closed.len()
+        && next.closed[..prev.closed.len()] == prev.closed[..]
+}
+
+/// 思考折叠块的「头」（`open` / `summary_html`）未变 → 正文可定向更新。
+fn think_head_match(prev: Option<&ThinkBlock>, next: Option<&ThinkBlock>) -> bool {
+    match (prev, next) {
         (Some(p), Some(n)) => p.open == n.open && p.summary_html == n.summary_html,
         (None, None) => true,
         _ => false,
-    };
-    if next.markdown_render == prev.markdown_render
-        && think_head_match
-        && next.closed.len() >= prev.closed.len()
-        && next.closed[..prev.closed.len()] == prev.closed[..]
+    }
+}
+
+/// [`plan_tui_body_patch`] 的思维链入参袋（避免形参超 frontend clippy 上限）。
+struct ThinkBodyPatchArgs<'a> {
+    prev: &'a ThinkBlock,
+    next: &'a ThinkBlock,
+    chunks: &'a TuiBodyChunks,
+    append_closed: Vec<Arc<String>>,
+    open_plain: Option<String>,
+}
+
+/// 思考正文增量：冻结块前缀一致则只追加 + 换尾块；被改写则整段重建。
+fn think_body_patch(args: ThinkBodyPatchArgs<'_>) -> TuiBodyPatch {
+    let ThinkBodyPatchArgs {
+        prev,
+        next,
+        chunks,
+        append_closed,
+        open_plain,
+    } = args;
+    if prev.closed.len() > next.closed.len() || next.closed[..prev.closed.len()] != prev.closed[..]
     {
-        let append_closed = next.closed[prev.closed.len()..].to_vec();
-        let open_plain = next.open_plain.clone();
-        let think_body_changed =
-            prev.think.as_ref().map(|t| &t.body_html) != next.think.as_ref().map(|t| &t.body_html);
-        if think_body_changed && let Some(think) = &next.think {
-            return TuiBodyPatch::ThinkBody {
-                body_html: think.body_html.clone(),
-                append_closed,
-                open_plain,
-            };
-        }
+        return TuiBodyPatch::ReplaceAll {
+            chunks: chunks.clone(),
+        };
+    }
+    let think_append_closed = next.closed[prev.closed.len()..].to_vec();
+    if think_append_closed.is_empty() && prev.open_plain == next.open_plain {
         return TuiBodyPatch::Incremental {
             append_closed,
             open_plain,
         };
     }
-    TuiBodyPatch::ReplaceAll {
-        chunks: next.clone(),
+    TuiBodyPatch::ThinkBody {
+        think_append_closed,
+        think_open_plain: next.open_plain.clone(),
+        append_closed,
+        open_plain,
     }
 }
 

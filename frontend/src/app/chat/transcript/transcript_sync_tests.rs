@@ -607,11 +607,15 @@ fn reasoning_streaming_uses_think_body_patch_not_replace_all() {
     let live = plan2.live.expect("live patch");
     match live.patch {
         TuiBodyPatch::ThinkBody {
-            body_html,
+            think_append_closed,
+            think_open_plain,
             append_closed,
             open_plain,
         } => {
-            assert!(body_html.contains("第二步"), "got {body_html}");
+            // 单行思考（无空行）→ 没有新冻结块，只换活跃尾块。
+            assert!(think_append_closed.is_empty());
+            let tail = think_open_plain.unwrap_or_default();
+            assert!(tail.contains("第二步"), "got {tail}");
             assert!(append_closed.is_empty());
             assert_eq!(open_plain, None);
         }
