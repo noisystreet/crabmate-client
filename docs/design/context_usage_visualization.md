@@ -73,7 +73,9 @@
 
 - 保持 `<span class="status-chip status-chip-context">` 的视觉不变；
 - 增加 `on:click`（置位页面信号）、`role="button"`、`tabindex="0"`、`on:keydown`（Enter / Space 触发，关闭时 Esc 返回）；
-- 保留原 tooltip，并追加「点击查看用量明细」文案（走 i18n）。
+- 悬停文案只留一句「点击查看详细用量」（走 i18n）：`used / max_input` 的构成、灰段 / brand 段、
+  峰值水位这些口径已在页面里（图例 + 旁注），原先整段塞进 tooltip 会盖住界面，还会被当
+  `aria-label` 逐字念出来。
 
 > 备选：把根节点从 `<span>` 换成 `<button>`。需先核对 `status.css` 里 `.status-chip` 系列的 `button` 默认样式重置，避免布局偏移；若成本高则用 `role="button"` 方案。
 

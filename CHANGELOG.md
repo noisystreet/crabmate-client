@@ -111,6 +111,8 @@ On release: move `[Unreleased]` entries into a new version section and tag (e.g.
 
 ### Changed
 
+- **The status-bar conversation chip's tooltip is now just "click for details".**
+
 - **`composer_stream` and `composer_wires` move under `chat/composer` as `stream` and `wires`.**
 
 - **The transcript and hydrate modules drop their `tui_` / `*_hydrate` prefixes.**
