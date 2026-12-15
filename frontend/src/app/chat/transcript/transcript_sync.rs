@@ -10,76 +10,17 @@ use crate::stream_text_overlay::StreamTextOverlay;
 
 use super::body_chunks::{message_body_chunks, message_body_chunks_cached, tool_live_overlay};
 use super::body_parse_cache::TuiBodyParseCache;
-use super::fold_sync::{FOLDED_WRAP_CLASS, FoldOp, FoldStamp, plan_fold_ops, summary_html_for};
+use super::fold_sync::{FOLDED_WRAP_CLASS, FoldStamp, plan_fold_ops, summary_html_for};
 use super::line_markdown::{TuiBodyChunks, TuiBodyPatch, plan_tui_body_patch};
 use super::thinking_block::THINK_SECTION_CLASS;
 use super::tool_process::tool_row_live_fields;
 use crate::domain::transcript_fold::{AbortedTurnAnchor, FoldRun, plan_folds};
-use crate::visible_messages::tui_should_render_message;
 
-/// 可挂载回合（跳过空助手壳；保留原始下标供操作条）。
-fn mountable_turns<'a>(
-    messages: &'a [StoredMessage],
-    session_id: &str,
-    overlay: Option<&StreamTextOverlay>,
-    show_turn_context_inject: bool,
-) -> Vec<(usize, &'a StoredMessage)> {
-    messages
-        .iter()
-        .enumerate()
-        .filter(|(_, m)| {
-            tui_should_render_message(m, messages, session_id, overlay, show_turn_context_inject)
-        })
-        .collect()
-}
-
-/// 上一帧挂载状态。
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
-pub(crate) struct TuiMountState {
-    pub session_id: String,
-    /// 已挂载回合 id（顺序与 DOM 一致）。
-    pub mounted_ids: Vec<String>,
-    pub committed_key: u64,
-    pub live_id: Option<String>,
-    pub live_body: Option<TuiBodyChunks>,
-    /// live 终答的增量解析缓存（已冻结块不重跑 Markdown）；随 session / live id 失效。
-    pub live_parse: Option<TuiBodyParseCache>,
-    /// live 工具行是否已挂载 details（用于决定 ToolRow vs ReplaceAll）。
-    pub live_tool_has_details: Option<bool>,
-    /// 上一帧已渲染的折叠段（差量同步的基准；`plan_fold_ops` 用它算最小操作集）。
-    pub folded: Vec<FoldStamp>,
-}
-
-/// 一次 Effect 的 DOM 计划（可组合：先 promote/append，再 live / refresh patch）。
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub(crate) struct TuiSyncPlan {
-    pub next: TuiMountState,
-    /// 非空则整段替换 transcript，忽略其余局部字段。
-    pub full_html: Option<String>,
-    pub promote_id: Option<String>,
-    pub append_sections: Vec<String>,
-    /// 同结构下刷新已挂载回合 body（不拆 section）。
-    pub refresh_bodies: Vec<LiveBodyPlan>,
-    /// 刷新回合下方操作条（状态变化：loading→done / error）。
-    pub refresh_actions: Vec<TurnActionsPlan>,
-    pub live: Option<LiveBodyPlan>,
-    /// 过程段折叠的增量操作（在 promote/append 之后、body patch 之前应用）。
-    pub fold_ops: Vec<FoldOp>,
-}
-
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub(crate) struct LiveBodyPlan {
-    pub message_id: String,
-    pub patch: TuiBodyPatch,
-    /// Incremental 应用时读取（与 [`TuiBodyChunks::markdown_render`] 同源，不放在 patch 里重复）。
-    pub markdown_render: bool,
-}
-
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub(crate) struct TurnActionsPlan {
-    pub message_id: String,
-    pub html: String,
-}
+pub(crate) use super::mount_state::{LiveBodyPlan, TuiMountState, TuiSyncPlan, TurnActionsPlan};
+use super::mount_state::{
+    ScanMemo, all_body_fingerprints, carried_body_fingerprints, certified_fingerprints,
+    message_body_fingerprint, mountable_turns, scan_shape_key, scan_turns,
+};
 
 /// 工具名 / 卡片名写在过程行内；不重复角色标签（对齐气泡）。
 fn tui_role_label(message: &StoredMessage, locale: Locale) -> String {
@@ -136,38 +77,6 @@ pub(crate) fn live_message_id(
                 .is_some_and(StoredMessageState::is_loading)
         })
         .map(|message| message.id.clone())
-}
-
-#[must_use]
-pub(crate) fn committed_fingerprint(
-    mountable: &[(usize, &StoredMessage)],
-    live_id: Option<&str>,
-) -> u64 {
-    let mut fingerprint = mountable.len() as u64;
-    for (_, message) in mountable {
-        if live_id.is_some_and(|id| id == message.id) {
-            continue;
-        }
-        fingerprint = fingerprint.wrapping_mul(41);
-        fingerprint = fingerprint.wrapping_add(message.id.len() as u64);
-        fingerprint = fingerprint.wrapping_add(message.text.len() as u64);
-        fingerprint = fingerprint.wrapping_add(message.reasoning_text.len() as u64);
-        fingerprint = fingerprint.wrapping_add(u64::from(message.is_tool));
-        fingerprint = fingerprint.wrapping_add(message.image_urls.len() as u64);
-        for url in &message.image_urls {
-            fingerprint = fingerprint.wrapping_add(url.len() as u64);
-            for ch in url.bytes() {
-                fingerprint = fingerprint.wrapping_mul(31).wrapping_add(u64::from(ch));
-            }
-        }
-        if let Some(state) = &message.state {
-            fingerprint = fingerprint.wrapping_add(state.to_wire().len() as u64);
-        }
-        for ch in message.id.bytes() {
-            fingerprint = fingerprint.wrapping_mul(31).wrapping_add(u64::from(ch));
-        }
-    }
-    fingerprint
 }
 
 struct TurnSectionArgs<'a> {
@@ -370,15 +279,15 @@ fn live_tool_has_details_flag(
     Some(tool_row_live_fields(message, locale, live, None).wants_details())
 }
 
-fn full_rebuild_plan(messages: &[StoredMessage], ctx: &TuiRenderCtx<'_>) -> TuiSyncPlan {
-    let turns = mountable_turns(
-        messages,
-        ctx.session_id,
-        ctx.overlay,
-        ctx.show_turn_context_inject,
-    );
+/// 全量重建：可挂载回合 / 提交指纹 / 扫描缓存由调用方（本帧已算好的那份）传入。
+fn full_rebuild_plan(
+    messages: &[StoredMessage],
+    ctx: &TuiRenderCtx<'_>,
+    turns: Vec<(usize, &StoredMessage)>,
+    memo: ScanMemo,
+) -> TuiSyncPlan {
     let live_id = live_message_id(messages, ctx.overlay);
-    let committed_key = committed_fingerprint(&turns, live_id.as_deref());
+    let committed_key = memo.committed_key;
     let mounted_ids: Vec<String> = turns.iter().map(|(_, m)| m.id.clone()).collect();
     let mut live_parse = None;
     let live_body = live_id.as_ref().and_then(|id| {
@@ -410,6 +319,9 @@ fn full_rebuild_plan(messages: &[StoredMessage], ctx: &TuiRenderCtx<'_>) -> TuiS
             live_parse,
             live_tool_has_details,
             folded,
+            // 全量重建把每个挂载回合的 body 都按当前内容重写了一遍 → 逐条认证。
+            body_fingerprints: all_body_fingerprints(&turns),
+            scan: Some(memo),
         },
         full_html: Some(build_tui_transcript_html(messages, ctx)),
         promote_id: None,
@@ -606,16 +518,28 @@ fn plan_live_patch(
     plan_promote_body_patch(prev, messages, promote_id?, ctx)
 }
 
+/// 同结构帧里要重建 body 的回合（#712）。
+///
+/// 只挑**已挂载**、且指纹对不上上一帧认证值的消息：内容是同一份就跳过 —— 此前这里对
+/// **全部**历史消息 `ReplaceAll`，历史每轮的终答与思维链都要重跑 Markdown 净化。
 fn plan_refresh_bodies(
+    prev: &TuiMountState,
     messages: &[StoredMessage],
     live_id: Option<&str>,
     promote_id: Option<&str>,
     ctx: &TuiRenderCtx<'_>,
 ) -> Vec<LiveBodyPlan> {
+    let mounted: HashSet<&str> = prev.mounted_ids.iter().map(String::as_str).collect();
+    let certified = certified_fingerprints(prev);
     messages
         .iter()
+        // 没挂载的消息在 DOM 里没有 wrap（重建会白跑一次并回落到全量重建）。
+        .filter(|message| mounted.contains(message.id.as_str()))
         .filter(|message| live_id != Some(message.id.as_str()))
         .filter(|message| promote_id != Some(message.id.as_str()))
+        .filter(|message| {
+            certified.get(message.id.as_str()) != Some(&message_body_fingerprint(message))
+        })
         .map(|message| {
             let chunks = message_body_chunks(message, ctx);
             let md = chunks.markdown_render;
@@ -650,6 +574,10 @@ struct NextMountStateArgs<'a> {
     live_chunks: Option<TuiBodyChunks>,
     live_parse: Option<TuiBodyParseCache>,
     folded: Vec<FoldStamp>,
+    /// 逐回合 body 指纹（#712；`None` = 未认证）。
+    body_fingerprints: Vec<Option<u64>>,
+    /// 本帧扫描结果（#712；下一帧据此短路）。
+    scan: Option<ScanMemo>,
     ctx: &'a TuiRenderCtx<'a>,
 }
 
@@ -662,6 +590,8 @@ fn next_mount_state(args: NextMountStateArgs<'_>) -> TuiMountState {
         live_chunks,
         live_parse,
         folded,
+        body_fingerprints,
+        scan,
         ctx,
     } = args;
     // live chunks 由调用方算好传入（与 plan_live_patch 共用一次解析）；
@@ -689,6 +619,8 @@ fn next_mount_state(args: NextMountStateArgs<'_>) -> TuiMountState {
         live_parse,
         live_tool_has_details,
         folded,
+        body_fingerprints,
+        scan,
     }
 }
 
@@ -761,7 +693,7 @@ pub(crate) fn plan_tui_sync(args: PlanTuiSyncArgs<'_>) -> TuiSyncPlan {
         fold_expanded,
         aborted_anchors,
     } = args;
-    let turns = mountable_turns(messages, session_id, overlay, show_turn_context_inject);
+    let live_id = live_message_id(messages, overlay);
     let ctx = TuiRenderCtx {
         session_id,
         overlay,
@@ -777,15 +709,32 @@ pub(crate) fn plan_tui_sync(args: PlanTuiSyncArgs<'_>) -> TuiSyncPlan {
         fold_expanded,
         aborted_anchors,
     };
+    // 每帧扫描（`mountable_turns` + `committed_fingerprint`）命中形状键就短路（#712）：
+    // 流式帧只动 live 正文，而形状键只读长度 / 标志 / 状态 → 键不变。
+    let shape = scan_shape_key(
+        messages,
+        session_id,
+        overlay,
+        show_turn_context_inject,
+        live_id.as_deref(),
+    );
+    let memo = scan_turns(
+        prev.as_ref().and_then(|p| p.scan.as_ref()),
+        shape,
+        messages,
+        session_id,
+        overlay,
+        show_turn_context_inject,
+        live_id.as_deref(),
+    );
+    let turns = memo.turns(messages);
+    let committed_key = memo.committed_key;
     let Some(mut prev) = prev else {
-        return full_rebuild_plan(messages, &ctx);
+        return full_rebuild_plan(messages, &ctx, turns, memo);
     };
     if must_full_rebuild(&prev, &turns, session_id) {
-        return full_rebuild_plan(messages, &ctx);
+        return full_rebuild_plan(messages, &ctx, turns, memo);
     }
-
-    let live_id = live_message_id(messages, overlay);
-    let committed_key = committed_fingerprint(&turns, live_id.as_deref());
     // live body chunks 只解析一次：plan_live_patch 与 next_mount_state 共用，
     // 流式每 token 省去一次对同一 live 消息的重复 markdown/块解析。
     // 缓存按值持有（调用方已拥有上一帧状态），同一 live 消息原位复用，只吸收新增行；
@@ -818,12 +767,13 @@ pub(crate) fn plan_tui_sync(args: PlanTuiSyncArgs<'_>) -> TuiSyncPlan {
     };
     // 注意：`live_unchanged` **不能**把 `fold_ops` 纳入 —— 那个分支返回的计划本身就带
     // `fold_ops`，DOM 仍会应用它。若在这里因折叠变化而放行，就会掉进下面 `same_ids` 分支的
-    // `plan_refresh_bodies`（对**全部**消息 ReplaceAll：重跑 Markdown、撤图片 blob），即
-    // 「点一下摘要重建整列气泡」。
+    // `plan_refresh_bodies`（+ 图片 blob 回收 / hydrate 重扫），即「点一下摘要白跑一趟」。
+    // #712 起 refresh 只重建内容真的变了的消息，折叠变化自然落到空集 —— 但放行仍要付那两步
+    // 判定与 `plan_touches_images`，所以照旧不放行。
     let live_unchanged =
         structural_noop && prev.committed_key == committed_key && prev.live_id == live_id;
     let live_parse = take_live_parse(&mut prev, live_id.as_deref());
-    let next = next_mount_state(NextMountStateArgs {
+    let mut next = next_mount_state(NextMountStateArgs {
         turns: &turns,
         messages,
         live_id: live_id.clone(),
@@ -831,6 +781,9 @@ pub(crate) fn plan_tui_sync(args: PlanTuiSyncArgs<'_>) -> TuiSyncPlan {
         live_chunks,
         live_parse,
         folded,
+        // 默认只继承「指纹对得上」的认证（#712）；下面的 refresh 分支会整体重认证。
+        body_fingerprints: carried_body_fingerprints(&prev, &turns),
+        scan: Some(memo),
         ctx: &ctx,
     });
 
@@ -848,8 +801,15 @@ pub(crate) fn plan_tui_sync(args: PlanTuiSyncArgs<'_>) -> TuiSyncPlan {
     }
 
     if same_ids && append_sections.is_empty() {
-        let refresh_bodies =
-            plan_refresh_bodies(messages, live_id.as_deref(), promote_id.as_deref(), &ctx);
+        // 这一帧的 DOM 就是当前内容（重建的 + 没变的都在内）→ 逐条重新认证。
+        next.body_fingerprints = all_body_fingerprints(&turns);
+        let refresh_bodies = plan_refresh_bodies(
+            &prev,
+            messages,
+            live_id.as_deref(),
+            promote_id.as_deref(),
+            &ctx,
+        );
         let mut refresh_actions = plan_refresh_actions(messages, live_id.as_deref(), locale);
         refresh_actions.extend(actions_for_promote(messages, promote_id.as_deref(), locale));
         return TuiSyncPlan {
@@ -884,3 +844,7 @@ mod tests;
 #[cfg(test)]
 #[path = "transcript_fold_tests.rs"]
 mod fold_tests;
+
+#[cfg(test)]
+#[path = "transcript_scan_tests.rs"]
+mod scan_tests;

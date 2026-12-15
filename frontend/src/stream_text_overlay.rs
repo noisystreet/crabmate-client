@@ -322,31 +322,83 @@ pub fn message_think_answer_for_display_including_stream_overlay(
     message_think_answer_for_display_ex(m, locale, apply_assistant_display_filters)
 }
 
-/// 持久化前把 overlay 合并进克隆列表，避免落盘缺尾段。
+/// 持久化快照：借用会话列表，**只**克隆被 overlay 命中的那一个会话（#712）。
+///
+/// 此前这里直接 `sessions.to_vec()` —— 每次防抖落盘都把整个会话列表（含全部正文）深拷贝
+/// 一遍，而真正要改的只有一条消息。现在命中的那条克隆后原地替换，其余逐条借用；
+/// 序列化形状与旧的全量克隆**逐字相同**。
+#[derive(Debug)]
+pub struct SessionsSnapshotWithOverlay<'a> {
+    sessions: &'a [ChatSession],
+    /// 命中 overlay 的那条：会话下标 + 合并后的克隆。
+    merged: Option<(usize, ChatSession)>,
+}
+
+impl<'a> SessionsSnapshotWithOverlay<'a> {
+    /// 第 `index` 条：命中 overlay 的返回合并后的克隆，其余原样借用。
+    #[must_use]
+    pub fn session(&self, index: usize) -> Option<&ChatSession> {
+        if let Some((hit, session)) = &self.merged
+            && *hit == index
+        {
+            return Some(session);
+        }
+        self.sessions.get(index)
+    }
+}
+
+impl serde::Serialize for SessionsSnapshotWithOverlay<'_> {
+    fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        use serde::ser::SerializeSeq;
+        let mut seq = serializer.serialize_seq(Some(self.sessions.len()))?;
+        for index in 0..self.sessions.len() {
+            if let Some(session) = self.session(index) {
+                seq.serialize_element(session)?;
+            }
+        }
+        seq.end()
+    }
+}
+
+/// 持久化前把 overlay 合并进快照（只克隆命中的会话），避免落盘缺尾段。
 #[must_use]
-pub fn sessions_snapshot_with_stream_overlay_merged(
-    sessions: &[ChatSession],
+pub fn sessions_snapshot_with_stream_overlay_merged<'a>(
+    sessions: &'a [ChatSession],
     overlay: Option<&StreamTextOverlay>,
-) -> Vec<ChatSession> {
-    let mut out = sessions.to_vec();
-    let Some(o) = overlay else {
-        return out;
-    };
-    let Some(s) = out.iter_mut().find(|session| session.id == o.session_id) else {
-        return out;
-    };
-    let Some(m) = s.messages.iter_mut().find(|msg| msg.id == o.message_id) else {
-        return out;
-    };
-    if m.role == "assistant" && !m.is_tool {
-        if m.state.as_ref().is_some_and(|st| st.is_loading()) && !m.text.trim().is_empty() {
-            m.reasoning_text.push_str(&o.reasoning);
+) -> SessionsSnapshotWithOverlay<'a> {
+    SessionsSnapshotWithOverlay {
+        sessions,
+        merged: overlay.and_then(|o| merged_overlay_session(sessions, o)),
+    }
+}
+
+/// overlay 命中的会话：克隆一份、把增量合并进目标消息（未命中 → `None`，快照即原列表）。
+fn merged_overlay_session(
+    sessions: &[ChatSession],
+    overlay: &StreamTextOverlay,
+) -> Option<(usize, ChatSession)> {
+    let index = sessions
+        .iter()
+        .position(|session| session.id == overlay.session_id)?;
+    let mut session = sessions[index].clone();
+    let message = session
+        .messages
+        .iter_mut()
+        .find(|msg| msg.id == overlay.message_id)?;
+    if message.role == "assistant" && !message.is_tool {
+        if message.state.as_ref().is_some_and(|st| st.is_loading())
+            && !message.text.trim().is_empty()
+        {
+            message.reasoning_text.push_str(&overlay.reasoning);
         } else {
-            merge_overlay_answer_into_stored(&mut m.text, o.answer.as_str());
-            merge_overlay_reasoning_into_stored(&mut m.reasoning_text, o.reasoning.as_str());
+            merge_overlay_answer_into_stored(&mut message.text, overlay.answer.as_str());
+            merge_overlay_reasoning_into_stored(
+                &mut message.reasoning_text,
+                overlay.reasoning.as_str(),
+            );
         }
     }
-    out
+    Some((index, session))
 }
 
 #[cfg(test)]
@@ -574,7 +626,10 @@ mod tests {
         };
         let merged =
             sessions_snapshot_with_stream_overlay_merged(std::slice::from_ref(&session), Some(&o));
-        assert_eq!(merged[0].messages[0].text, "base+delta");
+        assert_eq!(
+            merged.session(0).expect("merged session").messages[0].text,
+            "base+delta"
+        );
     }
 
     #[test]
@@ -614,7 +669,68 @@ mod tests {
         };
         let merged =
             sessions_snapshot_with_stream_overlay_merged(std::slice::from_ref(&session), Some(&o));
-        assert_eq!(merged[0].messages[0].text, "x");
+        assert_eq!(
+            merged.session(0).expect("merged session").messages[0].text,
+            "x"
+        );
         assert_eq!(session.messages[0].text, "");
+    }
+
+    #[test]
+    fn snapshot_serializes_hit_session_replaced_and_others_borrowed() {
+        // #712：快照只克隆被 overlay 命中的那条会话。序列化出来的数组必须长度一致、顺序不变、
+        // 命中项原地换成合并后的克隆，其余逐字不变（= 旧的全量克隆语义）。
+        let mk = |id: &str, text: &str| ChatSession {
+            id: id.into(),
+            layout_schema_version: crate::storage::CURRENT_LAYOUT_SCHEMA_VERSION,
+            title: "t".into(),
+            draft: String::new(),
+            messages: vec![StoredMessage {
+                id: format!("{id}-m1"),
+                role: "assistant".into(),
+                text: text.into(),
+                reasoning_text: String::new(),
+                image_urls: vec![],
+                state: None,
+                is_tool: false,
+                tool_call_id: None,
+                tool_name: None,
+                created_at: 0,
+            }],
+            updated_at: 0,
+            pinned: false,
+            starred: false,
+            server_conversation_id: None,
+            server_revision: None,
+            workspace_root: None,
+            history_total: None,
+            history_window_start: None,
+            history_has_older: None,
+        };
+        let sessions = vec![mk("s0", "第一"), mk("s1", "第二")];
+        let o = StreamTextOverlay {
+            session_id: "s1".into(),
+            message_id: "s1-m1".into(),
+            answer: "+尾".into(),
+            reasoning: String::new(),
+        };
+        let snapshot = sessions_snapshot_with_stream_overlay_merged(&sessions, Some(&o));
+        assert_eq!(
+            snapshot.session(1).expect("hit").messages[0].text,
+            "第二+尾"
+        );
+        assert_eq!(
+            snapshot.session(0).expect("untouched").messages[0].text,
+            "第一"
+        );
+        let value = serde_json::to_value(&snapshot).expect("snapshot serializes");
+        let arr = value.as_array().expect("array");
+        assert_eq!(arr.len(), 2);
+        assert_eq!(arr[0]["id"], "s0");
+        assert_eq!(arr[1]["messages"][0]["text"], "第二+尾");
+
+        // 没有 overlay / 未命中：快照逐条借用原列表，不克隆。
+        let plain = sessions_snapshot_with_stream_overlay_merged(&sessions, None);
+        assert!(std::ptr::eq(plain.session(0).expect("first"), &sessions[0]));
     }
 }

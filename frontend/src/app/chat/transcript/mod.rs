@@ -22,6 +22,7 @@ mod body_parse_cache;
 mod diff_render;
 mod fold_sync;
 pub(super) mod line_markdown;
+mod mount_state;
 pub(super) mod stream_dom_sync;
 pub(super) mod stream_view;
 mod thinking_block;

@@ -7,6 +7,9 @@
 
 use super::*;
 use crate::storage::StoredMessageState;
+// `FoldOp` 原先是经 `transcript_sync` 的 `use` 进来的；#712 把计划类型搬去 `mount_state` 后
+// 这里改为直接引（`fold_sync` 是 `transcript` 组的兄弟模块）。
+use super::super::fold_sync::FoldOp;
 
 fn message(id: &str, role: &str, text: &str) -> StoredMessage {
     StoredMessage {

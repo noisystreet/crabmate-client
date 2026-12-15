@@ -2,6 +2,8 @@ use super::*;
 use crate::storage::StoredMessageState;
 use crate::stream_text_overlay::StreamTextOverlay;
 use std::collections::{HashMap, HashSet};
+// #712：`committed_fingerprint` 随帧扫描搬到 `mount_state`，这里直接引（只有测试在用它）。
+use super::super::mount_state::committed_fingerprint;
 
 fn sync(
     prev: Option<&TuiMountState>,
