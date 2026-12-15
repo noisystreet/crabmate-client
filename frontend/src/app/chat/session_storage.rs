@@ -37,14 +37,14 @@ pub(crate) fn persist_chat_sessions_at_stream_end(chat: ChatSessionSignals, loc:
         return;
     }
     let list = chat.sessions.get_untracked();
-    let merged = sessions_snapshot_with_stream_overlay_merged(
-        list.as_slice(),
-        chat.stream_text_overlay.get_untracked().as_ref(),
-    );
+    let overlay = chat.stream_text_overlay.get_untracked();
     spawn_local(async move {
         if !session_persist_put_ok(epoch) {
             return;
         }
+        // 快照只借用 `list`（#712：不再整表深拷贝）→ 就地构造，随本块一起活着。
+        let merged =
+            sessions_snapshot_with_stream_overlay_merged(list.as_slice(), overlay.as_ref());
         let _ = put_current_web_sessions_keepalive(&merged, Some(aid.as_str()), loc).await;
     });
 }
@@ -168,14 +168,14 @@ pub fn wire_persist_chat_sessions(
             if aid.is_empty() {
                 return;
             }
-            let merged = sessions_snapshot_with_stream_overlay_merged(
-                list.as_slice(),
-                stream_text_overlay.get_untracked().as_ref(),
-            );
+            let overlay = stream_text_overlay.get_untracked();
             let loc = locale.get_untracked();
             if !session_persist_put_ok(epoch) {
                 return;
             }
+            // 快照只借用 `list`（#712：不再整表深拷贝）→ 就地构造，随本块一起活着。
+            let merged =
+                sessions_snapshot_with_stream_overlay_merged(list.as_slice(), overlay.as_ref());
             let _ = put_current_web_sessions(&merged, Some(aid.as_str()), loc).await;
         });
     });

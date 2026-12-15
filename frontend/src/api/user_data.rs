@@ -96,11 +96,26 @@ struct WebSessionsDto {
     active_session_id: Option<String>,
 }
 
-#[derive(Debug, Serialize)]
-struct PutSessionsBody {
-    sessions: Value,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    active_session_id: Option<String>,
+/// 会话列表 PUT 的 JSON body。
+///
+/// 直接把 `sessions` 序列化成字符串（不经 `serde_json::to_value` 的中间 `Value` 树 —— 那也是
+/// 一次整表拷贝）；入参只要求可序列化，调用方给的是只克隆命中项的
+/// [`crate::stream_text_overlay::SessionsSnapshotWithOverlay`]（#712）。
+fn sessions_put_body_json(
+    sessions: &impl Serialize,
+    active_id: Option<&str>,
+) -> Result<String, String> {
+    #[derive(Serialize)]
+    struct Body<'a, S: Serialize> {
+        sessions: &'a S,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        active_session_id: Option<String>,
+    }
+    let body = Body {
+        sessions,
+        active_session_id: active_id.map(str::to_string),
+    };
+    serde_json::to_string(&body).map_err(|e| e.to_string())
 }
 
 async fn read_ok_json_body<T: for<'de> Deserialize<'de>>(
@@ -449,17 +464,14 @@ pub async fn fetch_current_web_sessions_on(
     Ok((sessions, dto.active_session_id))
 }
 
+/// 写回会话列表。`sessions` 只要求可序列化（#712：调用方给的是只克隆命中项的
+/// [`crate::stream_text_overlay::SessionsSnapshotWithOverlay`]，不再整表深拷贝）。
 pub async fn put_current_web_sessions(
-    sessions: &[ChatSession],
+    sessions: &impl Serialize,
     active_id: Option<&str>,
     loc: Locale,
 ) -> Result<(), String> {
-    let sessions_val = serde_json::to_value(sessions).map_err(|e| e.to_string())?;
-    let body = PutSessionsBody {
-        sessions: sessions_val,
-        active_session_id: active_id.map(str::to_string),
-    };
-    let json = serde_json::to_string(&body).map_err(|e| e.to_string())?;
+    let json = sessions_put_body_json(sessions, active_id)?;
     put_json_no_content_on(
         &connection_scope::active_holder(),
         paths::USER_DATA_WORKSPACE_SESSIONS,
@@ -471,7 +483,7 @@ pub async fn put_current_web_sessions(
 
 /// 流结束边界的 best-effort 持久化；`keepalive` 允许页面立即刷新时继续发送小型会话快照。
 pub async fn put_current_web_sessions_keepalive(
-    sessions: &[ChatSession],
+    sessions: &impl Serialize,
     active_id: Option<&str>,
     loc: Locale,
 ) -> Result<(), String> {
@@ -487,16 +499,11 @@ pub async fn put_current_web_sessions_keepalive(
 /// 带**显式作用域**的流结束边界写回（#569）。
 pub async fn put_current_web_sessions_keepalive_on(
     scope: &ScopeHolder,
-    sessions: &[ChatSession],
+    sessions: &impl Serialize,
     active_id: Option<&str>,
     loc: Locale,
 ) -> Result<(), String> {
-    let sessions_val = serde_json::to_value(sessions).map_err(|e| e.to_string())?;
-    let body = PutSessionsBody {
-        sessions: sessions_val,
-        active_session_id: active_id.map(str::to_string),
-    };
-    let json = serde_json::to_string(&body).map_err(|e| e.to_string())?;
+    let json = sessions_put_body_json(sessions, active_id)?;
     put_json_no_content_with_keepalive_on(
         scope,
         paths::USER_DATA_WORKSPACE_SESSIONS,
