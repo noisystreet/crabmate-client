@@ -121,6 +121,43 @@ async fn poll_readable_stream_chunk(
     }
 }
 
+/// 让出主线程一次（宏任务），**不用 `setTimeout`**。
+///
+/// `TimeoutFuture::new(0)`（= `setTimeout(…, 0)`）有下限夹逼：嵌套 ≥5 层后 ≥4 ms（WebKit 上接近
+/// 一帧），**页面隐藏 / 最小化时被夹到 ~1 s**。每收到一条 SSE 帧就让一次，读流吞吐就被钉在
+/// 几十条/秒，而模型吐 ~49 delta/s、上游还成批（实测单批几十~上千条）→ 积压雪球：单次
+/// `read()` 吞下几千条、回合从 ~80 s 拖到 ~190 s；最小化时几乎停摆（TUI 无此让步，故只有
+/// desktop 慢）。`MessageChannel::postMessage` 不进定时器队列，没有下限与后台节流。
+#[cfg(target_arch = "wasm32")]
+async fn yield_to_main_thread() {
+    use wasm_bindgen::closure::Closure;
+
+    let promise = js_sys::Promise::new(&mut |resolve, _reject| {
+        let Ok(channel) = web_sys::MessageChannel::new() else {
+            // 兜底：拿不到 MessageChannel 就立刻放行，至少不把 Promise 挂死。
+            let _ = resolve.call0(&JsValue::UNDEFINED);
+            return;
+        };
+        let port1 = channel.port1();
+        let port2 = channel.port2();
+        let value = resolve.clone();
+        let cb = Closure::once_into_js(move || {
+            // 消息送达后再释放 channel，避免端口被提前回收丢消息。
+            drop(channel);
+            let _ = value.call0(&JsValue::UNDEFINED);
+        });
+        port1.set_onmessage(Some(cb.unchecked_ref()));
+        if port2.post_message(&JsValue::UNDEFINED).is_err() {
+            // 投递失败就立刻放行，别把 Promise 挂死（否则读流会永久 await）。
+            let _ = resolve.call0(&JsValue::UNDEFINED);
+        }
+    });
+    let _ = JsFuture::from(promise).await;
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+async fn yield_to_main_thread() {}
+
 async fn process_available_sse_frames(
     buffer: &mut String,
     last_event_id: &mut u64,
@@ -139,8 +176,10 @@ async fn process_available_sse_frames(
         total.meaningful = total.meaningful.saturating_add(progress.meaningful);
         total.text_deltas = total.text_deltas.saturating_add(progress.text_deltas);
         // 每帧后让出主线程：控制面（timeline 等）也会 sessions.update，避免 Tauri/WebView 饿死读流。
+        // 用 MessageChannel 让步而不是 `setTimeout(0)`——后者有 4 ms 下限（隐藏页 ~1 s），
+        // 每帧一次会把读流钉死（见 [`yield_to_main_thread`]）。
         if progress.meaningful > 0 {
-            TimeoutFuture::new(0).await;
+            yield_to_main_thread().await;
         }
     }
     Ok(total)

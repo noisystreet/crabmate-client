@@ -59,6 +59,8 @@ On release: move `[Unreleased]` entries into a new version section and tag (e.g.
 
 ### Fixed
 
+- **Desktop reads chat deltas at full rate: yield via MessageChannel, not setTimeout.**
+
 - **Desktop turn end rebuilds only the message bodies whose content changed** (#712).
 
 - **Streaming frames reuse the transcript scan result instead of rescanning history** (#712).
