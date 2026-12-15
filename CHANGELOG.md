@@ -59,6 +59,12 @@ On release: move `[Unreleased]` entries into a new version section and tag (e.g.
 
 ### Fixed
 
+- **Desktop turn end rebuilds only the message bodies whose content changed** (#712).
+
+- **Streaming frames reuse the transcript scan result instead of rescanning history** (#712).
+
+- **Saving sessions clones only the overlay-touched session, not every session** (#712).
+
 - **Desktop thinking blocks append blocks per token; no full re-render each frame** (#711).
 
 - **Each lane's workspace panel fetches with its own serve scope and refresh counter** (#708).
