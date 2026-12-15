@@ -381,7 +381,7 @@
   display: flex;
   align-items: center;
   gap: 0.4em;
-  padding: 0.35rem 0.6rem;
+  padding: 0.35rem var(--space-inset-msg, 0.85rem);
   font-size: var(--text-xs);
   font-weight: var(--font-weight-label, 600);
   letter-spacing: 0.04em;
@@ -412,7 +412,7 @@
 }
 
 .chat-tui-think-body {
-  padding: 0.2rem 0.7rem 0.6rem;
+  padding: 0.2rem var(--space-inset-msg, 0.85rem) 0.6rem;
   border-top: 1px solid color-mix(in srgb, var(--border-subtle) 62%, transparent);
   color: color-mix(in srgb, var(--text) 82%, var(--muted));
   font-size: var(--text-xs);
@@ -427,7 +427,9 @@
   width: auto;
   max-width: none;
   box-sizing: border-box;
-  padding: 2px var(--space-inset-msg, 0.85rem);
+  /* 与助手气泡同宽：横向内边距下沉到 `.chat-tui-think` 的 summary / body 上，
+     否则可见盒比助手气泡每侧窄一个 `--space-inset-msg`（思考块看着向内缩）。 */
+  padding: 2px 0;
   background: transparent;
   border: none;
   box-shadow: none;
@@ -624,8 +626,9 @@
   background: transparent;
   border: none;
   box-shadow: none;
-  /* 与 .chat-tui-tool-row 固定高配合：折叠态回合高度稳定 */
-  padding: 2px var(--space-inset-msg, 0.85rem);
+  /* 与助手气泡同宽（同 `.chat-tui-turn--think`）：横向内边距改由 `.chat-tui-tool-row`
+     / 详情盒自己带，否则工具行比助手气泡每侧窄一个 `--space-inset-msg`。 */
+  padding: 2px 0;
   box-sizing: border-box;
 }
 
@@ -798,6 +801,8 @@
   align-items: center;
   gap: 0.35rem 0.55rem;
   box-sizing: border-box;
+  /* 行盒与助手气泡同宽（见 `.chat-tui-turn--tool` 的 padding 说明），文字仍与助手正文对齐 */
+  padding: 0 var(--space-inset-msg, 0.85rem);
   height: 1.75rem;
   min-height: 1.75rem;
   max-height: 1.75rem;
@@ -907,7 +912,7 @@
 
 .chat-tui-tool-detail-body {
   margin: 6px 0 0;
-  padding: 8px 10px;
+  padding: 8px var(--space-inset-msg, 0.85rem);
   max-height: 16rem;
   overflow: auto;
   white-space: pre-wrap;
@@ -1135,7 +1140,7 @@
 
 .chat-tui-tool-job-output > pre {
   margin: 0;
-  padding: 8px 10px;
+  padding: 8px var(--space-inset-msg, 0.85rem);
   max-height: 12rem;
   overflow: auto;
   white-space: pre-wrap;

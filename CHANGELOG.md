@@ -59,6 +59,8 @@ On release: move `[Unreleased]` entries into a new version section and tag (e.g.
 
 ### Fixed
 
+- **Thinking blocks and tool rows now match the assistant bubble width.**
+
 - **A folded process run no longer expands itself while a new turn streams.**
 
 - **A collapsed thinking block no longer re-opens by itself on the next turn.**
