@@ -4,6 +4,7 @@ use leptos::prelude::GetUntracked;
 
 use crate::stream_text_overlay::{
     stream_overlay_answer_for_message, stream_overlay_clear_answer_for_message,
+    stream_overlay_reasoning_for_message,
 };
 
 use super::super::super::context::ChatStreamCallbackCtx;
@@ -19,6 +20,12 @@ pub(super) fn drain_stream_tail_into_canonical_for_done(stream_ctx: &ChatStreamC
     let mid = stream_ctx.scratch.clone_assistant_id();
     let sid = stream_ctx.bound_stream_session_id.clone();
     let overlay_answer = stream_overlay_answer_for_message(
+        stream_ctx.chat.stream_text_overlay.get_untracked().as_ref(),
+        sid.as_str(),
+        mid.as_str(),
+    );
+    // #715：补建终答行时把 overlay 的思考一起带上（sync 没来得及建行时就是最后一道落点）。
+    let overlay_reasoning = stream_overlay_reasoning_for_message(
         stream_ctx.chat.stream_text_overlay.get_untracked().as_ref(),
         sid.as_str(),
         mid.as_str(),
@@ -44,6 +51,7 @@ pub(super) fn drain_stream_tail_into_canonical_for_done(stream_ctx: &ChatStreamC
                 projection_reconciler::ensure_final_answer_row_from_text(
                     &mut s.messages,
                     &text,
+                    overlay_reasoning.as_deref(),
                     Some(mid.as_str()),
                 );
             }

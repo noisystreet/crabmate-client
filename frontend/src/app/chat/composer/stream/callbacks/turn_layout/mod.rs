@@ -73,6 +73,16 @@ fn overlay_reasoning_for_loading_tail(
     )
 }
 
+/// #715：把 overlay 的整段 reasoning 快照并进目标行的 `reasoning_text`（幂等，`None` = 无）。
+///
+/// 单点实现（`turn_row_queue` 建行与 `projection_reconciler` 交接/补建共用），
+/// 也让 `upsert_assistant_row` 的 CCN 不因两个 `if let` 顶到门禁上限（全局 CCN ≤ 10）。
+pub(super) fn merge_reasoning_opt(dst: &mut String, reasoning: Option<&str>) {
+    if let Some(r) = reasoning {
+        crate::stream_text_overlay::merge_overlay_reasoning_into_stored(dst, r);
+    }
+}
+
 /// 工具边界：将 loading 尾泡 overlay 旁注提交进 canonical（P0′ 空壳 stored 时 peel 摘不到字）。
 fn commit_overlay_commentary_to_canonical(stream_ctx: &ChatStreamCallbackCtx) -> bool {
     if !stream_ctx.scratch.tool_phase_open() && stream_ctx.scratch.post_tool_stream_tail_active() {
@@ -431,10 +441,16 @@ impl TurnLayout {
                     mid_owned.as_str(),
                     &mut s.messages[idx],
                 );
-                let _ = projection_reconciler::remove_loading_plain_assistant_by_id(
-                    &mut s.messages,
-                    mid_owned.as_str(),
-                );
+                // #715：`take` 刚把 overlay 的思考合进这一行 —— 照旧整行删掉就是把它一起蒸发
+                // （空 `final_response` 的补偿路径同样走这里）。带着思考就收成普通助手行留下。
+                if s.messages[idx].reasoning_text.trim().is_empty() {
+                    let _ = projection_reconciler::remove_loading_plain_assistant_by_id(
+                        &mut s.messages,
+                        mid_owned.as_str(),
+                    );
+                } else {
+                    projection_reconciler::finalize_loading_row_at(&mut s.messages, idx);
+                }
             }
         });
         let tail_still_present = stream_ctx
@@ -560,6 +576,10 @@ impl TurnLayout {
         // 阶段 1：闭包外取出 overlay answer，让 `flush_final_answer_row` 双路读取。
         let overlay_answer = overlay_answer_for_loading_tail(stream_ctx, mid.as_str());
         let overlay_answer_str = overlay_answer.as_deref();
+        // #715：思考快照与正文一起进闭包 —— 末轮思考只存在于 overlay（前面各轮都在工具边界
+        // 被 `on_tool_call_declared` 接走了），收尾这一次投影是它唯一的落点。
+        let overlay_reasoning = overlay_reasoning_for_loading_tail(stream_ctx, mid.as_str());
+        let overlay_reasoning_str = overlay_reasoning.as_deref();
         // 工具前 / 中间过程旁白仍在 overlay：仅形态 B 终答门或 on_done 投影窗口可写终答。
         let allow_final_answer = Self::should_allow_final_answer_flush(
             stream_ctx.scratch.post_tool_final_answer_open(),
@@ -576,6 +596,7 @@ impl TurnLayout {
                 turn,
                 Some(mid.as_str()),
                 overlay_answer_str,
+                overlay_reasoning_str,
                 allow_final_answer,
             );
             // I14 兼容：仅当 loading.text 残留与定稿同文时清空；主路径旁白不写 loading.text。

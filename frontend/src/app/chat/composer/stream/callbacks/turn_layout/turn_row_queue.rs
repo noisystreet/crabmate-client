@@ -345,10 +345,15 @@ impl TurnRowQueue {
         messages.len()
     }
 
+    /// #715：`reasoning` = 本轮 overlay 的**整段**思考快照（`None` = 无）。
+    ///
+    /// 之前建行硬写 `reasoning_text: String::new()`、更新分支只改 `.text`，于是「最后一轮」
+    /// 的思考（它没有工具边界接走）在整条收尾链上没有落点，收尾后被 overlay 一起清掉。
     pub(super) fn upsert_assistant_row(
         messages: &mut Vec<crate::storage::StoredMessage>,
         row_id: &str,
         text: String,
+        reasoning: Option<&str>,
         insert_idx: usize,
     ) {
         if text.trim().is_empty() {
@@ -361,6 +366,7 @@ impl TurnRowQueue {
             if messages[idx].tool_call_id.is_some() {
                 messages[idx].tool_call_id = None;
             }
+            super::merge_reasoning_opt(&mut messages[idx].reasoning_text, reasoning);
             if idx != insert_idx {
                 let row = messages.remove(idx);
                 let mut at = insert_idx;
@@ -371,7 +377,7 @@ impl TurnRowQueue {
             }
             return;
         }
-        let row = crate::storage::StoredMessage {
+        let mut row = crate::storage::StoredMessage {
             id: row_id.to_string(),
             role: "assistant".to_string(),
             text,
@@ -392,6 +398,7 @@ impl TurnRowQueue {
                 }
             },
         };
+        super::merge_reasoning_opt(&mut row.reasoning_text, reasoning);
         messages.insert(insert_idx.min(messages.len()), row);
     }
 
@@ -433,6 +440,7 @@ impl TurnRowQueue {
     /// Web assistant 正文落盘入口（定稿 commentary + final → reconciler）。
     ///
     /// `overlay_answer`：当前 loading 尾泡的 overlay 正文（终答唯一来源）。
+    /// `overlay_reasoning`：同一尾泡的 overlay 思考快照（#715：终答行要接住它，`None` = 无）。
     /// `allow_final_answer`：为 false 时不写 `turn-final-answer`（工具前旁白仍在 overlay/loading，
     /// 避免 `turn_segment_end` 把旁白误刷进终答行，随后 demote/detach 造成助手气泡闪消失）。
     pub(super) fn sync_web_projection(
@@ -441,6 +449,7 @@ impl TurnRowQueue {
         turn: &TurnCanonicalState,
         loading_tail_id: Option<&str>,
         overlay_answer: Option<&str>,
+        overlay_reasoning: Option<&str>,
         allow_final_answer: bool,
     ) {
         projection_reconciler::reconcile_web_projection(
@@ -448,6 +457,7 @@ impl TurnRowQueue {
             turn,
             loading_tail_id,
             overlay_answer,
+            overlay_reasoning,
             allow_final_answer,
         );
     }
