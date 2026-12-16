@@ -59,6 +59,8 @@ On release: move `[Unreleased]` entries into a new version section and tag (e.g.
 
 ### Fixed
 
+- **The desktop `perm` chip stays visible; it shows `—` while the level is unknown.**
+
 - **The last round's thinking survives turn end and persists with the final answer.** (#715)
 
 - **A find hit inside a folded run expands that run, so the match is visible.**

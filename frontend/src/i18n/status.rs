@@ -327,6 +327,17 @@ pub fn status_perm_title_attr(l: Locale) -> &'static str {
     }
 }
 
+/// 未知等级时点 chip 的提示：不弹空菜单，要把原因说清（与 TUI 的
+/// `permission level: serve status not loaded yet — try again in a moment` 同一条）。
+pub fn status_perm_unknown_note(l: Locale) -> &'static str {
+    match l {
+        Locale::ZhHans => "读不到当前权限等级（serve 未提供 /permission 或请求失败），正在重试",
+        Locale::En => {
+            "Permission level unknown (no /permission on this serve, or the request failed) — retrying"
+        }
+    }
+}
+
 /// 状态栏「思考模式」开关标签。
 pub fn status_chip_thinking(l: Locale) -> &'static str {
     match l {
