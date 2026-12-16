@@ -20,6 +20,7 @@ use super::super::user_message_edit::{
     UserEditClick, mount_user_message_editor, try_handle_user_edit_click, try_sync_user_edit_draft,
 };
 use super::actions_bar::TuiTurnActionHandlers;
+use super::find_reveal::request_fold_expand_for_find_hit;
 use super::stream_dom_sync::{
     TuiStreamSyncSignals, apply_find_snapshot, find_overlay_snapshot_tracked, transcript_html_el,
     wire_tui_stream_sync_effect,
@@ -291,6 +292,11 @@ pub(crate) fn ChatTuiStreamView(
     let think_manually_open = RwSignal::new(HashSet::<String>::new());
     // 用户手动展开的过程段（`FoldRun::key` 集合）：命中即不再被自动折回（TUI 的 sticky）。
     let fold_manually_open = RwSignal::new(HashSet::<String>::new());
+    // 查找跳进折叠段（#704）的一次性记忆：存「已处理的那一跳」（`query` + 命中 id），
+    // 同一跳不再重复请求展开（用户随后手动折回不被抢回）。
+    let find_reveal_memo = StoredValue::new(String::new());
+    // 已请求展开的那条命中：等 `fold_ops` 落地（成员重新可见）后由同步侧补滚。
+    let pending_find_scroll = StoredValue::new(None::<String>);
     let turn_menu = RwSignal::new(None::<MessageTurnMenuAnchor>);
     let press = build_message_turn_press_handlers(chat, turn_menu);
     let on_contextmenu = press.on_contextmenu.clone();
@@ -332,6 +338,7 @@ pub(crate) fn ChatTuiStreamView(
         scroll_shell,
         editing_user_message,
         find,
+        pending_find_scroll,
     });
 
     Effect::new(move |_| {
@@ -350,6 +357,15 @@ pub(crate) fn ChatTuiStreamView(
             return;
         };
         apply_find_snapshot(&el, &snap);
+        // 命中落在折叠段里时，借 `fold_manually_open`（单一真源）请求展开 —— 下一帧
+        // `fold_ops` 摘掉成员 wrap 的 `--folded`，随后同步侧补做那次被隐藏吞掉的滚动。
+        request_fold_expand_for_find_hit(
+            mount_state,
+            fold_manually_open,
+            &snap,
+            find_reveal_memo,
+            pending_find_scroll,
+        );
     });
 
     let history_flags = Memo::new(move |_| {
