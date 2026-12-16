@@ -61,6 +61,8 @@ On release: move `[Unreleased]` entries into a new version section and tag (e.g.
 
 - **The last round's thinking survives turn end and persists with the final answer.** (#715)
 
+- **A find hit inside a folded run expands that run, so the match is visible.**
+
 - **Thinking blocks and tool rows now match the assistant bubble width.**
 
 - **A folded process run no longer expands itself while a new turn streams.**

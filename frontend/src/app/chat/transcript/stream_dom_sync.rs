@@ -18,6 +18,7 @@ use super::super::scroll::follow::follow_after_content_paint;
 use super::super::scroll::shell::ChatScrollShellSignals;
 use super::super::user_message_edit::{UserMessageEdit, mount_user_message_editor};
 use super::body_dom::{apply_incremental_tail, find_answer_body, reconcile_answer_hidden};
+use super::find_reveal::scroll_to_pending_find_hit;
 use super::fold_sync::{apply_fold_ops, find_turn_wrap};
 use super::line_markdown::TuiBodyPatch;
 use super::transcript_sync::{
@@ -588,10 +589,10 @@ pub(super) fn transcript_html_el(
 }
 
 pub(super) struct FindOverlaySnapshot {
-    query: String,
+    pub(super) query: String,
     match_ids: Vec<String>,
-    current_id: Option<String>,
-    open: bool,
+    pub(super) current_id: Option<String>,
+    pub(super) open: bool,
 }
 
 pub(super) fn find_overlay_snapshot_tracked(find: ChatFindOverlaySignals) -> FindOverlaySnapshot {
@@ -682,6 +683,8 @@ pub(super) struct TuiStreamSyncSignals {
     pub(super) scroll_shell: ChatScrollShellSignals,
     pub(super) editing_user_message: RwSignal<Option<UserMessageEdit>>,
     pub(super) find: ChatFindOverlaySignals,
+    /// 已请求展开的查找命中（#704）：这一帧 `fold_ops` 落地后要补滚的那条命中消息 id。
+    pub(super) pending_find_scroll: StoredValue<Option<String>>,
 }
 
 /// 执行一次 transcript DOM 同步 + overlay 恢复（rAF 合帧回调与失焦自愈共用）。
@@ -721,6 +724,8 @@ fn run_tui_stream_dom_sync_once(s: &TuiStreamSyncSignals) {
         loc,
         s.find,
     );
+    // 查找跳进折叠段（#704）：展开请求由查找 Effect 发出，这里在 `fold_ops` 落地后补滚。
+    scroll_to_pending_find_hit(s);
 }
 
 /// 主同步 Effect：tracked 读建立依赖，同帧多次触发合并到一次 rAF 内做 DOM 同步。

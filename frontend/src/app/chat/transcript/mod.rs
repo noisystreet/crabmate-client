@@ -20,6 +20,7 @@ mod body_chunks;
 mod body_dom;
 mod body_parse_cache;
 mod diff_render;
+mod find_reveal;
 mod fold_sync;
 pub(super) mod line_markdown;
 mod mount_state;

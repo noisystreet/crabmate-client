@@ -173,6 +173,23 @@ pub(super) fn find_turn_wrap(
     query_html(transcript, &selector)
 }
 
+/// 命中若落在某个**已折**段里，返回该段的键（`FoldRun::key`）—— 查找跳转借
+/// `fold_manually_open` 请求展开时用它定位段（#704）。
+///
+/// 只看段戳（`TuiMountState::folded`）不看 DOM：`--folded` 只是渲染结果，而展开请求要的
+/// 是**段键** —— `data-tui-fold-key` 只在摘要按钮上，成员 wrap 上拿不到。已展开的段
+/// （`folded == false`）返回 `None`：命中本来可见，无需动作。
+#[must_use]
+pub(super) fn folded_run_key_for_member<'a>(
+    stamps: &'a [FoldStamp],
+    msg_id: &str,
+) -> Option<&'a str> {
+    stamps
+        .iter()
+        .find(|s| s.folded && s.member_ids.iter().any(|m| m == msg_id))
+        .map(|s| s.key.as_str())
+}
+
 fn set_members_folded(transcript: &web_sys::HtmlElement, member_ids: &[String], folded: bool) {
     for id in member_ids {
         let Some(wrap) = find_turn_wrap(transcript, id) else {
@@ -359,5 +376,29 @@ mod tests {
         let open = summary_node_html("a#0", "2 个工具 · 完成", false);
         assert!(open.contains("aria-expanded=\"true\""));
         assert!(open.contains("▾"));
+    }
+
+    #[test]
+    fn folded_run_key_lookup_skips_expanded_runs() {
+        let folded = FoldStamp {
+            key: "a#0".into(),
+            member_ids: vec!["a".into(), "b".into()],
+            label: "2 个工具 · 完成".into(),
+            folded: true,
+        };
+        let open = FoldStamp {
+            key: "c#0".into(),
+            member_ids: vec!["c".into()],
+            label: "1 段思考 · 完成".into(),
+            folded: false,
+        };
+        let stamps = [folded, open];
+        assert_eq!(folded_run_key_for_member(&stamps, "b"), Some("a#0"));
+        assert_eq!(
+            folded_run_key_for_member(&stamps, "c"),
+            None,
+            "已展开的段不该再被请求展开"
+        );
+        assert_eq!(folded_run_key_for_member(&stamps, "zz"), None);
     }
 }
