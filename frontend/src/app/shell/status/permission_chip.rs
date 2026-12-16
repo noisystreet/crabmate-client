@@ -7,9 +7,11 @@
 //! **英文原值、不本地化** —— 设置页是表单，那里仍用本地化词表（[`i18n::settings_permission_level_label`]）。
 //! - 有意图且与生效相同 → 只显示该档；不同 → `意图 → 生效`（服务端允许意图高于生效，
 //!   客户端**不得**把意图改写成生效值，否则下次 `/chat` 会把被钳制的低档写回）；
-//! - 没表达意图 → 显示生效档（`GET /permission` 的 `level`）；两者都不知道 → 整段不渲染
-//!   （老 serve 没有 `/permission`，此时**不能**拿 `/status` 的 `permission_level_default` 顶替，
-//!   那是「没意图时会落到哪」，不是「此刻是哪」）。
+//! - 没表达意图 → 显示生效档（`GET /permission` 的 `level`）；两者都不知道 → 画占位 `—`
+//!   （**chip 本身恒在**，与 TUI 的 `perm` 段同一条规则：段消失会让底栏跳动，档位菜单的入口
+//!   也跟着时隐时现）。占位只是「不知道」的显式形状 —— 老 serve 没有 `/permission` 时仍
+//!   **不能**拿 `/status` 的 `permission_level_default` 顶替，那是「没意图时会落到哪」，
+//!   不是「此刻是哪」。
 //!
 //! 写路径与设置页共用同一套规则：先写意图信号（`/chat` 发送时读它），已绑定会话时再
 //! `POST /conversation/state`（只发等级这一列），响应自带的投影就地刷新本 chip。
@@ -64,7 +66,7 @@ struct LevelSelect {
     pending: RwSignal<bool>,
 }
 
-/// chip 上显示什么。`None` = 整段不渲染。
+/// chip 上显示什么。`None` = 不知道（chip 仍渲染，值落成占位 `—`，见 [`chip_display_text`]）。
 ///
 /// 判定与**显示词**都来自 `crabmate_client_api::permission`：`perm_display_with` 决定显示哪几个值，
 /// `PermDisplay::plain` 决定线格式（`workspace` / `unrestricted→read` / `~approved`）—— 正是
@@ -85,6 +87,29 @@ fn chip_text(
 ) -> Option<String> {
     crabmate_client_api::permission::perm_display_with(bound, intent, effective, pending)
         .map(|d| d.plain())
+}
+
+/// chip 在「意图与生效都拿不到」时的**占位值**（chip 本身恒在）。
+///
+/// 与 TUI `status::PERM_UNKNOWN_TEXT` 同词、同一份理由：段消失会让底栏跳动，也让档位菜单的
+/// 入口时隐时现。占位是「不知道」的显式形状，**不是**猜档位 —— 判定照旧由 [`chip_text`] 给
+/// （它仍返回 `None` 表示未知），占位只在这一层加。
+const PERM_UNKNOWN_TEXT: &str = "—";
+
+/// chip 上真正显示的文字：[`chip_text`] 的 `None` 落成占位。
+fn chip_display_text(
+    bound: bool,
+    intent: Option<&str>,
+    effective: Option<&str>,
+    pending: bool,
+) -> String {
+    chip_text(bound, intent, effective, pending).unwrap_or_else(|| PERM_UNKNOWN_TEXT.to_string())
+}
+
+/// 有可选档位才开得出菜单：`available` 为空（还没读到 / 读失败 / 老 serve 报无可用档）时
+/// 弹出来的是个空框 —— 与 TUI「options 为空就不开菜单」同一条规则。
+fn has_menu_options(view: Option<&PermissionView>) -> bool {
+    view.is_some_and(|v| !v.available.is_empty())
 }
 
 fn menu_fixed_style_for_trigger(trigger: &web_sys::HtmlElement) -> String {
@@ -137,8 +162,8 @@ fn toggle_menu(
     menu_open.set(next);
 }
 
-/// 拉一次「此刻生效的档」。404 / 失败一律清空缓存：老 serve 上本段就该消失，
-/// 而不是留着一个上次的读数继续骗人。
+/// 拉一次「此刻生效的档」。404 / 失败一律清空缓存：老 serve 上读数就是「不知道」，
+/// 而不是留着一个上次的读数继续骗人（chip 本身恒在，未知画占位 `—`）。
 fn spawn_effective_refresh(sel: LevelSelect, loc: Locale) {
     let cid = sel
         .chat
@@ -331,7 +356,7 @@ fn apply_level_note(sel: LevelSelect, outcome: LevelOutcome, loc: Locale) {
             ));
         }
         LevelOutcome::Unsupported => {
-            // 老 serve：连读都做不到，chip 本就不该显示；清空缓存让它消失。
+            // 老 serve：连读都做不到 —— 清空缓存，chip 留着画占位 `—`（不再整段消失）。
             sel.note
                 .set(Some(i18n::settings_permission_unsupported(loc).to_string()));
             sel.view.set(None);
@@ -457,9 +482,10 @@ pub fn StatusPermissionChip(locale: RwSignal<Locale>) -> impl IntoView {
     };
 
     // 拉当前生效档：会话切换、意图变化、语言切换都重拉一次（不轮询）。
-    // 404 / 失败把缓存清空——老 serve 上本段就该不存在。
+    // 404 / 失败把缓存清空：老 serve 上读数就是「不知道」，chip 照旧在、只画占位 `—`。
     wire_refresh_effect(level_select, locale);
 
+    // chip 恒在：`None`（意图与生效都不知道）在这一层落成占位 `—`，不再整颗 chip 隐藏。
     let text = Memo::new(move |_| {
         let effective = view.get().map(|v| v.level);
         // 有没有已持久化的会话：决定「意图 → 生效」能不能并列（共享层 `perm_display` 的口径）。
@@ -467,7 +493,7 @@ pub fn StatusPermissionChip(locale: RwSignal<Locale>) -> impl IntoView {
             .chat
             .and_then(|c| c.session_sync.with(|s| s.stream_conversation_id()))
             .is_some();
-        chip_text(
+        chip_display_text(
             bound,
             level_select.selected.get().as_deref(),
             effective.as_deref(),
@@ -478,7 +504,9 @@ pub fn StatusPermissionChip(locale: RwSignal<Locale>) -> impl IntoView {
     // 段名与 TUI 状态栈的 `PERM_LABEL` 同词（`crates/crabmate-tui/src/tui_mode/status.rs`）：
     // 两端都显示英文原值，不随界面语言变。
     view! {
-        <Show when=move || text.get().is_some()>
+        <>
+            // chip 恒在（与 TUI 的 `perm` 段同一条规则）：拿不到等级时画占位 `—`，
+            // 不让底栏跳动，也不让档位菜单的入口时隐时现。
             <span
                 class="status-chip status-chip-perm"
                 prop:title=move || chip_title(note.get(), locale.get())
@@ -493,10 +521,20 @@ pub fn StatusPermissionChip(locale: RwSignal<Locale>) -> impl IntoView {
                     prop:aria-expanded=move || menu_open.get()
                     aria-haspopup="menu"
                     on:click=move |ev: web_sys::MouseEvent| {
-                        toggle_menu(ev, menu_open, menu_fixed_style, trigger_ref)
+                        if has_menu_options(level_select.view.get_untracked().as_ref()) {
+                            toggle_menu(ev, menu_open, menu_fixed_style, trigger_ref);
+                        } else {
+                            // 不知道有哪些档就开不出菜单：别弹空框，改为重拉一次并说明原因。
+                            // 读请求没有轮询（只挂在会话 / 意图 / 语言变化上），否则一次瞬时
+                            // 失败会让菜单永久点不开。
+                            ev.stop_propagation();
+                            let loc = locale.get_untracked();
+                            spawn_effective_refresh(level_select, loc);
+                            note.set(Some(i18n::status_perm_unknown_note(loc).to_string()));
+                        }
                     }
                 >
-                    <span class="status-chip-value">{move || text.get().unwrap_or_default()}</span>
+                    <span class="status-chip-value">{move || text.get()}</span>
                 </button>
             </span>
             <Show when=move || menu_open.get()>
@@ -507,7 +545,7 @@ pub fn StatusPermissionChip(locale: RwSignal<Locale>) -> impl IntoView {
                     menu_fixed_style,
                 } />
             </Show>
-        </Show>
+        </>
     }
 }
 
@@ -680,6 +718,22 @@ mod tests {
         assert_eq!(
             chip_text(true, Some("read"), None, false),
             Some("read".to_string())
+        );
+    }
+
+    /// 常驻：意图与生效都拿不到时画占位 `—`，而不是让整颗 chip 消失
+    /// （与 TUI `perm` 段同一条规则：chip 消失时档位菜单的入口也跟着消失）。
+    #[test]
+    fn the_unknown_level_renders_a_placeholder_instead_of_hiding_the_chip() {
+        assert_eq!(super::PERM_UNKNOWN_TEXT, "—");
+        assert_eq!(
+            super::chip_display_text(true, None, None, false),
+            super::PERM_UNKNOWN_TEXT
+        );
+        // 有值就照旧给值：占位不分叉既有判定（`chip_text` 的口径没动）。
+        assert_eq!(
+            super::chip_display_text(true, None, Some("approved"), false),
+            "approved"
         );
     }
 }
