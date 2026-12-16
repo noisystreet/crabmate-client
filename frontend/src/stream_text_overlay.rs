@@ -209,7 +209,12 @@ fn merge_overlay_answer_into_stored(stored: &mut String, overlay: &str) {
     stored.push_str(overlay);
 }
 
-fn merge_overlay_reasoning_into_stored(stored: &mut String, overlay: &str) {
+/// 把一段 reasoning **整段快照**并进已落盘字段（可重复调用：`AB` ← `ABC` → `ABC`）。
+///
+/// `overlay` 是整段而非增量（每次同步都把当前 overlay 的 reasoning 全量拿来），
+/// 只会 `ends_with` 判断会让「已落盘是前缀」的情形每同步一次就追加一遍（`ABABC`）。
+/// 故先看包含关系：已含 → 不动；是前缀 → 用更长的覆盖；否则才追加。
+pub(crate) fn merge_overlay_reasoning_into_stored(stored: &mut String, overlay: &str) {
     if overlay.is_empty() {
         return;
     }
@@ -217,7 +222,11 @@ fn merge_overlay_reasoning_into_stored(stored: &mut String, overlay: &str) {
         stored.push_str(overlay);
         return;
     }
-    if stored.ends_with(overlay) {
+    if stored.contains(overlay) {
+        return;
+    }
+    if overlay.starts_with(stored.as_str()) {
+        *stored = overlay.to_string();
         return;
     }
     stored.push_str(overlay);

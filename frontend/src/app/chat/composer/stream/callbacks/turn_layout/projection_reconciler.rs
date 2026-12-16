@@ -28,17 +28,27 @@ pub(super) struct PeeledSummary {
 }
 
 /// 段/工具边界：定稿旁白 +（可选）终答落盘。
+///
+/// `overlay_reasoning`：本轮 overlay 的整段思考快照（#715：终答行必须接住它，
+/// 末轮没有工具边界，收尾是它唯一的落点）。
 pub(super) fn reconcile_web_projection(
     messages: &mut Vec<StoredMessage>,
     turn: &TurnCanonicalState,
     loading_tail_id: Option<&str>,
     overlay_answer: Option<&str>,
+    overlay_reasoning: Option<&str>,
     allow_final_answer: bool,
 ) {
     let projection = project_turn_projection(turn.turn_ref());
     reconcile_finalized_commentary(messages, &projection);
     if allow_final_answer {
-        reconcile_final_answer_from_overlay(messages, turn, loading_tail_id, overlay_answer);
+        reconcile_final_answer_from_overlay(
+            messages,
+            turn,
+            loading_tail_id,
+            overlay_answer,
+            overlay_reasoning,
+        );
     }
 }
 
@@ -84,12 +94,15 @@ pub(super) fn try_reconcile_active_anchored_commentary(
 
 /// 工具批结束后 upsert `turn-final-answer`（位于 loading 尾泡之前）。
 ///
-/// 从 overlay 读取终答正文。调用方须已确认允许落盘终答（post-tool / on_done）。
+/// 从 overlay 读取终答正文与**思考快照**（#715：`reasoning_text` 也要落在这一行，
+/// 否则末轮思考随 overlay 一起被清掉）。
+/// 调用方须已确认允许落盘终答（post-tool / on_done）。
 pub(super) fn reconcile_final_answer_from_overlay(
     messages: &mut Vec<StoredMessage>,
     turn: &TurnCanonicalState,
     loading_tail_id: Option<&str>,
     overlay_answer: Option<&str>,
+    overlay_reasoning: Option<&str>,
 ) {
     if turn.tool_phase_open() {
         return;
@@ -104,34 +117,46 @@ pub(super) fn reconcile_final_answer_from_overlay(
         return;
     };
     // 若已有普通 assistant 行内容相同（由 detach_final_answer_projection 产生），
-    // 不再重复创建 FINAL_ANSWER_ROW，避免消息双倍
-    if messages.iter().any(|m| {
+    // 不再重复创建 FINAL_ANSWER_ROW，避免消息双倍；但思考要并进那一行（同样不能丢）。
+    if let Some(dup_idx) = messages.iter().position(|m| {
         m.id != FINAL_ANSWER_ROW_ID
             && m.role == "assistant"
             && !m.is_tool
             && m.state.is_none()
             && m.text.trim() == text.trim()
     }) {
+        super::merge_reasoning_opt(&mut messages[dup_idx].reasoning_text, overlay_reasoning);
         return;
     }
     let insert_idx = insert_index_for_final_row(messages, loading_tail_id);
-    TurnRowQueue::upsert_assistant_row(messages, FINAL_ANSWER_ROW_ID, text, insert_idx);
+    TurnRowQueue::upsert_assistant_row(
+        messages,
+        FINAL_ANSWER_ROW_ID,
+        text,
+        overlay_reasoning,
+        insert_idx,
+    );
 }
 
 /// 若 FINAL_ANSWER_ROW 缺失，从给定正文补建（Phase C `drain` 兜底）。
+///
+/// `reasoning` 同 [`reconcile_final_answer_from_overlay`]：补建时一并接住思考；
+/// 行已在（`sync` 先建）时只补思考，不动正文。
 pub(super) fn ensure_final_answer_row_from_text(
     messages: &mut Vec<StoredMessage>,
     text: &str,
+    reasoning: Option<&str>,
     loading_tail_id: Option<&str>,
 ) {
     let trimmed = text.trim();
     if trimmed.is_empty() {
         return;
     }
-    if messages
+    if let Some(idx) = messages
         .iter()
-        .any(|m| m.id == FINAL_ANSWER_ROW_ID && !m.text.trim().is_empty())
+        .position(|m| m.id == FINAL_ANSWER_ROW_ID && !m.text.trim().is_empty())
     {
+        super::merge_reasoning_opt(&mut messages[idx].reasoning_text, reasoning);
         return;
     }
     let insert_idx = insert_index_for_final_row(messages, loading_tail_id);
@@ -139,6 +164,7 @@ pub(super) fn ensure_final_answer_row_from_text(
         messages,
         FINAL_ANSWER_ROW_ID,
         trimmed.to_string(),
+        reasoning,
         insert_idx,
     );
 }
@@ -396,7 +422,32 @@ pub(super) fn clear_assistant_row_text(messages: &mut [StoredMessage], assistant
     }
 }
 
+/// 删 loading 尾泡之前，把它的 `reasoning_text` 交给「会留下来的那一行」（#715）。
+///
+/// 返回 `true` = 思考不会丢（本来就空，或已并入 `target_idx`），调用方可以删行；
+/// 返回 `false` = 尾泡带着**无处可交**的思考 —— 必须保留该行（宁可多一个思考气泡，
+/// 也不静默丢内容）。
+fn hand_reasoning_before_removal(
+    messages: &mut [StoredMessage],
+    load_idx: usize,
+    target_idx: Option<usize>,
+) -> bool {
+    let reasoning = messages[load_idx].reasoning_text.clone();
+    if reasoning.trim().is_empty() {
+        return true;
+    }
+    let Some(idx) = target_idx.filter(|i| *i != load_idx && *i < messages.len()) else {
+        return false;
+    };
+    super::merge_reasoning_opt(&mut messages[idx].reasoning_text, Some(reasoning.as_str()));
+    messages[load_idx].reasoning_text.clear();
+    true
+}
+
 /// 流结束：若终答行已落盘且 loading 尾泡与任意助手行模糊重复，去掉尾泡。
+///
+/// #715：删行前先把尾泡的 `reasoning_text` 交给重复的那一行；交不出去就整行留
+/// （`dedupe` 不该把本轮独有的思考一起带走）。
 pub(super) fn dedupe_loading_tail_against_final_answer_row(
     messages: &mut Vec<StoredMessage>,
     loading_id: &str,
@@ -406,12 +457,12 @@ pub(super) fn dedupe_loading_tail_against_final_answer_row(
     let Some(load_idx) = messages.iter().position(|m| m.id == loading_id) else {
         return;
     };
-    let load_text = &messages[load_idx].text;
+    let load_text = messages[load_idx].text.clone();
     if load_text.trim().is_empty() && messages[load_idx].reasoning_text.trim().is_empty() {
         messages.remove(load_idx);
         return;
     }
-    let duplicate_found = messages.iter().any(|m| {
+    let duplicate_idx = messages.iter().position(|m| {
         if m.id == loading_id {
             return false;
         }
@@ -420,12 +471,18 @@ pub(super) fn dedupe_loading_tail_against_final_answer_row(
         }
         assistant_texts_fuzzy_duplicate(load_text.as_str(), m.text.as_str())
     });
-    if duplicate_found {
+    let Some(dup_idx) = duplicate_idx else {
+        return;
+    };
+    if hand_reasoning_before_removal(messages, load_idx, Some(dup_idx)) {
         messages.remove(load_idx);
     }
 }
 
 /// 流结束：已有 commentary 行时去掉仍含正文的 loading 尾泡。
+///
+/// #715：尾泡若带着本轮独有的思考，先交给终答行；连终答行都没有（无处可交）
+/// 就整行留下 —— 旧实现两个分支都无条件 `remove`，会把思考一起删掉。
 pub(super) fn dedupe_loading_tail_against_commentary_rows(
     messages: &mut Vec<StoredMessage>,
     loading_id: &str,
@@ -439,9 +496,8 @@ pub(super) fn dedupe_loading_tail_against_commentary_rows(
     let Some(load_idx) = messages.iter().position(|m| m.id == loading_id) else {
         return;
     };
-    let load = &messages[load_idx];
-    if load.text.trim().is_empty() && load.reasoning_text.trim().is_empty() {
-        messages.remove(load_idx);
+    let target_idx = messages.iter().position(|m| m.id == FINAL_ANSWER_ROW_ID);
+    if !hand_reasoning_before_removal(messages, load_idx, target_idx) {
         return;
     }
     messages.remove(load_idx);
@@ -501,7 +557,7 @@ mod ownership_tests {
         turn.on_tool_call("tc_a", "t", "t");
 
         let mut messages = vec![tool("t1", "tc_a"), loading("load")];
-        reconcile_web_projection(&mut messages, &turn, Some("load"), None, false);
+        reconcile_web_projection(&mut messages, &turn, Some("load"), None, None, false);
         assert!(
             text_ownership::duplicate_commentary_row_ids(&messages).is_empty(),
             "single commentary key"
@@ -519,7 +575,14 @@ mod ownership_tests {
         let mut turn = TurnCanonicalState::new();
         turn.on_tool_phase_end();
         let mut messages = vec![loading("load")];
-        reconcile_web_projection(&mut messages, &turn, Some("load"), Some("终答正文。"), true);
+        reconcile_web_projection(
+            &mut messages,
+            &turn,
+            Some("load"),
+            Some("终答正文。"),
+            None,
+            true,
+        );
         assert_eq!(text_ownership::final_answer_row_count(&messages), 1);
         assert!(
             messages
@@ -554,5 +617,129 @@ mod ownership_tests {
                 .count(),
             1
         );
+    }
+
+    // —— #715：末轮思考（只存在于 overlay，收尾是它唯一落点）不得静默丢失 ——
+
+    /// 已定稿的普通助手行（`state = None`）。
+    fn plain(id: &str, text: &str, reasoning: &str) -> StoredMessage {
+        let mut m = loading(id);
+        m.state = None;
+        m.text = text.into();
+        m.reasoning_text = reasoning.into();
+        m
+    }
+
+    fn final_row(messages: &[StoredMessage]) -> &StoredMessage {
+        messages
+            .iter()
+            .find(|m| m.id == FINAL_ANSWER_ROW_ID)
+            .expect("FINAL_ANSWER_ROW")
+    }
+
+    /// 终答行必须接住 overlay 的思考（修复前建行硬写 `reasoning_text: String::new()`）。
+    #[test]
+    fn final_answer_row_takes_overlay_reasoning() {
+        let mut turn = TurnCanonicalState::new();
+        turn.on_tool_phase_end();
+        let mut messages = vec![loading("load")];
+        reconcile_web_projection(
+            &mut messages,
+            &turn,
+            Some("load"),
+            Some("终答正文。"),
+            Some("末轮思考。"),
+            true,
+        );
+        let row = final_row(&messages);
+        assert_eq!(row.text, "终答正文。");
+        assert_eq!(row.reasoning_text, "末轮思考。");
+    }
+
+    /// overlay 的思考是**整段快照**：反复同步（快照在长）不得把它写成两份。
+    #[test]
+    fn repeated_sync_does_not_duplicate_reasoning() {
+        let mut turn = TurnCanonicalState::new();
+        turn.on_tool_phase_end();
+        let mut messages = vec![loading("load")];
+        for snapshot in ["想", "想一想", "想一想", "想一想。"] {
+            reconcile_web_projection(
+                &mut messages,
+                &turn,
+                Some("load"),
+                Some("终答。"),
+                Some(snapshot),
+                true,
+            );
+        }
+        assert_eq!(final_row(&messages).reasoning_text, "想一想。");
+    }
+
+    /// 去重删尾泡时，尾泡上的思考必须先落到保留的那一行（issue 验收第 3 条）。
+    #[test]
+    fn dedupe_moves_tail_reasoning_onto_final_answer_row() {
+        let mut messages = vec![
+            plain(FINAL_ANSWER_ROW_ID, "终答正文。", ""),
+            plain("load", "终答正文。", "末轮思考。"),
+        ];
+        dedupe_loading_tail_against_final_answer_row(&mut messages, "load");
+        assert!(
+            !messages.iter().any(|m| m.id == "load"),
+            "重复的尾泡应当被删掉"
+        );
+        assert_eq!(final_row(&messages).reasoning_text, "末轮思考。");
+    }
+
+    /// 尾泡带着本轮独有的思考、又没有 commentary / 终答行可交 → 整行留下（宁可多一个
+    /// 思考气泡，也不静默丢内容）。
+    #[test]
+    fn dedupe_against_commentary_keeps_tail_with_unique_reasoning() {
+        let mut messages = vec![
+            plain("turn-commentary-tc1", "旁白。", ""),
+            plain("load", "", "末轮思考。"),
+        ];
+        dedupe_loading_tail_against_commentary_rows(&mut messages, "load");
+        assert!(
+            messages
+                .iter()
+                .any(|m| m.id == "load" && m.reasoning_text == "末轮思考。"),
+            "unique reasoning must survive"
+        );
+    }
+
+    /// 有终答行可交时，commentary dedupe 把思考交给它再删尾泡。
+    #[test]
+    fn dedupe_against_commentary_hands_reasoning_to_final_row() {
+        let mut messages = vec![
+            plain("turn-commentary-tc1", "旁白。", ""),
+            plain(FINAL_ANSWER_ROW_ID, "终答。", ""),
+            plain("load", "旁白。", "末轮思考。"),
+        ];
+        dedupe_loading_tail_against_commentary_rows(&mut messages, "load");
+        assert!(!messages.iter().any(|m| m.id == "load"));
+        assert_eq!(final_row(&messages).reasoning_text, "末轮思考。");
+    }
+
+    /// `drain` 兜底补建终答行时也带着思考；行已在时只补思考、不动正文。
+    #[test]
+    fn ensure_final_answer_row_carries_reasoning() {
+        let mut messages = vec![loading("load")];
+        ensure_final_answer_row_from_text(
+            &mut messages,
+            "终答。",
+            Some("末轮思考。"),
+            Some("load"),
+        );
+        assert_eq!(final_row(&messages).text, "终答。");
+        assert_eq!(final_row(&messages).reasoning_text, "末轮思考。");
+
+        ensure_final_answer_row_from_text(
+            &mut messages,
+            "后到的另一段正文。",
+            Some("末轮思考。"),
+            Some("load"),
+        );
+        assert_eq!(final_row(&messages).text, "终答。", "行已在时不得改写正文");
+        assert_eq!(final_row(&messages).reasoning_text, "末轮思考。");
     }
 }

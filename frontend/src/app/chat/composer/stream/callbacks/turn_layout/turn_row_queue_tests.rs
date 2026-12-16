@@ -246,7 +246,7 @@ fn sync_web_projection_keeps_loading_body() {
         },
     ];
     // 终答在 overlay；模拟 overlay 已有终答。
-    queue.sync_web_projection(&mut msgs, &turn, Some("load"), Some("完成。"), true);
+    queue.sync_web_projection(&mut msgs, &turn, Some("load"), Some("完成。"), None, true);
     // loading tail 保留正文（不再清空，避免聊天列气泡闪烁）
     let load = msgs.iter().find(|m| m.id == "load").expect("loading shell");
     assert_eq!(load.text, "不应落盘的尾泡正文");
@@ -345,6 +345,7 @@ fn flush_final_deferred_until_commentary_row_present() {
         &turn,
         Some("load"),
         Some("终答。"),
+        None,
     );
     assert!(
         !msgs.iter().any(|m| m.id == FINAL_ANSWER_ROW_ID),
@@ -371,6 +372,7 @@ fn flush_final_deferred_until_commentary_row_present() {
         &turn,
         Some("load"),
         Some("终答。"),
+        None,
         true,
     );
     let commentary_idx = msgs
@@ -603,6 +605,7 @@ fn pre_tool_sync_skips_final_answer_when_not_allowed() {
         &turn,
         Some("load"),
         Some("好的，这是一个 C++ 项目。"),
+        None,
         false,
     );
     assert!(
@@ -648,6 +651,7 @@ fn mid_process_overlay_skips_final_answer_when_not_allowed() {
         &turn,
         Some("load"),
         Some("工作区是空的。我来创建程序。"),
+        None,
         false,
     );
     assert!(
@@ -681,6 +685,7 @@ fn no_tool_flush_final_creates_row_from_overlay() {
         &turn,
         Some("load"),
         Some("无工具终答正文。"),
+        None,
         true,
     );
     // FINAL_ANSWER_ROW 应创建
@@ -711,7 +716,7 @@ fn no_tool_flush_final_skips_when_overlay_empty() {
         tool_name: None,
         created_at: 0,
     }];
-    queue.sync_web_projection(&mut msgs, &turn, Some("load"), None, true);
+    queue.sync_web_projection(&mut msgs, &turn, Some("load"), None, None, true);
     // overlay 为空时不应创建 FINAL_ANSWER_ROW
     assert!(
         !msgs.iter().any(|m| m.id == FINAL_ANSWER_ROW_ID),
