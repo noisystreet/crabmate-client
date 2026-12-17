@@ -94,7 +94,10 @@ impl UiState {
     /// 把一次工具调用的全文挂到它的行上（`/detail` 的唯一写入点）。
     ///
     /// 截断按**字符**（与 `chat_classify::trim_tail` 同口径）：字节级会把中文切成半个字。
-    fn remember_detail(&mut self, row: usize, detail: Option<&str>) {
+    ///
+    /// `pub(super)`：`state::history_page` 的回放路径（#733）也要写这张表——回放行带详情
+    /// 之后，`/detail` 不再只有本进程跑过的工具才有。
+    pub(super) fn remember_detail(&mut self, row: usize, detail: Option<&str>) {
         let Some(raw) = detail.filter(|t| !t.trim().is_empty()) else {
             return;
         };

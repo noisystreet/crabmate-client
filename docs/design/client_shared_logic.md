@@ -1,7 +1,7 @@
 # 多端 Client 共用逻辑抽取（规划）
 
 > **状态**：S1–S4 **已落地**；hash 交接键名、S5 health JSON 子集、**斜杠名字表**、**端点路径常量（`paths`）**、**通用 HTTP 错误文案（`messages`）** 均已落地；**S6（SSE / AG-UI 纯解析下沉）S6a–S6e 已落地**（S6a `prompt_tokens`、S6b `sse_dispatch`、S6c `ag_ui_parser`、S6d TUI 分类器适配器、S6e 帧切分，见 §4.11 / §6）；**S7a（chat body 可选块取值规则）已落地**（见 §4.12 / §6）；**S11（上下文用量口径）已落地**（见 §4.15）；**S12（权限等级词表）已落地**（仅词表与路径构造，见 §4.9 / §4.16）；**跨端键位表 `keymap`（#649）已落地**（意图 / 分组 / 端 / 键位，见 §3 与 §12）  
-> **消息卡片内容口径 `message_card`（#727 P0+P1）已落地**（工具结局词表 / 过程段读数，见 §4.21）  
+> **消息卡片内容口径 `message_card`（#727 P0+P1）已落地**（工具结局词表 / 过程段读数，见 §4.21）；**P3 详情同源（#733）已落地**（`tool_detail_text` 出口 + diff 段着色 + 回放 `/detail`）  
 > **范围**：`frontend`（WASM）、`crabmate-connect`（Desktop/Android 壳）、`crabmate-tui`（远程终端）之间的重复逻辑（原 `crabmate-tui-core` 已并入 `crabmate-tui` `src/serve/`，见 §2 注记）  
 > **关联**：[remote_cli_tui.md](./remote_cli_tui.md)、[tauri_gui_mvp_design.md](./tauri_gui_mvp_design.md)、[contract_pin.md](./contract_pin.md)、产品面对照 [client_capability_matrix.md](./client_capability_matrix.md)；Server [`client_shell_split.md`](https://github.com/noisystreet/CrabMate/blob/main/docs/design/client_shell_split.md)
 
@@ -576,7 +576,16 @@ TUI 工具行改吃共享层并**显示人类可读工具名**（`tool_human_nam
 顺带修掉 Desktop 侧标题后的残余分隔符（信号里的 `: exit 0` → `exit 0`，即 `exec — : exit 0` 不再出现）。
 TUI 工具行的标签与说明之间用 `: `（`✓ 读取文件: a.rs`），与 Desktop 的「标签槽 + 旁侧信号」同义。
 
-**仍未做**：P3 详情内容统一（TUI 吃 `tool_card_text` + diff 段，历史回放也能 `/detail`）。
+**P3 也已落地（#733）**：详情合一。共享层新增 `tool_detail_presentable` / `tool_detail_text`
+（`tool_card_text` → 剥机器状态行 → 与行文案去重，**三步顺序固定在函数体内**；`strip_machine_status_lines`
+自 `frontend/src/message_loading.rs` 下沉到 `crabmate-tool-card::card::machine_status`）。Desktop 的
+`tool_detail_body` 从此调唯一出口；TUI 的实时（`chat_classify` → `tool_row::row_detail`）与**历史回放**
+（`history.rs` → `tool_details` 侧表）同走它，TUI 的 `/detail` 浮层再按共享 `split_detail_segments`
+给 ```` ```diff ```` 段着色（`DiffLineKind` → `Palette` 槽）。两端「一行 + 详情」都收进
+`crabmate-tool-card`：**新增一条展示规则只改生成器一处**。详情与行文案相同（或剥完成空）的退化
+情形不产生详情（`row_detail` 判空；Desktop 那侧是 `detail_trim != summary.trim()`）。
+
+**仍未做**：无（P3 已落地，见上）。
 
 ## 5. 明确不共享
 

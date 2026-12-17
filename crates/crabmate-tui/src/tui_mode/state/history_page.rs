@@ -24,11 +24,22 @@ impl UiState {
     ///
     /// 历史行一律是**已结束**的：回放只转写落盘的结果，不存在「还在跑」。
     /// `tool_ok` 是信封里的成败；服务端没给就是 `None`（标记显示 `?`，不猜）。
-    pub fn push_replayed_line(&mut self, kind: LineKind, text: &str, tool_ok: Option<bool>) {
+    pub fn push_replayed_line(
+        &mut self,
+        kind: LineKind,
+        text: &str,
+        tool_ok: Option<bool>,
+        detail: Option<&str>,
+    ) {
         let collapsed = kind == LineKind::Thinking && !self.thinking_visible();
         self.lines
             .push(LogLine::replayed(kind, text, collapsed, tool_ok));
         self.search_on_line_added();
+        // 回放行也带详情（#733）：与实时路径同一张侧表、同一份预算。
+        if detail.is_some() {
+            let row = self.lines.len().saturating_sub(1);
+            self.remember_detail(row, detail);
+        }
     }
 
     /// 会话切换 / 新建：清空 transcript 回最新视图。
@@ -66,15 +77,24 @@ impl UiState {
     /// 默认**不改**它 —— 用户看到的仍是同一段内容（视线不动）。唯一例外是「已经贴顶」：
     /// 那时贴顶等同于「正看着最早那条」，必须继续贴顶，否则刚加载的一页落在视口上方
     /// 看不见、还要再按一次 Ctrl+Home（`body_at_top` 由 `render_body` 每帧回写）。
-    pub fn prepend_replayed(&mut self, rows: Vec<(LineKind, String, Option<bool>)>) {
+    pub fn prepend_replayed(
+        &mut self,
+        rows: Vec<(LineKind, String, Option<bool>, Option<String>)>,
+    ) {
         let n = rows.len();
         if n == 0 {
             return;
         }
         let collapsed_thinking = !self.thinking_visible();
+        // 详情先摘出来：`rows` 要被 `into_iter` 吃掉，而行号在**前插之后**才是最终值。
+        let details: Vec<(usize, String)> = rows
+            .iter()
+            .enumerate()
+            .filter_map(|(i, row)| row.3.clone().map(|d| (i, d)))
+            .collect();
         let mut head: Vec<LogLine> = rows
             .into_iter()
-            .map(|(kind, text, tool_ok)| {
+            .map(|(kind, text, tool_ok, _)| {
                 let collapsed = kind == LineKind::Thinking && collapsed_thinking;
                 LogLine::replayed(kind, &text, collapsed, tool_ok)
             })
@@ -99,6 +119,10 @@ impl UiState {
         }
         if let Some(open) = self.detail.as_mut() {
             open.line += n;
+        }
+        // 回放行带的详情（#733）：前插后的行号就是它在 `rows` 里的下标（`0..n`）。
+        for (row, detail) in details {
+            self.remember_detail(row, Some(&detail));
         }
         // 本轮压缩提示的行下标同理（#478）：同一套「按行号原地改写」的状态。
         self.context.trim.shift_lines(n);
@@ -159,8 +183,8 @@ mod tests {
         st.tool_pending.insert("call_1".to_string(), 1);
 
         st.prepend_replayed(vec![
-            (LineKind::User, "老问题".to_string(), None),
-            (LineKind::Assistant, "老回答".to_string(), None),
+            (LineKind::User, "老问题".to_string(), None, None),
+            (LineKind::Assistant, "老回答".to_string(), None, None),
         ]);
 
         assert_eq!(st.lines.len(), 4);
@@ -180,7 +204,12 @@ mod tests {
         assert_eq!(st.search_hits, vec![0], "前提：当前页只有 1 处命中");
         st.search_cursor = Some(0);
 
-        st.prepend_replayed(vec![(LineKind::User, "老的也有 关键词".to_string(), None)]);
+        st.prepend_replayed(vec![(
+            LineKind::User,
+            "老的也有 关键词".to_string(),
+            None,
+            None,
+        )]);
 
         assert_eq!(st.search_hits, vec![0, 1], "前插的命中也要被找到");
         assert_eq!(st.search_total, 2);
@@ -196,7 +225,7 @@ mod tests {
         st.scroll_top();
         st.body_at_top = true; // `render_body` 的回写：视口已贴到内容顶
 
-        st.prepend_replayed(vec![(LineKind::User, "更早页".to_string(), None)]);
+        st.prepend_replayed(vec![(LineKind::User, "更早页".to_string(), None, None)]);
 
         assert_eq!(
             st.view_offset,
@@ -214,7 +243,7 @@ mod tests {
         st.view_offset = 12;
         st.body_at_top = false;
 
-        st.prepend_replayed(vec![(LineKind::User, "更早页".to_string(), None)]);
+        st.prepend_replayed(vec![(LineKind::User, "更早页".to_string(), None, None)]);
 
         assert_eq!(st.view_offset, 12, "视线不动");
     }
@@ -256,5 +285,42 @@ mod tests {
         st.reset_transcript();
         assert!(st.history_page.is_none());
         assert!(!st.has_older_pages());
+    }
+
+    /// #733：回放行也带详情 —— 与实时路径同一张侧表，`/detail` 在回放的会话里同样可用。
+    #[test]
+    fn replayed_tool_row_carries_its_detail() {
+        let mut st = UiState::new();
+        st.push_replayed_line(
+            LineKind::Tool,
+            "✓ 读取文件: a.rs",
+            Some(true),
+            Some("详情正文"),
+        );
+        assert_eq!(
+            st.tool_details.get(&0).map(|d| d.text.as_str()),
+            Some("详情正文")
+        );
+    }
+
+    /// 前插那一页带的详情也要挂上（行号 = 前插后它在 `rows` 里的下标）。
+    #[test]
+    fn prepended_rows_carry_their_details() {
+        let mut st = UiState::new();
+        st.push_line(LineKind::Assistant, "新的回答");
+        st.prepend_replayed(vec![
+            (
+                LineKind::Tool,
+                "✓ 旧的".to_string(),
+                Some(true),
+                Some("旧的详情".to_string()),
+            ),
+            (LineKind::Assistant, "旧回答".to_string(), None, None),
+        ]);
+        assert_eq!(
+            st.tool_details.get(&0).map(|d| d.text.as_str()),
+            Some("旧的详情"),
+            "前插的详情挂在它自己的行上"
+        );
     }
 }

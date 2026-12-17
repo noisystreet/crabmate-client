@@ -1,6 +1,7 @@
 use super::{
-    tool_card_compact_text, tool_card_text, tool_detail_scrub_row_redundancy,
-    tool_signal_beside_title, tool_signal_beside_tool,
+    tool_card_compact_text, tool_card_text, tool_detail_presentable,
+    tool_detail_scrub_row_redundancy, tool_detail_text, tool_signal_beside_title,
+    tool_signal_beside_tool,
 };
 use crate::ToolCardInput;
 use crate::locale::ToolCardLocale;
@@ -586,4 +587,30 @@ fn name_must_be_the_tool_id_not_the_display_name() {
         by_human_detail.contains("RAW_OUTPUT_MARKER"),
         "传显示名会让白名单失效——这正是 name 必须传 id 的原因: {by_human_detail:?}"
     );
+}
+
+/// #733：详情出口剥掉 `status:` 机器行（数据层标记不该进展开区）；`loading` 时
+/// `status: running` 还是真的，不剥。
+#[test]
+fn detail_presentable_strips_machine_status_lines() {
+    let detail = "命令执行\n\nstatus: running\n退出码：0";
+    let out = tool_detail_presentable(detail, "run_command", "", ToolCardLocale::ZhHans, false);
+    assert!(!out.contains("status: running"), "got {out:?}");
+    assert!(out.contains("退出码：0"), "got {out:?}");
+    let loading = tool_detail_presentable(detail, "run_command", "", ToolCardLocale::ZhHans, true);
+    assert!(loading.contains("status: running"), "got {loading:?}");
+}
+
+/// #733：`tool_detail_text` = 生成器 + 出口那两步；与工具行重复的标题/摘要行被剥掉，
+/// 所以两端展开区的首行是同一句。
+#[test]
+fn detail_text_drops_the_title_that_repeats_the_row() {
+    let mut info = mk("read file: a.rs");
+    info.name = "read_file".to_string();
+    let detail = tool_detail_text(&info, "a.rs", ToolCardLocale::ZhHans, false);
+    assert!(
+        !detail.contains("读取文件"),
+        "名字已由工具行承担: {detail:?}"
+    );
+    assert!(detail.contains("a.rs"), "got {detail:?}");
 }

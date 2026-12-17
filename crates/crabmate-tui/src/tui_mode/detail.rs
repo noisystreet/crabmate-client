@@ -4,9 +4,12 @@
 //! 这一个只读一行现成的文本 —— 不改 transcript、不新增第二套折叠状态机、`sticky` 也与它
 //! 无关。关闭浮层是**无痕**的：屏幕上回到打开之前的样子。
 //!
-//! 数据来自 `UiState::tool_details`（行号 → 全文），在结果帧到达时由
-//! `state_tools::tool_end` 写入。**历史回放**的 tool 行没有结构化输出（那是由会话正文
-//! 重建的瘦行），因此这里找不到条目时不能假装找到了。
+//! 数据来自 `UiState::tool_details`（行号 → 全文）：实时结果帧由 `state_tools::tool_end`
+//! 写入，**历史回放行**由 `state::history_page` 写入（#733 起回放也带详情）。侧表被预算
+//! 淘汰或行被截断时这里找不到条目 —— 不能假装找到了。
+//!
+//! 正文按共享的 `split_detail_segments` 分段：```` ```diff ```` 段按行种类着色
+//! （与 Desktop 同一个段模型，`crabmate-tool-card`），普通文本原样。
 //!
 //! 几何（[`detail_layout`]）与按键夹取（[`detail_scroll_bounds`]）共用同一份折行：
 //! 两处各算一遍就会出现「`End` 停在渲染时才被截掉的越界值上，之后按 `↑` 像失灵」。
@@ -17,6 +20,8 @@ use ratatui::layout::Rect;
 use ratatui::style::{Modifier, Style};
 use ratatui::text::{Line, Span};
 use ratatui::widgets::{Block, Borders, Clear, Paragraph};
+
+use crabmate_tool_card::{DetailSegment, DiffLineKind, split_detail_segments};
 
 use super::LaneApp;
 use super::render::overlay::centered;
@@ -72,8 +77,46 @@ fn detail_layout(area: Rect, text: &str) -> DetailLayout {
         rect: centered(area, width, height),
         total: 0,
     };
-    layout.total = wrap_display(text, layout.text_width()).len();
+    layout.total = detail_body_lines(text, layout.text_width()).len();
     layout
+}
+
+/// 详情正文的**行模型**：按共享的 `split_detail_segments` 分段（diff 段带行种类），
+/// 每段再按显示宽折行。
+///
+/// 渲染与滚动上界（`detail_layout` / `detail_scroll_bounds`）共用这一份 —— 两处各算
+/// 一遍就会出现「`End` 停在被截掉的越界值上，之后按 `↑` 像失灵」。
+fn detail_body_lines(text: &str, width: usize) -> Vec<(String, Option<DiffLineKind>)> {
+    let mut out: Vec<(String, Option<DiffLineKind>)> = Vec::new();
+    for seg in split_detail_segments(text) {
+        match seg {
+            DetailSegment::Text(t) => {
+                out.extend(wrap_display(&t, width).into_iter().map(|l| (l, None)));
+            }
+            DetailSegment::Diff(lines) => {
+                for line in lines {
+                    out.extend(
+                        wrap_display(&line.text, width)
+                            .into_iter()
+                            .map(|l| (l, Some(line.kind))),
+                    );
+                }
+            }
+        }
+    }
+    out
+}
+
+/// 详情里一行文字的样式：diff 段按行种类着色（`+` 绿 / `-` 红，与 Desktop 的 class
+/// 同义）；颜色一律走 `Palette` 槽（`check-tui-palette-usage.sh` 门禁），其余默认前景。
+fn detail_line_style(pal: &super::palette::Palette, kind: Option<DiffLineKind>) -> Style {
+    match kind {
+        None => Style::new().fg(pal.fg),
+        Some(DiffLineKind::Add) => Style::new().fg(pal.ok),
+        Some(DiffLineKind::Del) => Style::new().fg(pal.err),
+        Some(DiffLineKind::Hunk) => Style::new().fg(pal.info),
+        Some(DiffLineKind::Context | DiffLineKind::Meta) => Style::new().fg(pal.muted),
+    }
 }
 
 /// 正文区的（总行数, 可显示行数）：**按键侧**用它夹住滚动上界。
@@ -101,7 +144,7 @@ pub(super) fn render_detail_overlay(frame: &mut Frame, st: &UiState, area: Rect)
     let Some(open) = st.detail else {
         return;
     };
-    // 侧表里没有这一行（被总量预算淘汰 / 或本来就是回放行）：不画空壳，
+    // 侧表里没有这一行（被总量预算淘汰 / 行被截断）：不画空壳，
     // 让用户看到的仍是 transcript —— 「打开了却一片空白」比什么都不做更困惑。
     let Some(detail) = st.tool_details.get(&open.line) else {
         return;
@@ -122,11 +165,11 @@ pub(super) fn render_detail_overlay(frame: &mut Frame, st: &UiState, area: Rect)
         .saturating_sub(DETAIL_TAIL_ROWS)
         .max(1);
     let scroll = open.scroll.min(layout.total.saturating_sub(body_h));
-    let body = wrap_display(&detail.text, layout.text_width())
+    let body = detail_body_lines(&detail.text, layout.text_width())
         .into_iter()
         .skip(scroll)
         .take(body_h)
-        .map(|text| Line::from(Span::styled(text, Style::new().fg(pal.fg))))
+        .map(|(text, kind)| Line::from(Span::styled(text, detail_line_style(pal, kind))))
         .collect::<Vec<_>>();
     frame.render_widget(
         Paragraph::new(body),
@@ -224,7 +267,7 @@ impl UiState {
         if self.tool_details.is_empty() {
             self.push_line(
                 LineKind::System,
-                "没有可展开的工具详情：只有本进程跑过的工具带结构化输出（历史回放行没有）",
+                "没有可展开的工具详情：实时结果与历史回放都没带出可展开的内容",
             );
             return;
         }

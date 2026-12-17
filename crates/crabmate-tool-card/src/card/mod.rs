@@ -9,9 +9,11 @@ use crate::strip_ansi::strip_ansi_codes;
 use serde_json::Value;
 
 mod compact_key;
+mod machine_status;
 mod note_dedup;
 mod title_signal_dedup;
 
+use machine_status::strip_machine_status_lines;
 pub use note_dedup::{flatten_tool_note, tool_note_repeats_name};
 pub use title_signal_dedup::tool_signal_beside_title;
 use title_signal_dedup::{
@@ -126,6 +128,48 @@ pub fn tool_detail_scrub_row_redundancy(
     }
 
     strip_leading_one_line_prefix(&text, one)
+}
+
+/// 工具卡**可展示详情**的唯一出口（#733）：剥机器状态行 → 与工具行去重。
+///
+/// Desktop（`frontend` 的 `tool_detail_body`）与 TUI（`tool_row::row_detail`）都调
+/// 这一个（或下一个）函数，三步顺序固定在函数体内——两端不再各自拼装，否则再加一条
+/// 清洗规则时又要改两处（与 #731 之后一行文案只有 `tool_card_compact_text` 同构）。
+///
+/// `one_line` 是工具行上**实际显示**的那串（旁侧信号，不含标签）：详情首行若与它或与
+/// 工具名重复会被 [`tool_detail_scrub_row_redundancy`] 剥掉。
+/// `loading` 只影响 `status: running` 那一行的去留（`true` 时它还是真的）。
+#[must_use]
+pub fn tool_detail_presentable(
+    detail: &str,
+    tool_id: &str,
+    one_line: &str,
+    loc: ToolCardLocale,
+    loading: bool,
+) -> String {
+    let detail = strip_machine_status_lines(detail, loading);
+    tool_detail_scrub_row_redundancy(tool_id, &detail, one_line, loc)
+}
+
+/// 从 [`ToolCardInput`] 一步拿到可展示详情（TUI 用；Desktop 的输入是**已经格式化过**的
+/// 文本，走 [`tool_detail_presentable`]）。
+///
+/// 取的是多行 detail（[`tool_card_text`]），不是 [`tool_card_compact_text`]——一行文案
+/// 走后者（#731）。生成不出内容时返回空串，由调用方回退 raw output。
+#[must_use]
+pub fn tool_detail_text(
+    info: &ToolCardInput,
+    one_line: &str,
+    loc: ToolCardLocale,
+    loading: bool,
+) -> String {
+    tool_detail_presentable(
+        &tool_card_text(info, loc),
+        &info.name,
+        one_line,
+        loc,
+        loading,
+    )
 }
 
 const COMPACT_SEPARATOR: &str = " ";

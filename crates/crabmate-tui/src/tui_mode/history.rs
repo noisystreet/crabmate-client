@@ -14,13 +14,13 @@ use crabmate_client_api::markdown_normalize::balance_unclosed_fence;
 use crabmate_client_api::prompt_tokens::TiktokenPromptTokensSnapshot;
 use crabmate_client_api::tool_display::is_placeholder_summary;
 use crabmate_client_api::{ConversationMessagesResponse, ReplayRow};
-use crabmate_tool_card::{flatten_tool_note, parse_tool_envelope};
+use crabmate_tool_card::{ToolCardInput, flatten_tool_note, parse_tool_envelope};
 use unicode_width::UnicodeWidthChar;
 
 use super::state::{HistoryPage, HistoryRequest, LineKind};
 use super::tool_summary::tool_end_text;
 use super::{LaneApp, WorkerJob};
-use crate::tool_row::row_signal;
+use crate::tool_row::{row_detail, row_signal};
 
 /// 历史工具行正文只留首行的前若干**显示列宽**。
 ///
@@ -333,12 +333,14 @@ fn apply_page(
         );
         return;
     }
-    for (kind, text, tool_ok) in rows {
+    for (kind, text, tool_ok, detail) in rows {
         // `tool_ok` 来自信封的 `ok`：它决定正文颜色（成功绿 / 失败红），不回传就只剩
         // 文案里的 `✓/✗`，与现场的颜色对不上。纯文本结果没有信号，仍是 `None`。
         // 历史行一律记为「已结束」（`push_replayed_line` 内部就是这么落的），
         // 所以不会被画成「进行中」。
-        app.st.push_replayed_line(kind, &text, tool_ok);
+        // `detail` 是 #733 的：回放行也带 `/detail` 的正文（与实时路径同一份生成器）。
+        app.st
+            .push_replayed_line(kind, &text, tool_ok, detail.as_deref());
     }
     app.st
         .push_line(LineKind::System, &summary_line(pending, resp));
@@ -435,16 +437,20 @@ pub(super) fn replay_startup_conversation(app: &mut LaneApp<'_>) {
 /// （模型写到一半的 ``` / 服务端展示合并留下的残片）会让 TUI 把余下正文全部涂成代码块
 /// （`md::assistant_styled_text` 的 `in_fence` 进去就不出来）。流式期间不能这么做 ——
 /// 那时停在未闭合围栏是正常状态，提前「修正」会让代码块在闭合瞬间跳变。
-fn rows_to_lines(resp: &ConversationMessagesResponse) -> Vec<(LineKind, String, Option<bool>)> {
+fn rows_to_lines(
+    resp: &ConversationMessagesResponse,
+) -> Vec<(LineKind, String, Option<bool>, Option<String>)> {
     resp.replay_rows()
         .into_iter()
         .map(|row| match row {
-            ReplayRow::User(t) => (LineKind::User, t, None),
-            ReplayRow::Thinking(t) => (LineKind::Thinking, t, None),
-            ReplayRow::Assistant(t) => (LineKind::Assistant, balance_unclosed_fence(&t), None),
+            ReplayRow::User(t) => (LineKind::User, t, None, None),
+            ReplayRow::Thinking(t) => (LineKind::Thinking, t, None, None),
+            ReplayRow::Assistant(t) => {
+                (LineKind::Assistant, balance_unclosed_fence(&t), None, None)
+            }
             ReplayRow::Tool { name, body } => {
-                let (text, ok) = tool_history_row(&name, &body);
-                (LineKind::Tool, text, ok)
+                let (text, ok, detail) = tool_history_row(&name, &body);
+                (LineKind::Tool, text, ok, detail)
             }
             // 技能行与实时路径共用 `skill_line` 的文案：同一条注入不能在现场和回放里
             // 说两种话。
@@ -452,36 +458,57 @@ fn rows_to_lines(resp: &ConversationMessagesResponse) -> Vec<(LineKind, String, 
                 LineKind::Skill,
                 super::skill_line::skill_line_text(&info),
                 None,
+                None,
             ),
         })
         .collect()
 }
 
-/// 历史工具行：`(文案, 成败)`。
+/// 历史工具行：`(文案, 成败, 详情)`。
 ///
 /// `role=tool` 落盘的正文有两种形态：纯文本结果，或 `{"crabmate_tool":{…}}` 信封。
 /// 后者必须解包——实时路径的 `note` 取的是 serve 的 `metadata.summary`，整段 JSON
 /// 直接印出来会让回放和现场差一整条街。信封里的 `ok` 同时决定文案的 `✓`/`✗`
 /// **和正文颜色**，所以要一起返回；纯文本结果没有信号 → `None`（不猜成败）。
-fn tool_history_row(name: &str, body: &str) -> (String, Option<bool>) {
+///
+/// 详情自 #733 起走共享出口（与 Desktop 同一份）：回放的 `/detail` 因此也能用，
+/// 不再是「只有本进程跑过的工具带详情」。
+fn tool_history_row(name: &str, body: &str) -> (String, Option<bool>, Option<String>) {
     if let Some(input) = parse_tool_envelope(body, Some(name)) {
         // 与实时路径同源（#731）：有 summary 时一行文案走工具卡的 compact 生成器
         // （取旁侧信号，名字已由标签承担）；没有 summary / 生成不出内容时保持原来的
         // 「summary → 输出首行」兜底。
-        let note = input
-            .summary
+        //
+        // 去重喂的是**未截断**的 `signal`：实时路径的 `note` 就是它；回放若喂
+        // `head_excerpt` 之后那串（96 显示列），长信号剥不掉详情首行 —— 同一条结果
+        // 实时与回放会展开出不同的文本（#733 review）。
+        let signal = note_signal(&input);
+        let note = signal
             .as_deref()
-            .filter(|s| !s.trim().is_empty())
-            .and_then(|_| row_signal(&input))
-            .map(|s| head_excerpt(&s))
+            .map(head_excerpt)
             .or_else(|| tool_note(&input.name, input.summary.as_deref(), &input.output));
+        let detail = row_detail(&input, signal.as_deref().unwrap_or_default());
         return (
             tool_end_text(&input.name, input.ok, note.as_deref()),
             input.ok,
+            detail,
         );
     }
     let note = tool_note(name, None, body);
-    (tool_end_text(name, None, note.as_deref()), None)
+    (tool_end_text(name, None, note.as_deref()), None, None)
+}
+
+/// 回放的工具行**旁侧信号**（未截断）：`summary` 非空时走共享 `row_signal`（与实时路径
+/// 同一个入口），没 summary 时 `None`，由调用方回退「输出首行」。
+///
+/// 显示那一行要截断（[`head_excerpt`]，96 显示列）；喂 `row_detail` 的**去重**必须用它
+/// 原值：截断后的串与详情首行对不上，长信号就剥不掉那一行（#733 review）。
+fn note_signal(input: &ToolCardInput) -> Option<String> {
+    input
+        .summary
+        .as_deref()
+        .filter(|s| !s.trim().is_empty())
+        .and_then(|_| row_signal(input))
 }
 
 /// 摘要：`summary` 优先，其次结果正文首行；先压成单行，再按显示宽截断。

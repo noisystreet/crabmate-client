@@ -750,7 +750,7 @@ fn body_rows_collapse_consecutive_blanks_to_one() {
 fn replayed_tool_row_has_no_progress_slot() {
     let mut st = UiState::new();
     st.tool_start("tc-1", "exec", None);
-    st.push_replayed_line(LineKind::Tool, "history", None);
+    st.push_replayed_line(LineKind::Tool, "history", None, None);
     assert_eq!(prefix_for(&st.lines[0]), TOOL_PREFIX_PROGRESS);
     assert_eq!(prefix_for(&st.lines[1]), kind_prefix(LineKind::Tool));
 }

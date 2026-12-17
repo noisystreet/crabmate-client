@@ -63,6 +63,8 @@ On release: move `[Unreleased]` entries into a new version section and tag (e.g.
 
 - **TUI tool rows now take tool-card's compact text; a stray separator after a title is dropped.**
 
+- **TUI tool detail comes from Desktop's generator; replayed rows open /detail too.**
+
 ### Fixed
 
 - **The desktop `perm` chip stays visible; it shows `—` while the level is unknown.**

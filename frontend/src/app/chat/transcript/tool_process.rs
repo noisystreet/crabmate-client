@@ -11,7 +11,7 @@ use crate::storage::{StoredMessage, StoredMessageState};
 use crate::timeline_scan::timeline_tool_ok;
 use crabmate_client_api::message_card::ToolOutcome;
 use crabmate_tool_card::{
-    ToolCardLocale, tool_detail_scrub_row_redundancy, tool_human_name, tool_signal_beside_tool,
+    ToolCardLocale, tool_detail_presentable, tool_human_name, tool_signal_beside_tool,
 };
 
 const LIVE_TAIL_MAX_CHARS: usize = 120;
@@ -183,19 +183,18 @@ fn tool_detail_body(
             detail = format!("{detail}\n{chunk}");
         }
     }
-    // 机器状态行不进展开区（issue #616 的 C）：`status: running` 在非 Loading 态是没走到收口的
-    // 残留，`status: stopped/interrupted` 是收口写的数据层标记 —— 状态符与 label 已表达同一件
-    // 事，展开区再显示一行未本地化的英文只会中英混杂。
+    // 机器状态行（数据层标记）剥离 + 与行文案去重 → 共享唯一出口（#733，TUI 同一份；
+    // 此前是这里手拼的三步，`status:` 越加越多时两端会各漏一条）。
     let loading = matches!(
         message.state,
         Some(crate::storage::StoredMessageState::Loading)
     );
-    detail = crate::message_loading::strip_machine_status_lines(&detail, loading);
-    tool_detail_scrub_row_redundancy(
-        &tool_id(message),
+    tool_detail_presentable(
         &detail,
+        &tool_id(message),
         one_line,
         tool_card_locale(locale),
+        loading,
     )
 }
 

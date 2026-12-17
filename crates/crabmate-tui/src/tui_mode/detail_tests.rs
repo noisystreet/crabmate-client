@@ -156,3 +156,29 @@ fn missing_entry_yields_no_bounds() {
     st.detail = Some(DetailOverlay { line: 0, scroll: 0 });
     assert_eq!(detail_scroll_bounds(Rect::new(0, 0, 80, 24), &st), (0, 0));
 }
+
+/// #733：详情正文按共享段模型分段 —— ```` ```diff ```` 段每行带行种类（渲染据此着色），
+/// 普通文本段是 `None`；围栏行自己不进正文。
+#[test]
+fn detail_body_lines_tag_diff_lines_with_their_kind() {
+    let detail = "标题\n\n```diff\n@@ -1 +1 @@\n-old\n+new\n```\n尾注";
+    let lines = detail_body_lines(detail, 80);
+    let kind_of = |needle: &str| {
+        lines
+            .iter()
+            .find(|(t, _)| t == needle)
+            .unwrap_or_else(|| panic!("找不到 `{needle}` 行：{lines:?}"))
+            .1
+    };
+    assert_eq!(kind_of("+new"), Some(DiffLineKind::Add));
+    assert_eq!(kind_of("-old"), Some(DiffLineKind::Del));
+    assert_eq!(kind_of("@@ -1 +1 @@"), Some(DiffLineKind::Hunk));
+    assert!(
+        lines.iter().any(|(t, k)| k.is_none() && t.contains("尾注")),
+        "普通文本段不着色：{lines:?}"
+    );
+    assert!(
+        !lines.iter().any(|(t, _)| t.contains("```")),
+        "围栏行由共享切段吃掉，不进正文：{lines:?}"
+    );
+}
