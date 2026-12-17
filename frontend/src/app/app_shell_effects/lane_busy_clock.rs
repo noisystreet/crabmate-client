@@ -59,6 +59,10 @@ pub(crate) fn busy_secs_from(started_ms: Option<f64>, at_ms: f64) -> Option<u64>
 /// 抽成枚举 + 纯函数是为了**能测**：起/停决策原本埋在 wasm-only 的 `Effect` 闭包里，host 目标
 /// 上跑不到，等于没测 —— 而「漏停」（常驻定时器）与「停了不再起」（秒数冻结）正是这条改动
 /// 最容易写错的两处。
+///
+/// `cfg(any(wasm32, test))`：消费点只有 wasm 的 `Effect` 与 host 单测 —— host 非测试构建里
+/// 它没有调用方，留着会被 `-D warnings` 判成 dead_code。
+#[cfg(any(target_arch = "wasm32", test))]
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum TickerAction {
     /// 有 lane 在跑，但还没起：现在起。
@@ -70,6 +74,7 @@ pub(crate) enum TickerAction {
 }
 
 /// 由「有没有 lane 在跑」与「定时器在不在」推出该做什么。
+#[cfg(any(target_arch = "wasm32", test))]
 #[must_use]
 pub(crate) fn ticker_action(any_busy: bool, running: bool) -> TickerAction {
     match (any_busy, running) {

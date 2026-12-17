@@ -1,5 +1,7 @@
 //! CrabMate Desktop（Tauri WebView）壳层能力：检测与窗口装饰等。
 
+/// `Cell` 只有 wasm 侧的 `install_external_link_js_bridges` 用（host 没有那份一次性安装）。
+#[cfg(target_arch = "wasm32")]
 use std::cell::Cell;
 
 #[cfg(target_arch = "wasm32")]
@@ -8,9 +10,10 @@ use wasm_bindgen_futures::{JsFuture, spawn_local};
 
 use crabmate_client_api::connections::ConnectionStatus;
 
+#[cfg(target_arch = "wasm32")]
+use crate::external_link::EXTERNAL_LINK_SCHEMES;
 use crate::external_link::{
-    EXTERNAL_LINK_SCHEMES, external_link_scheme, external_link_scheme_allowed,
-    notify_unsupported_external_link,
+    external_link_scheme, external_link_scheme_allowed, notify_unsupported_external_link,
 };
 
 #[cfg(target_arch = "wasm32")]
@@ -335,10 +338,6 @@ fn has_tauri_invoke() -> bool {
 }
 #[cfg(not(target_arch = "wasm32"))]
 fn install_chat_external_link_handler() {}
-#[cfg(not(target_arch = "wasm32"))]
-fn set_external_link_notice_sink(_: &js_sys::Function) {}
-#[cfg(not(target_arch = "wasm32"))]
-fn set_external_link_schemes(_: &js_sys::Array) {}
 #[cfg(not(target_arch = "wasm32"))]
 fn invoke_tauri_set_window_decorations(_: bool) -> js_sys::Promise {
     js_sys::Promise::resolve(&wasm_bindgen::JsValue::UNDEFINED)
