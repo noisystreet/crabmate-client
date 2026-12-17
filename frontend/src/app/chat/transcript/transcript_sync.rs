@@ -11,17 +11,19 @@ use crate::stream_text_overlay::StreamTextOverlay;
 use super::body_chunks::{message_body_chunks, message_body_chunks_cached, tool_live_overlay};
 use super::body_parse_cache::TuiBodyParseCache;
 use super::fold_sync::{
-    FOLDED_WRAP_CLASS, FoldStamp, plan_fold_ops, summary_html_for, summary_html_from_stamp,
+    FOLDED_WRAP_CLASS, FoldStamp, frozen_fold_sets, plan_fold_ops, plan_runs, run_fold_sets,
 };
 use super::line_markdown::{TuiBodyChunks, TuiBodyPatch, plan_tui_body_patch};
 use super::thinking_block::THINK_SECTION_CLASS;
 use super::tool_process::tool_row_live_fields;
-use crate::domain::transcript_fold::{AbortedTurnAnchor, FoldRun, plan_folds};
+use crate::domain::transcript_fold::AbortedTurnAnchor;
 
-pub(crate) use super::mount_state::{LiveBodyPlan, TuiMountState, TuiSyncPlan, TurnActionsPlan};
+pub(crate) use super::mount_state::{
+    LiveBodyPlan, NewSection, TuiMountState, TuiSyncPlan, TurnActionsPlan,
+};
 use super::mount_state::{
     ScanMemo, all_body_fingerprints, carried_body_fingerprints, certified_fingerprints,
-    message_body_fingerprint, mountable_turns, scan_shape_key, scan_turns,
+    message_body_fingerprint, mountable_turns, plan_new_sections_shape, scan_shape_key, scan_turns,
 };
 
 /// 工具名 / 卡片名写在过程行内；不重复角色标签（对齐气泡）。
@@ -177,79 +179,6 @@ fn turn_section_html(args: TurnSectionArgs<'_>) -> String {
     )
 }
 
-/// 本帧的可折段：只有「会话里没有 Loading 行」（= 这轮已收口）才折。
-///
-/// Desktop 没有「轮」的数据结构，这是最接近 TUI `fold_after_turn` 的近似（issue #691）。
-/// 「本轮被用户中断」由 [`AbortedTurnAnchor`] 列表供给（#705）：只有**锚点所属会话 + 锚点前
-/// 那一轮**里的段听到 `Aborted`，其余一律 `Finished`。换会话后同一批锚点还在，所以这里
-/// 必须比 `session_id`（否则别人的纯思考段会被标成「已取消」）；同会话里中断过多轮时
-/// 命中多个锚点，各轮各自保持「已取消」。
-fn plan_runs(
-    turns: &[(usize, &StoredMessage)],
-    live_id: Option<&str>,
-    session_id: &str,
-    expanded: &HashSet<String>,
-    aborted_anchors: &[AbortedTurnAnchor],
-) -> Vec<FoldRun> {
-    if live_id.is_some() {
-        return Vec::new();
-    }
-    let anchors: Vec<&str> = aborted_anchors
-        .iter()
-        .filter(|a| a.session_id == session_id)
-        .map(|a| a.anchor_id.as_str())
-        .collect();
-    plan_folds(turns, &anchors, expanded)
-}
-
-/// 整段重建时内联的折叠段：`(段首 msg_idx → 摘要节点 HTML, 要隐藏的成员 id)`。
-type FoldSets = (HashMap<usize, String>, HashSet<String>);
-
-/// 由 `plan_folds` 的段算出内联折叠所需的两个集合（非 live 路径）。
-fn run_fold_sets(runs: &[FoldRun], locale: Locale) -> FoldSets {
-    let mut summary_at = HashMap::new();
-    let mut folded_ids = HashSet::new();
-    for run in runs {
-        summary_at.insert(run.first_index, summary_html_for(run, locale));
-        if run.folded {
-            folded_ids.extend(run.member_ids.iter().cloned());
-        }
-    }
-    (summary_at, folded_ids)
-}
-
-/// live 期间整段重建用的折叠段：**沿用上一帧的段戳**。
-///
-/// `plan_runs` 在会话里有 Loading 行时按设计返回空（正在跑的那一轮不折），于是整段
-/// 重建照它算会把上一轮折好的段连摘要带 `--folded` 一起丢掉。这条路径真会发生：
-/// 新轮一声明工具调用，`insert_declared_tool` 把工具行 push 进 messages 再把 loading
-/// 尾泡挪到末尾 ⇒ 已挂载前缀被破坏 ⇒ `must_full_rebuild` ⇒ live 期间的整段重建。
-/// 症状是「发一轮新消息，上一轮折好的过程段自己展开、收口又折回」。语义与增量路径的
-/// 「live 期间冻结折叠态」同一个（见 `plan_tui_sync` 里那段注释）。
-///
-/// 段首已不在屏幕上的段戳直接丢掉（消息被过滤 / 会话被清）。
-fn frozen_fold_sets(turns: &[(usize, &StoredMessage)], stamps: &[FoldStamp]) -> FoldSets {
-    let mut summary_at = HashMap::new();
-    let mut folded_ids = HashSet::new();
-    for stamp in stamps {
-        let Some(first_id) = stamp.member_ids.first() else {
-            continue;
-        };
-        let Some(msg_idx) = turns
-            .iter()
-            .find(|(_, m)| m.id == *first_id)
-            .map(|(idx, _)| *idx)
-        else {
-            continue;
-        };
-        summary_at.insert(msg_idx, summary_html_from_stamp(stamp));
-        if stamp.folded {
-            folded_ids.extend(stamp.member_ids.iter().cloned());
-        }
-    }
-    (summary_at, folded_ids)
-}
-
 #[must_use]
 fn build_tui_transcript_html(
     messages: &[StoredMessage],
@@ -302,16 +231,6 @@ fn empty_transcript_html(locale: Locale) -> String {
         "<div class=\"chat-tui-empty\">{}</div>",
         plaintext_to_safe_html(crate::i18n::chat_tui_empty(locale))
     )
-}
-
-fn ids_prefix(mounted: &[String], turns: &[(usize, &StoredMessage)]) -> bool {
-    if mounted.len() > turns.len() {
-        return false;
-    }
-    mounted
-        .iter()
-        .zip(turns.iter())
-        .all(|(id, (_, message))| id == &message.id)
 }
 
 fn live_tool_has_details_flag(
@@ -387,22 +306,12 @@ fn full_rebuild_plan(
         full_html: Some(build_tui_transcript_html(messages, ctx, frozen)),
         promote_id: None,
         append_sections: Vec::new(),
+        insert_sections: Vec::new(),
         refresh_bodies: Vec::new(),
         refresh_actions: Vec::new(),
         live: None,
         fold_ops: Vec::new(),
     }
-}
-
-fn must_full_rebuild(
-    prev: &TuiMountState,
-    turns: &[(usize, &StoredMessage)],
-    session_id: &str,
-) -> bool {
-    prev.session_id != session_id
-        || (turns.is_empty() && !prev.mounted_ids.is_empty())
-        || !ids_prefix(&prev.mounted_ids, turns)
-        || prev.mounted_ids.len() > turns.len()
 }
 
 fn same_turn_ids(prev: &TuiMountState, turns: &[(usize, &StoredMessage)]) -> bool {
@@ -452,27 +361,38 @@ impl<'a> TuiRenderCtx<'a> {
     }
 }
 
-fn append_new_turn_sections(
+/// 本帧新增的回合段：`(追加到末尾的 HTML, 插进中间的段)`；`None` = 形状不认 → 整段重建。
+///
+/// 形状判定在 [`plan_new_sections_shape`]（#741 ①）：轮内声明工具调用会把 loading 尾泡
+/// 从中间挪到末尾，以前判成「前缀被破坏」→ 整段重建（每声明一次工具 = 全量 Markdown
+/// 解析 + 全 DOM 替换）；现在只插那一节。
+fn new_turn_sections(
     prev: &TuiMountState,
     turns: &[(usize, &StoredMessage)],
+    session_id: &str,
     live_id: Option<&str>,
     ctx: &TuiRenderCtx<'_>,
-) -> Vec<String> {
-    turns
-        .iter()
-        .skip(prev.mounted_ids.len())
-        .map(|&(msg_idx, message)| {
-            turn_section_html(TurnSectionArgs {
-                message,
-                msg_idx,
-                is_live: live_id == Some(message.id.as_str()),
-                // 新追加的 wrap 先按可见渲染，随后的 `fold_ops` 会在同一帧把它折起来
-                // （同一帧内应用，不会闪）。
-                folded: false,
-                ctx,
-            })
-        })
-        .collect()
+) -> Option<(Vec<String>, Vec<NewSection>)> {
+    let shape = plan_new_sections_shape(prev, turns, session_id, live_id)?;
+    let mut append = Vec::new();
+    let mut inserts = Vec::new();
+    for (idx, anchor) in shape {
+        let (msg_idx, message) = turns[idx];
+        // 新段的 wrap 先按可见渲染，随后的 `fold_ops` 会在同一帧把它折起来（同一帧内应用、
+        // 不会闪）；live 期间折叠态冻结，所以那时也不会出现该折的段。
+        let html = turn_section_html(TurnSectionArgs {
+            message,
+            msg_idx,
+            is_live: live_id == Some(message.id.as_str()),
+            folded: false,
+            ctx,
+        });
+        match anchor {
+            Some(before_id) => inserts.push(NewSection { before_id, html }),
+            None => append.push(html),
+        }
+    }
+    Some((append, inserts))
 }
 
 fn promote_id_from(prev: &TuiMountState, live_id: Option<&str>) -> Option<String> {
@@ -793,15 +713,18 @@ pub(crate) fn plan_tui_sync(args: PlanTuiSyncArgs<'_>) -> TuiSyncPlan {
     let Some(mut prev) = prev else {
         return full_rebuild_plan(messages, &ctx, turns, memo, &[]);
     };
-    if must_full_rebuild(&prev, &turns, session_id) {
+    // 形状不认（换会话 / 水合向前插一页 / 消息被过滤 / 顺序错乱）→ 整段重建。
+    // #741 ① 把「轮内插工具行」从这条里拿走了：那种形状现在只插那一节。
+    let Some((append_sections, insert_sections)) =
+        new_turn_sections(&prev, &turns, session_id, live_id.as_deref(), &ctx)
+    else {
         return full_rebuild_plan(messages, &ctx, turns, memo, &prev.folded);
-    }
+    };
     // live body chunks 只解析一次：plan_live_patch 与 next_mount_state 共用，
     // 流式每 token 省去一次对同一 live 消息的重复 markdown/块解析。
     // 缓存按值持有（调用方已拥有上一帧状态），同一 live 消息原位复用，只吸收新增行；
     // 换消息时原位替换，避免每帧克隆整份缓存（source + 已冻结块 HTML）。
     let live_chunks = live_chunks_with_cache(&mut prev, messages, live_id.as_deref(), &ctx);
-    let append_sections = append_new_turn_sections(&prev, &turns, live_id.as_deref(), &ctx);
     let promote_id = promote_id_from(&prev, live_id.as_deref());
     let live = plan_live_patch(
         &prev,
@@ -812,7 +735,8 @@ pub(crate) fn plan_tui_sync(args: PlanTuiSyncArgs<'_>) -> TuiSyncPlan {
         &ctx,
     );
     // 结构判定在移出缓存前完成：移出后不能再整体借用 prev。
-    let structural_noop = append_sections.is_empty() && promote_id.is_none();
+    let structural_noop =
+        append_sections.is_empty() && insert_sections.is_empty() && promote_id.is_none();
     let same_ids = same_turn_ids(&prev, &turns);
     // 折叠差量要在 prev 仍完整时算。
     //
@@ -854,6 +778,7 @@ pub(crate) fn plan_tui_sync(args: PlanTuiSyncArgs<'_>) -> TuiSyncPlan {
             full_html: None,
             promote_id: None,
             append_sections: Vec::new(),
+            insert_sections: Vec::new(),
             refresh_bodies: Vec::new(),
             refresh_actions: Vec::new(),
             live,
@@ -861,7 +786,7 @@ pub(crate) fn plan_tui_sync(args: PlanTuiSyncArgs<'_>) -> TuiSyncPlan {
         };
     }
 
-    if same_ids && append_sections.is_empty() {
+    if same_ids && append_sections.is_empty() && insert_sections.is_empty() {
         // 这一帧的 DOM 就是当前内容（重建的 + 没变的都在内）→ 逐条重新认证。
         next.body_fingerprints = all_body_fingerprints(&turns);
         let refresh_bodies = plan_refresh_bodies(
@@ -878,6 +803,7 @@ pub(crate) fn plan_tui_sync(args: PlanTuiSyncArgs<'_>) -> TuiSyncPlan {
             full_html: None,
             promote_id,
             append_sections: Vec::new(),
+            insert_sections: Vec::new(),
             refresh_bodies,
             refresh_actions,
             live,
@@ -886,12 +812,27 @@ pub(crate) fn plan_tui_sync(args: PlanTuiSyncArgs<'_>) -> TuiSyncPlan {
     }
 
     let refresh_actions = actions_for_promote(messages, promote_id.as_deref(), locale);
+    // #741 ①：最后一支（插入 / 追加帧）补一次 refresh —— 这一帧可能同时带着**已挂载行**
+    // 的内容变化（同一帧合并了多个信号，例如 `on_tool_call_declared` 既插工具行、又
+    // `detach_final_answer_projection` 改旧行）。旧码在插入形状下走整段重建，顺带把它们
+    // 刷了；只插一节之后若不补，那一行要等下一次信号变化（下一个 token 还没到 = 几秒陈旧）。
+    // 追加帧同样漏（#712 起该支返回空），此处一并补上；本帧后逐条重新认证，否则下一帧的
+    // `same_ids` 分支还会把它们白重建一次。
+    next.body_fingerprints = all_body_fingerprints(&turns);
+    let refresh_bodies = plan_refresh_bodies(
+        &prev,
+        messages,
+        live_id.as_deref(),
+        promote_id.as_deref(),
+        &ctx,
+    );
     TuiSyncPlan {
         next,
         full_html: None,
         promote_id,
         append_sections,
-        refresh_bodies: Vec::new(),
+        insert_sections,
+        refresh_bodies,
         refresh_actions,
         live,
         fold_ops,

@@ -22,7 +22,8 @@ use super::find_reveal::scroll_to_pending_find_hit;
 use super::fold_sync::{apply_fold_ops, find_turn_wrap};
 use super::line_markdown::TuiBodyPatch;
 use super::transcript_sync::{
-    LiveBodyPlan, PlanTuiSyncArgs, TuiMountState, TuiSyncPlan, TurnActionsPlan, plan_tui_sync,
+    LiveBodyPlan, NewSection, PlanTuiSyncArgs, TuiMountState, TuiSyncPlan, TurnActionsPlan,
+    plan_tui_sync,
 };
 use crate::app::session::search::normalize_search_query;
 use crate::chat_session_state::ChatSessionSignals;
@@ -313,30 +314,59 @@ fn apply_actions_html(transcript: &web_sys::HtmlElement, message_id: &str, html:
     wrap.insert_adjacent_html("beforeend", html).is_ok()
 }
 
-fn apply_tui_promote_and_appends(transcript: &web_sys::HtmlElement, plan: &TuiSyncPlan) -> bool {
-    if let Some(promote_id) = &plan.promote_id
-        && let Some(wrap) = find_turn_wrap(transcript, promote_id)
-        && let Ok(sections) = wrap.query_selector_all("section.chat-tui-turn")
-    {
-        // 思考段 + 正文段同属一个 wrap，需一并摘掉 live/loading 标记。
-        for i in 0..sections.length() {
-            let Some(node) = sections.get(i) else {
-                continue;
-            };
-            let Ok(section) = node.dyn_into::<web_sys::Element>() else {
-                continue;
-            };
-            let _ = section.remove_attribute("data-tui-live");
-            let _ = section.class_list().remove_1("chat-tui-turn--live");
-            let _ = section.class_list().remove_1("is-loading");
+/// `promote`：上一帧的 live 尾泡收口 —— 摘掉 live / loading 标记（思考段 + 正文段同属
+/// 一个 wrap，需一并摘）。
+fn clear_live_markers_of_promoted(transcript: &web_sys::HtmlElement, promote_id: Option<&str>) {
+    let Some(promote_id) = promote_id else {
+        return;
+    };
+    let Some(wrap) = find_turn_wrap(transcript, promote_id) else {
+        return;
+    };
+    let Ok(sections) = wrap.query_selector_all("section.chat-tui-turn") else {
+        return;
+    };
+    for i in 0..sections.length() {
+        let Some(node) = sections.get(i) else {
+            continue;
+        };
+        let Ok(section) = node.dyn_into::<web_sys::Element>() else {
+            continue;
+        };
+        let _ = section.remove_attribute("data-tui-live");
+        let _ = section.class_list().remove_1("chat-tui-turn--live");
+        let _ = section.class_list().remove_1("is-loading");
+    }
+}
+
+/// 中间插入（#741 ①）：锚点是已挂载的 wrap，新段插在它**之前**。同锚点多段时按列表
+/// 顺序逐段 `beforebegin`，后插的自然落在先插的后面 —— 与 `turns` 的顺序一致。
+fn apply_insert_sections(transcript: &web_sys::HtmlElement, sections: &[NewSection]) -> bool {
+    for section in sections {
+        let Some(anchor) = find_turn_wrap(transcript, &section.before_id) else {
+            return false;
+        };
+        if anchor
+            .insert_adjacent_html("beforebegin", &section.html)
+            .is_err()
+        {
+            return false;
         }
     }
+    true
+}
 
-    if plan.append_sections.is_empty() {
+fn apply_tui_promote_and_appends(transcript: &web_sys::HtmlElement, plan: &TuiSyncPlan) -> bool {
+    clear_live_markers_of_promoted(transcript, plan.promote_id.as_deref());
+
+    if plan.append_sections.is_empty() && plan.insert_sections.is_empty() {
         return true;
     }
     if let Some(empty) = transcript.query_selector(".chat-tui-empty").ok().flatten() {
         empty.remove();
+    }
+    if !apply_insert_sections(transcript, &plan.insert_sections) {
+        return false;
     }
     for section_html in &plan.append_sections {
         if transcript
@@ -389,6 +419,7 @@ fn apply_tui_body_and_action_patches(
 fn plan_touches_images(plan: &TuiSyncPlan) -> bool {
     if plan.full_html.is_some()
         || !plan.append_sections.is_empty()
+        || !plan.insert_sections.is_empty()
         || !plan.refresh_bodies.is_empty()
     {
         return true;
@@ -446,6 +477,7 @@ fn find_restore_scope_from_plan(plan: &TuiSyncPlan) -> FindRestoreScope {
     find_restore_scope(
         plan.full_html.is_some()
             || !plan.append_sections.is_empty()
+            || !plan.insert_sections.is_empty()
             || plan.promote_id.is_some()
             || !plan.refresh_bodies.is_empty(),
         plan.live.is_some(),
@@ -495,7 +527,8 @@ struct TranscriptViewState<'a> {
 
 /// 兜底整段重建时交给 planner 的「上一帧状态」：**只带折叠段戳**。
 ///
-/// 空 `session_id` 保证 `must_full_rebuild` 为真（真的走整段重建），而带上 `folded` 是
+/// 空 `session_id` 让形状判定（`plan_new_sections_shape`）必不认（真的走整段重建），
+/// 而带上 `folded` 是
 /// 为了让 live 期间的整段重建沿用上一帧的折叠态 —— 否则一次 apply 失败（或结构对不上）
 /// 就会把已折好的过程段全部展开（见 `transcript_sync::frozen_fold_sets`）。
 fn folded_only_prev(mount_state: RwSignal<Option<TuiMountState>>) -> Option<TuiMountState> {
@@ -790,118 +823,5 @@ pub(super) fn wire_tui_stream_sync_effect(s: TuiStreamSyncSignals) {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::super::line_markdown::TuiBodyChunks;
-    use super::super::transcript_sync::LiveBodyPlan;
-    use super::*;
-    use std::sync::Arc;
-
-    fn bare_plan() -> TuiSyncPlan {
-        TuiSyncPlan {
-            next: TuiMountState::default(),
-            full_html: None,
-            promote_id: None,
-            append_sections: Vec::new(),
-            refresh_bodies: Vec::new(),
-            refresh_actions: Vec::new(),
-            live: None,
-            fold_ops: Vec::new(),
-        }
-    }
-
-    fn with_live(patch: TuiBodyPatch) -> TuiSyncPlan {
-        let mut plan = bare_plan();
-        plan.live = Some(LiveBodyPlan {
-            message_id: "m1".to_string(),
-            patch,
-            markdown_render: true,
-        });
-        plan
-    }
-
-    fn replace_all_patch() -> TuiBodyPatch {
-        TuiBodyPatch::ReplaceAll {
-            chunks: TuiBodyChunks {
-                think: None,
-                closed: vec![],
-                open_plain: None,
-                markdown_render: true,
-            },
-        }
-    }
-
-    #[test]
-    fn image_scan_skips_text_only_live_patches() {
-        // 纯文本增量（活跃块更新、无新闭合块）与工具行文案：不触发 img hydrate 扫描。
-        for plan in [
-            bare_plan(),
-            with_live(TuiBodyPatch::Incremental {
-                append_closed: vec![],
-                open_plain: Some("abc".to_string()),
-            }),
-            with_live(TuiBodyPatch::Incremental {
-                append_closed: vec![],
-                open_plain: None,
-            }),
-            with_live(TuiBodyPatch::ThinkBody {
-                think_append_closed: vec![],
-                think_open_plain: Some("t".to_string()),
-                append_closed: vec![],
-                open_plain: Some("t".to_string()),
-            }),
-            with_live(TuiBodyPatch::ToolRow {
-                status: "running".to_string(),
-                status_label: "…".to_string(),
-                one_line: "ls".to_string(),
-                detail: None,
-            }),
-        ] {
-            assert!(!plan_touches_images(&plan), "should skip scan");
-        }
-    }
-
-    #[test]
-    fn image_scan_covers_rebuilds_and_new_closed_blocks() {
-        for plan in [
-            TuiSyncPlan {
-                full_html: Some("<div/>".to_string()),
-                ..bare_plan()
-            },
-            TuiSyncPlan {
-                append_sections: vec!["<section/>".to_string()],
-                ..bare_plan()
-            },
-            TuiSyncPlan {
-                refresh_bodies: vec![LiveBodyPlan {
-                    message_id: "m1".to_string(),
-                    patch: replace_all_patch(),
-                    markdown_render: true,
-                }],
-                ..bare_plan()
-            },
-            with_live(replace_all_patch()),
-            with_live(TuiBodyPatch::Incremental {
-                append_closed: vec![Arc::new("<pre><code>x</code></pre>".to_string())],
-                open_plain: Some("y".to_string()),
-            }),
-            with_live(TuiBodyPatch::ThinkBody {
-                think_append_closed: vec![],
-                think_open_plain: None,
-                append_closed: vec![Arc::new("<pre><code>t</code></pre>".to_string())],
-                open_plain: None,
-            }),
-            // 回归用例：终答侧无增量，但思考块新冻结的块带图 —— 必须扫描（append 出来的
-            // `<img>` 节点的 hydrate 标记只能靠这一趟补上）。
-            with_live(TuiBodyPatch::ThinkBody {
-                think_append_closed: vec![Arc::new(
-                    "<p><img src=\"/workspace/file/raw?path=a.png\"></p>".to_string(),
-                )],
-                think_open_plain: None,
-                append_closed: vec![],
-                open_plain: None,
-            }),
-        ] {
-            assert!(plan_touches_images(&plan), "should scan");
-        }
-    }
-}
+#[path = "stream_dom_sync_tests.rs"]
+mod tests;

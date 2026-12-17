@@ -87,6 +87,8 @@ On release: move `[Unreleased]` entries into a new version section and tag (e.g.
 
 - **Streaming frames reuse the transcript scan result instead of rescanning history** (#712).
 
+- **Desktop inserts a declared tool row in place instead of rebuilding the transcript** (#741).
+
 - **Saving sessions clones only the overlay-touched session, not every session** (#712).
 
 - **Desktop thinking blocks append blocks per token; no full re-render each frame** (#711).
