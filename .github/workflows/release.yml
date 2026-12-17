@@ -62,8 +62,11 @@ jobs:
           workspaces: |
             frontend
 
+      # 预编译二进制（同 ci.yml 那一步的注释：`cargo install` + `cache-bin: false` 等于每次从源码重编）
       - name: Install trunk
-        run: cargo install trunk --locked
+        uses: taiki-e/install-action@v2
+        with:
+          tool: trunk@0.22.2
 
       - name: Install wasm-opt (binaryen; trunk --release 需要，否则产出空 .wasm)
         run: sudo apt-get update && sudo apt-get install -y binaryen
