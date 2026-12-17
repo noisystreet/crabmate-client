@@ -10,8 +10,12 @@ use leptos::prelude::{GetUntracked as _, RwSignal, Set as _};
 
 use crate::i18n::Locale;
 
+/// 权威 scheme 清单只有 wasm 侧的 `tauri_shell`（下发 JS 桥）消费 —— host 构建里没有
+/// 消费者，转出口就成 unused，故就地 cfg 掉。
+#[cfg(target_arch = "wasm32")]
+pub(crate) use crabmate_client_api::external_link::EXTERNAL_LINK_SCHEMES;
 pub(crate) use crabmate_client_api::external_link::{
-    EXTERNAL_LINK_SCHEMES, external_link_scheme, external_link_scheme_allowed,
+    external_link_scheme, external_link_scheme_allowed,
 };
 
 /// 提示在状态栏停留的时长。

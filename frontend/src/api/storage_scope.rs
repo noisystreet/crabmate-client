@@ -46,6 +46,10 @@ pub(crate) const API_BASE_URL_KEY: &str = "crabmate-api-base-url";
 
 /// 思考模式本机两态（`on` / `off`）：非机密偏好，但它描述**这次连接**怎么发请求
 /// （换成另一台 serve 时两台的模型配置本来就不同），因此按连接分域。
+///
+/// `cfg(wasm32)`：只有 wasm 侧的 `api::client_llm_cache` 读它 —— host 构建里没有调用方，
+/// 不就地 cfg 掉就会被 `-D warnings` 判成 dead_code。
+#[cfg(target_arch = "wasm32")]
 pub(crate) const LLM_THINKING_MODE_KEY: &str = "crabmate-llm-thinking-mode";
 
 /// 「一级键当前对应哪个连接」的锚（同样按 `<基础键>#<label>` 分域）。
@@ -56,6 +60,9 @@ pub(crate) const LLM_THINKING_MODE_KEY: &str = "crabmate-llm-thinking-mode";
 pub(crate) const CONN_FP_ANCHOR_KEY: &str = "crabmate-conn-fp";
 
 /// 壳注入的连接标识所在的 JS 全局名（`desktop-tauri` 的 `desktop_main_window` 写入）。
+///
+/// `cfg(wasm32)`：只有 [`connection_key`] 的 wasm 分支读它（host 分支没有壳，也就没有标识）。
+#[cfg(target_arch = "wasm32")]
 pub(crate) const INJECTED_GLOBAL: &str = "__CM_CONN_KEY__";
 
 /// 分域分隔符。
