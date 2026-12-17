@@ -1,16 +1,24 @@
 //! 工具行摘要文案（纯逻辑）：结束行补 `✓/✗/?`；当说明文案本身以工具名开头
 //! （如 `read_file` + `read file: hello.cpp`）时省略工具名前缀，避免冗余重复。
 
+use crabmate_client_api::message_card::ToolOutcome;
+
 /// `✓` / `✗` / `?` 标记。
 ///
 /// `?` 表示「已结束，但服务端没给成败」——它与 `✓`/`✗` 同为 1 列，成败列因此
 /// 始终对齐。曾经用 `(done)`（6 列）当这一档，既比另两个宽出一截，又容易被读成
 /// 「完成」，而它实际说的是「结果不明」。
-fn mark(ok: Option<bool>) -> &'static str {
-    match ok {
-        Some(true) => "✓",
-        Some(false) => "✗",
-        None => "?",
+///
+/// 结局词表来自共享层（`crabmate_client_api::message_card::ToolOutcome`，issue #727）；
+/// 符号本身留端 —— TUI 是终端字形（`✓` / `✗` / `?`），Desktop 是 emoji（✅ / ⚠️）。
+fn mark(outcome: ToolOutcome) -> &'static str {
+    match outcome {
+        ToolOutcome::Done => "✓",
+        // 失败视觉档（`is_failure_like()` 的三态，同旧实现）。
+        ToolOutcome::Failed | ToolOutcome::Stopped | ToolOutcome::Interrupted => "✗",
+        // 结果不明；`Running` 没有结果标记可言 —— `tool_end_text` 只收结束态，
+        // 真误调时画 `?` 也不会与 ✓/✗ 抢那一列。
+        ToolOutcome::Unknown | ToolOutcome::Running => "?",
     }
 }
 
@@ -126,7 +134,11 @@ pub(super) fn tool_row_text(name: &str, note: Option<&str>) -> String {
 /// note 与 name 重复时省略 name（`✓ read file: hello.cpp`）。
 #[must_use]
 pub(super) fn tool_end_text(name: &str, ok: Option<bool>, note: Option<&str>) -> String {
-    format!("{} {}", mark(ok), tool_row_text(name, note))
+    format!(
+        "{} {}",
+        mark(ToolOutcome::from_ok(ok)),
+        tool_row_text(name, note)
+    )
 }
 
 #[cfg(test)]
@@ -287,7 +299,8 @@ mod tests {
     #[test]
     fn every_mark_is_one_column() {
         for ok in [Some(true), Some(false), None] {
-            assert_eq!(mark(ok).chars().count(), 1, "标记应占 1 列：{:?}", mark(ok));
+            let m = mark(ToolOutcome::from_ok(ok));
+            assert_eq!(m.chars().count(), 1, "标记应占 1 列：{m:?}");
         }
     }
 
@@ -302,7 +315,10 @@ mod tests {
             (Some(true), Some("exit 0")),
         ] {
             let text = tool_end_text("exec", ok, note);
-            assert!(text.starts_with(mark(ok)), "标记应前置：{text:?}");
+            assert!(
+                text.starts_with(mark(ToolOutcome::from_ok(ok))),
+                "标记应前置：{text:?}"
+            );
         }
     }
 }

@@ -1,6 +1,7 @@
 # 多端 Client 共用逻辑抽取（规划）
 
 > **状态**：S1–S4 **已落地**；hash 交接键名、S5 health JSON 子集、**斜杠名字表**、**端点路径常量（`paths`）**、**通用 HTTP 错误文案（`messages`）** 均已落地；**S6（SSE / AG-UI 纯解析下沉）S6a–S6e 已落地**（S6a `prompt_tokens`、S6b `sse_dispatch`、S6c `ag_ui_parser`、S6d TUI 分类器适配器、S6e 帧切分，见 §4.11 / §6）；**S7a（chat body 可选块取值规则）已落地**（见 §4.12 / §6）；**S11（上下文用量口径）已落地**（见 §4.15）；**S12（权限等级词表）已落地**（仅词表与路径构造，见 §4.9 / §4.16）；**跨端键位表 `keymap`（#649）已落地**（意图 / 分组 / 端 / 键位，见 §3 与 §12）  
+> **消息卡片内容口径 `message_card`（#727 P0+P1）已落地**（工具结局词表 / 过程段读数，见 §4.21）  
 > **范围**：`frontend`（WASM）、`crabmate-connect`（Desktop/Android 壳）、`crabmate-tui`（远程终端）之间的重复逻辑（原 `crabmate-tui-core` 已并入 `crabmate-tui` `src/serve/`，见 §2 注记）  
 > **关联**：[remote_cli_tui.md](./remote_cli_tui.md)、[tauri_gui_mvp_design.md](./tauri_gui_mvp_design.md)、[contract_pin.md](./contract_pin.md)、产品面对照 [client_capability_matrix.md](./client_capability_matrix.md)；Server [`client_shell_split.md`](https://github.com/noisystreet/CrabMate/blob/main/docs/design/client_shell_split.md)
 
@@ -533,6 +534,41 @@ override，随**下一条**消息进 `permission_level`，`off` 清除；**不�
 `to_string()`；流式每帧只吸收 0–2 行，量级可忽略。
 
 **如果将来真要合并两套 renderer**，那是产品决定（视觉差异归一），应另开 issue，不要挂在 #600 下。
+
+### 4.21 消息卡片内容口径（`message_card`，#727 P0+P1 已落地）
+
+Desktop（`frontend`）与 TUI（`crates/crabmate-tui`）渲染同一种「消息卡片」（用户 / 助手气泡、思维链块、
+工具行、过程段摘要），但**卡片内容的口径**一直是两份实现各写一遍：两边注释都写着「口径对齐 TUI」，
+靠人肉保持。P0 先把现状与口径定死，P1 把纯逻辑下沉到 `crabmate-client-api::message_card`。
+
+**分层判决**：**结构共享、措辞留端、渲染留端**（同 `keymap` 的取舍）。
+
+| 层 | 归谁 | 例子 |
+|----|------|------|
+| 结构与判定（事实） | `crabmate-client-api::message_card` | `ToolOutcome`、`ProcessRunTail`、`ProcessRunShape`、`ProcessRunSummary`、`SegmentFacts`、`process_run_tail` |
+| 措辞（自然语言词） | 各端 | Web `i18n::chat_process_summary(..)`（有 `Locale`）；TUI `run_tail` 的中文常量（固定中文） |
+| 符号（字形） | 各端 | Web ⏳ / ✅ / ⚠️；TUI 进度位 `⠿` + ✓ / ✗ / `?` |
+| 渲染（DOM / ratatui） | 各端 | `<details>` vs 折叠行、CSS、`aria-*` |
+
+**统一前 vs 统一后**（P1 已改的两处）：
+
+| 维度 | 统一前 Desktop | 统一前 TUI | 统一后 |
+|------|----------------|------------|--------|
+| 工具结局 | `ToolRowOutcome` 5 态（Running / Done / Failed / StoppedUser / InterruptedStale） | `ToolState` 3 态（Running / `Finished(Option<bool>)`） | `ToolOutcome` 6 态（含两端并集：`Stopped` / `Interrupted` / `Unknown`） |
+| 过程段收尾 | `RunTail` 3 档（Done / Failed / Stopped） | `run_tail` 5 档（完成 / 有失败 / 已中断 / 已取消 / 出错） | `ProcessRunTail` 5 档 + `process_run_tail(&SegmentFacts)` 一份判定 |
+| 过程段读数形状 | `i18n::chat_process_head` 的 `(tools == 0, tools == steps)` | `run_summary` 的同款 match | `ProcessRunShape::of(steps, tools)`（ThinkOnly / ToolOnly / Mixed） |
+
+**口径（本次拍板）**：
+
+1. 「纯思考段 + 整轮被用户取消」= **已取消**（`Cancelled`）。Desktop 旧实现说「已中断」，现在与 TUI 同一说法。
+2. 「段内工具被停表 / 陈旧中断」= **已中断**（`Stopped`）；「段内有工具判失败」= **有失败**（`Failed`）；
+   「段内无工具且整轮失败」= **出错**（`Errored`）。
+3. `Unknown`（已结束但服务端没给成败）**不并入失败视觉档**：TUI 用 `?` 单独一档，共享的 `is_failure_like()`
+   刻意不含它（并进去等于替服务端猜一个成败）。Web 侧给它单独的 `❔` 与 `i18n::status_tool_unknown`。
+
+**未做（后续 issue）**：P2 工具一行文案统一（TUI 吃 `crabmate-tool-card` 的 `tool_signal_beside_tool` /
+`tool_human_name`，删 `tui_mode/tool_summary.rs` 的自写去重规则）；P3 详情内容统一（TUI 吃 `tool_card_text`
++ diff 段，历史回放也能 `/detail`）。
 
 ## 5. 明确不共享
 

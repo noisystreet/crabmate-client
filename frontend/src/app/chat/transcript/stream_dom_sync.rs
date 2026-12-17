@@ -746,7 +746,7 @@ pub(super) fn wire_tui_stream_sync_effect(s: TuiStreamSyncSignals) {
         // 折叠段集合变化（点摘要展开 / 折回）也必须触发一次同步：它不改 messages，
         // 只改 `fold_ops`，不在这里建立依赖的话点击就只改 DOM、与 mount_state 脱节。
         let _ = s.fold_manually_open.get();
-        // 中断锚点同理（#705）：它不改 messages，但纯思考段的收尾词要靠它从「完成」变「已中断」。
+        // 中断锚点同理（#705）：它不改 messages，但纯思考段的收尾词要靠它从「完成」变「已取消」。
         let _ = s.aborted_turn_anchors.get();
         // 宽屏才注入「打开此文件」；窄屏 / 移动远端无 IDE 布局。tracked 读取（有意）：
         // resize 跨阈值时按钮即时出现/消失，无需等下一个 token。

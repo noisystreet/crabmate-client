@@ -30,6 +30,7 @@ pub mod lane_row;
 pub mod layout_projection;
 pub mod markdown_inline;
 pub mod markdown_normalize;
+pub mod message_card;
 pub mod messages;
 pub mod paths;
 pub mod permission;

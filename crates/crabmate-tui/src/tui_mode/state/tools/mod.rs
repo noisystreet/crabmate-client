@@ -6,7 +6,7 @@
 
 use crate::tui_mode::tool_summary::{tool_end_text, tool_row_text};
 
-use super::{LineKind, LogLine, ToolDetail, ToolState, UiState};
+use super::{LineKind, LogLine, ToolDetail, ToolOutcome, UiState};
 
 /// 单次工具输出在 TUI 侧保留的字符上限（64K **字符**）。
 ///
@@ -35,7 +35,7 @@ impl UiState {
             LineKind::Tool,
             &tool_row_text(display, note),
             false,
-            ToolState::Running,
+            ToolOutcome::Running,
         ));
         // 没有 id 就无法按 id 找回这一行；结果到达时会另起一行，本行就此停在
         // `Running`——与「id 缺失等于放弃了原位更新」的既有语义一致。
@@ -80,7 +80,7 @@ impl UiState {
                     LineKind::Tool,
                     &text,
                     false,
-                    ToolState::Finished(ok),
+                    ToolOutcome::from_ok(ok),
                 ));
                 self.search_on_line_added();
                 self.lines.len() - 1

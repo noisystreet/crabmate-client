@@ -13,7 +13,7 @@ On release: move `[Unreleased]` entries into a new version section and tag (e.g.
 
 ### Added
 
-- **A user-aborted turn's think-only fold summary now reads "interrupted".**
+- **A user-aborted think-only fold summary now reads "cancelled", as TUI does.**
 
 - **A finished turn's process rows fold into one summary row; click it to expand.**
 
@@ -118,6 +118,8 @@ On release: move `[Unreleased]` entries into a new version section and tag (e.g.
 - **The workspace git badge's `aria-label` reaches the DOM again.**
 
 ### Changed
+
+- **Both clients share one tool-outcome and process-summary vocabulary.**
 
 - **The status-bar conversation chip's tooltip is now just "click for details".**
 

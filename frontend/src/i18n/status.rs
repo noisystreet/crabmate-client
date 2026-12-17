@@ -465,6 +465,17 @@ pub fn status_tool_interrupted_stale(l: Locale) -> &'static str {
     }
 }
 
+/// 已结束但服务端没给成败（共享词表 `ToolOutcome::Unknown`，issue #727）。
+///
+/// TUI 那一端用 `?` 表示同一档；Desktop 目前不会走到（它总能从会话行判出成败），
+/// 但共享词表要求每一档都有措辞 —— 少一条就编译不过，正是要它逼着补。
+pub fn status_tool_unknown(l: Locale) -> &'static str {
+    match l {
+        Locale::ZhHans => "结果不明",
+        Locale::En => "Result unknown",
+    }
+}
+
 pub fn status_model_running(l: Locale) -> &'static str {
     match l {
         Locale::ZhHans => "生成中",

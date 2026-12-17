@@ -638,6 +638,32 @@ fn cancel_wins_over_error_for_a_thinking_only_run() {
     assert_eq!(visible(&st)[0].1, "2 段思考 · 已取消");
 }
 
+/// 纯思考段听整轮的：整轮失败（且没被取消）时说「出错」。
+#[test]
+fn a_thinking_only_run_says_errored_when_the_turn_failed() {
+    let mut st = state_with(&[
+        (LineKind::Thinking, "…想想…"),
+        (LineKind::Thinking, "…再想想…"),
+    ]);
+
+    st.fold_after_turn(false, true);
+
+    assert_eq!(visible(&st)[0].1, "2 段思考 · 出错");
+}
+
+/// 段里还有工具停在 `Running`（serve 没再给结果）：这一段确实没跑完；没被取消时说「已中断」。
+#[test]
+fn a_run_left_running_at_turn_end_says_interrupted() {
+    let mut st = state_with(&[]);
+    st.tool_start("c1", "read", Some("a.rs"));
+    st.tool_end("c1", "read", Some(true), None, None);
+    st.tool_start("c2", "read", Some("b.rs"));
+
+    st.fold_after_turn(false, false);
+
+    assert_eq!(visible(&st)[0].1, "2 个工具 · 已中断");
+}
+
 /// 取消只标它真正打断的那一段。
 ///
 /// 一轮里出现多段很常见（模型的中途答案会把过程行断开），而 Ctrl+C 只打断最后一段。
