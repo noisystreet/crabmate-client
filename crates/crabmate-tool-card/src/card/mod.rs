@@ -42,6 +42,21 @@ pub fn tool_signal_beside_tool(
     }
 }
 
+/// 从**工具输出正文**推导的旁侧信号（不含标题）。
+///
+/// 与 [`tool_card_compact_text`] 里的同名推导是同一份（`compact_from_named_output`），
+/// 区别只有一点：**不看 `summary`**。serve 没给摘要（老 serve / 存盘信封缺该字段）时，
+/// 调用方仍能拿到同一个信号 —— `run_command` 正文首行 `命令：git status` 折成
+/// `git status`。少了这一步，「标签槽已印人类名」的端只能退回输出首行，读成
+/// `命令执行: 命令：git status`（同一个命令说两遍）。
+///
+/// `None` = 该工具的输出没有可推导的形状（或正文为空）：调用方照旧回退 summary / 输出首行。
+#[must_use]
+pub fn tool_signal_from_output(info: &ToolCardInput, loc: ToolCardLocale) -> Option<String> {
+    let compact = compact_key::compact_from_named_output(info, loc)?;
+    tool_signal_beside_tool(&info.name, &compact, loc).or(Some(compact))
+}
+
 fn detail_line_matches_tool_titles(
     first: &str,
     id: &str,

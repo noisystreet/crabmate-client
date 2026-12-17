@@ -67,6 +67,8 @@ On release: move `[Unreleased]` entries into a new version section and tag (e.g.
 
 ### Fixed
 
+- **TUI tool rows no longer read `命令执行: 命令：…` when a result carries no summary.**
+
 - **The desktop `perm` chip stays visible; it shows `—` while the level is unknown.**
 
 - **The last round's thinking survives turn end and persists with the final answer.** (#715)

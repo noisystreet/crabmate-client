@@ -223,7 +223,10 @@ fn compact_read_file_from_output(output: &str, loc: ToolCardLocale) -> Option<St
     })
 }
 
-fn compact_from_named_output(info: &ToolCardInput, loc: ToolCardLocale) -> Option<String> {
+pub(super) fn compact_from_named_output(
+    info: &ToolCardInput,
+    loc: ToolCardLocale,
+) -> Option<String> {
     match info.name.trim() {
         "run_command" => {
             if let Some(inv) = compact_run_command_invocation(info) {

@@ -1,7 +1,7 @@
 use super::{
     tool_card_compact_text, tool_card_text, tool_detail_presentable,
     tool_detail_scrub_row_redundancy, tool_detail_text, tool_signal_beside_title,
-    tool_signal_beside_tool,
+    tool_signal_beside_tool, tool_signal_from_output,
 };
 use crate::ToolCardInput;
 use crate::locale::ToolCardLocale;
@@ -613,4 +613,34 @@ fn detail_text_drops_the_title_that_repeats_the_row() {
         "名字已由工具行承担: {detail:?}"
     );
     assert!(detail.contains("a.rs"), "got {detail:?}");
+}
+
+/// 没有 summary 时仍能从输出正文推导旁侧信号：`run_command` 的首行 `命令：git status`
+/// 折成 `git status`（少了这一步，标签槽后面会印成 `命令执行: 命令：git status`）。
+#[test]
+fn signal_from_output_derives_the_command_when_summary_is_absent() {
+    let mut info = mk("");
+    info.summary = None;
+    info.output = "命令：git status\n退出码：0".to_string();
+    assert_eq!(
+        tool_signal_from_output(&info, ToolCardLocale::ZhHans).as_deref(),
+        Some("git status")
+    );
+
+    // 别的工具（输出没有可推导的形状）/ 空正文：推不出信号 → `None`，调用方照旧回退。
+    let mut plain = mk("");
+    plain.name = "exec".to_string();
+    plain.summary = None;
+    plain.output = "line1".to_string();
+    assert_eq!(
+        tool_signal_from_output(&plain, ToolCardLocale::ZhHans),
+        None
+    );
+    let mut empty = mk("");
+    empty.summary = None;
+    empty.output = String::new();
+    assert_eq!(
+        tool_signal_from_output(&empty, ToolCardLocale::ZhHans),
+        None
+    );
 }

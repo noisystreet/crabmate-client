@@ -20,7 +20,7 @@ use unicode_width::UnicodeWidthChar;
 use super::state::{HistoryPage, HistoryRequest, LineKind};
 use super::tool_summary::tool_end_text;
 use super::{LaneApp, WorkerJob};
-use crate::tool_row::{row_detail, row_signal};
+use crate::tool_row::{card_input_running, row_detail, row_signal, row_signal_from_output};
 
 /// 历史工具行正文只留首行的前若干**显示列宽**。
 ///
@@ -494,7 +494,14 @@ fn tool_history_row(name: &str, body: &str) -> (String, Option<bool>, Option<Str
             detail,
         );
     }
-    let note = tool_note(name, None, body);
+    // 纯文本结果（老 serve，没有信封）：只能从正文推。仍先问共享生成器从输出正文推导的
+    // 信号（`命令：git status` → `git status`）—— 直接印正文首行会与标签叠成
+    // `命令执行: 命令：git status`。
+    let mut plain = card_input_running(name, "", None);
+    plain.output = body.to_string();
+    let note = note_signal(&plain)
+        .map(|s| head_excerpt(&s))
+        .or_else(|| tool_note(name, None, body));
     (tool_end_text(name, None, note.as_deref()), None, None)
 }
 
@@ -509,6 +516,10 @@ fn note_signal(input: &ToolCardInput) -> Option<String> {
         .as_deref()
         .filter(|s| !s.trim().is_empty())
         .and_then(|_| row_signal(input))
+        // 没有 `summary`（信封缺该字段）时仍问共享生成器从**输出正文**推导的信号：
+        // `run_command` 的 `命令：git status` → `git status`，否则回放那一行会退到
+        // 输出首行，与标签槽叠成 `命令执行: 命令：git status`。
+        .or_else(|| row_signal_from_output(input))
 }
 
 /// 摘要：`summary` 优先，其次结果正文首行；先压成单行，再按显示宽截断。
