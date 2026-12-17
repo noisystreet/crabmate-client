@@ -20,6 +20,7 @@ use unicode_width::UnicodeWidthChar;
 use super::state::{HistoryPage, HistoryRequest, LineKind};
 use super::tool_summary::tool_end_text;
 use super::{LaneApp, WorkerJob};
+use crate::tool_row::row_signal;
 
 /// 历史工具行正文只留首行的前若干**显示列宽**。
 ///
@@ -464,7 +465,16 @@ fn rows_to_lines(resp: &ConversationMessagesResponse) -> Vec<(LineKind, String, 
 /// **和正文颜色**，所以要一起返回；纯文本结果没有信号 → `None`（不猜成败）。
 fn tool_history_row(name: &str, body: &str) -> (String, Option<bool>) {
     if let Some(input) = parse_tool_envelope(body, Some(name)) {
-        let note = tool_note(&input.name, input.summary.as_deref(), &input.output);
+        // 与实时路径同源（#731）：有 summary 时一行文案走工具卡的 compact 生成器
+        // （取旁侧信号，名字已由标签承担）；没有 summary / 生成不出内容时保持原来的
+        // 「summary → 输出首行」兜底。
+        let note = input
+            .summary
+            .as_deref()
+            .filter(|s| !s.trim().is_empty())
+            .and_then(|_| row_signal(&input))
+            .map(|s| head_excerpt(&s))
+            .or_else(|| tool_note(&input.name, input.summary.as_deref(), &input.output));
         return (
             tool_end_text(&input.name, input.ok, note.as_deref()),
             input.ok,

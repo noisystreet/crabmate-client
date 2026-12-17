@@ -299,9 +299,9 @@ fn new_thinking_rows_follow_global_expand_state() {
 fn tool_start_shows_note_immediately() {
     let mut s = UiState::new();
     s.tool_start("tc-2", "run_command", Some("git status"));
-    assert_eq!(s.lines.last().unwrap().text(), "命令执行 — git status");
+    assert_eq!(s.lines.last().unwrap().text(), "命令执行: git status");
     s.tool_end("tc-2", "run_command", Some(true), Some("git status"), None);
-    assert_eq!(s.lines.last().unwrap().text(), "✓ 命令执行 — git status");
+    assert_eq!(s.lines.last().unwrap().text(), "✓ 命令执行: git status");
 }
 
 #[test]
@@ -311,7 +311,7 @@ fn tool_row_start_then_end_updates_in_place() {
     assert_eq!(s.lines.last().unwrap().kind(), LineKind::Tool);
     assert_eq!(s.lines.last().unwrap().text(), "exec");
     s.tool_end("tc-9", "exec", Some(true), Some("exit 0"), None);
-    assert_eq!(s.lines.last().unwrap().text(), "✓ exec — exit 0");
+    assert_eq!(s.lines.last().unwrap().text(), "✓ exec: exit 0");
     assert_eq!(s.lines.len(), 1);
 }
 
@@ -319,7 +319,7 @@ fn tool_row_start_then_end_updates_in_place() {
 fn tool_end_without_start_pushes_fallback_row() {
     let mut s = UiState::new();
     s.tool_end("tc-miss", "patch", Some(false), Some("rejected"), None);
-    assert_eq!(s.lines.last().unwrap().text(), "✗ patch — rejected");
+    assert_eq!(s.lines.last().unwrap().text(), "✗ patch: rejected");
 }
 
 #[test]

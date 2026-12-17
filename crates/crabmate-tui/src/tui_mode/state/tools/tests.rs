@@ -19,7 +19,7 @@ fn tool_end_stores_the_full_output() {
     assert!(!detail.truncated);
     assert_eq!(
         st.lines[row].text(),
-        "✓ 命令执行 — ls",
+        "✓ 命令执行: ls",
         "行文本仍是摘要，不被全文改写"
     );
 }

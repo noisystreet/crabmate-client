@@ -4,7 +4,7 @@
 //!
 //! 判重与压平规则（名字前缀、分隔符集合、多行压平）自 #729 起在共享层
 //! `crabmate_tool_card`（`note_dedup`）；本文件只留「标签 + 符号 + 拼装」——
-//! `✓` / `✗` / `?` 与 `标签 — note` 这个形态是端内渲染选择（措辞与符号留端）。
+//! `✓` / `✗` / `?` 与 `标签: note` 这个形态是端内渲染选择（措辞与符号留端）。
 
 use crabmate_client_api::message_card::ToolOutcome;
 use crabmate_tool_card::{
@@ -48,10 +48,10 @@ pub(crate) fn strip_control_chars(s: &str) -> String {
     s.chars().filter(|c| !c.is_control()).collect()
 }
 
-/// 工具行正文（不含标记）：`标签 — note`；note 与工具 id 或人类名重复时只留 note。
+/// 工具行正文（不含标记）：`标签: note`；note 与工具 id 或人类名重复时只留 note。
 ///
 /// **开始态与结束态共用**：工具一开始跑就该看到「要执行什么」
-/// （`命令执行 — git status`），不必等结果回来再补。
+/// （`命令执行: git status`），不必等结果回来再补。
 #[must_use]
 pub(super) fn tool_row_text(tool_id: &str, note: Option<&str>) -> String {
     let label = tool_label(tool_id);
@@ -61,13 +61,13 @@ pub(super) fn tool_row_text(tool_id: &str, note: Option<&str>) -> String {
         {
             note
         }
-        Some(note) => format!("{label} — {note}"),
+        Some(note) => format!("{label}: {note}"),
         None => label,
     };
     strip_control_chars(&body)
 }
 
-/// 工具结束行文案：`mark name — note`。
+/// 工具结束行文案：`mark name: note`。
 ///
 /// 标记一律**前置**：工具行常常连着出现，成败列对齐在同一列上才好扫——一眼看出
 /// 哪几次失败。曾经「有 note」时标记落在工具名右边、「note 重复名字」时又跑到左边，
@@ -127,15 +127,15 @@ mod tests {
     fn row_label_is_the_human_tool_name() {
         assert_eq!(
             tool_row_text("run_command", Some("git add -A")),
-            "命令执行 — git add -A"
+            "命令执行: git add -A"
         );
         assert_eq!(
             tool_end_text("run_command", Some(true), Some("git add -A")),
-            "✓ 命令执行 — git add -A"
+            "✓ 命令执行: git add -A"
         );
-        assert_eq!(tool_row_text("read_file", Some("a.rs")), "读取文件 — a.rs");
+        assert_eq!(tool_row_text("read_file", Some("a.rs")), "读取文件: a.rs");
         // 没有人类名的工具原样用 id（同 Desktop 的回落）。
-        assert_eq!(tool_row_text("exec", Some("a.rs")), "exec — a.rs");
+        assert_eq!(tool_row_text("exec", Some("a.rs")), "exec: a.rs");
     }
 
     /// note 用**人类名**写（`读取文件: …`）时同样省掉标签，与 id 写法一视同仁。
@@ -152,9 +152,9 @@ mod tests {
     fn note_control_chars_are_stripped() {
         assert_eq!(
             tool_row_text("run_command", Some("git status\u{1b}[2J\u{7}")),
-            "命令执行 — git status[2J"
+            "命令执行: git status[2J"
         );
-        assert_eq!(tool_row_text("run_command", Some("a\tb")), "命令执行 — ab");
+        assert_eq!(tool_row_text("run_command", Some("a\tb")), "命令执行: ab");
     }
 
     /// serve 的 summary 可能用连字符写工具名（`search-replace (preview): …`），
@@ -185,12 +185,12 @@ mod tests {
         // 首行是名字、次行是别的说明：只留说明。
         assert_eq!(
             tool_end_text("exec", Some(true), Some("exec\n2 files changed")),
-            "✓ exec — 2 files changed"
+            "✓ exec: 2 files changed"
         );
         // 连续重复行只留一份，多段用 ` · ` 连接。
         assert_eq!(
             tool_end_text("exec", Some(true), Some("exec\nexit 0\nexit 0\n耗时 3ms")),
-            "✓ exec — exit 0 · 耗时 3ms"
+            "✓ exec: exit 0 · 耗时 3ms"
         );
     }
 
@@ -207,11 +207,11 @@ mod tests {
     fn distinct_note_keeps_name() {
         assert_eq!(
             tool_end_text("exec", Some(true), Some("exit 0")),
-            "✓ exec — exit 0"
+            "✓ exec: exit 0"
         );
         assert_eq!(
             tool_end_text("exec", Some(false), Some("rejected")),
-            "✗ exec — rejected"
+            "✗ exec: rejected"
         );
     }
 
