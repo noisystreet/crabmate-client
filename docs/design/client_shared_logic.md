@@ -276,7 +276,7 @@ match**，新增变体编译器会拦），TUI 菜单从 `Head::ALL` 派生。�
 
 留端（display 层差异）：code + `request_id` 拼装与 240 字符截断（frontend `http.rs`）、clone 的 `{code}: … (HTTP {status})` 包装、i18n 前缀与 401/403 特判文案（connect `probe.rs`、frontend `user_data.rs`）、tui `serve/error.rs` 的类型化 `thiserror` Display。`http_error_status_code` 的括号反解状态码模式暂保留（消除需错误携带结构化 status，改动面大，另行处理）。
 
-### 4.11 SSE / AG-UI 纯解析（S6，S6a / S6b / S6c / S6d 已落地；S6e 可选缓做）
+### 4.11 SSE / AG-UI 纯解析（S6，S6a / S6b / S6c / S6d / S6e 已落地）
 
 **现状重复面**（2026-09 实测）：
 
@@ -413,8 +413,11 @@ Web 的 `api_base_preset_select` 字符串链路（写入已保存模型预设�
 
 | 端 | 路径 |
 |----|------|
-| frontend | **尚未接入**（`app_prefs.rs` 的 `permission_level_default` / `permission_level_max` 是设置字段，不是这份词表） |
-| tui | **尚未接入**（`serve/chat_stream.rs` / `tui_mode/approve.rs` 的 `permission_level: None` 是 chat body 字段，不是这份词表） |
+| frontend | 已接入：`frontend/src/app/shell/status/permission_chip.rs`（`normalize_level` / `perm_display_with`）、`frontend/src/app/settings/permission_block.rs`（设置页「工具」分区的权限块）、`frontend/src/api/http_permission.rs`（`GET /permission` 请求层） |
+| tui | 已接入：`crates/crabmate-tui/src/tui_mode/worker_jobs.rs`（`fetch_permission_view` 拉 `PermissionView`、`job_write_permission` 写档位）、`crates/crabmate-tui/src/tui_mode/status.rs` 的 `PERM` 段（状态栏 `perm <线格式档位>`，未知画 `—`） |
+
+不是这份词表的两处（别对错号）：`app_prefs.rs` 的 `permission_level_default` / `permission_level_max` 是**设置字段**；
+`serve/chat_stream.rs` / `tui_mode/approve.rs` 的 `permission_level: None` 是 **chat body 字段**。
 
 共享实现（`crabmate_client_api::permission` + `paths::permission`）：
 
@@ -430,8 +433,8 @@ Web 的 `api_base_preset_select` 字符串链路（写入已保存模型预设�
 
 **能力探测**：老 serve 没有 `/permission`（404），这是客户端判断「该 serve 是否支持权限等级」的唯一手段；**不要**用 `/status` 探测——它对新旧 serve 都会成功，无法区分能力。
 
-**状态**：词表与路径构造已落地；**前端（Desktop / Android / Web）已接**——设置页「工具」分区里的只读块（组件 `frontend/src/app/settings_permission_block.rs`，请求层 `frontend/src/api/http_permission.rs`，从 `http.rs` 拆出以守住单文件 920 行棘轮）：显示当前等级 + 来源、服务端上限 + 来源、可选档位、收窄轴（固定顺序，未知轴丢弃），并带一个手动「刷新」（连点只让最后一次请求落地）；文案在 `frontend/src/i18n/settings_permission.rs`（`settings.rs` 已近 920 行，按域拆出）——`ceiling_source` 在契约里是**裸字符串**（`config` / `derived_loopback` /
-`derived_non_loopback`），客户端负责本地化，未知来源原样透出而不并入「配置上限」；`/permission` 的 **404 显示「该 serve 不支持」而不是报错**（404 在读 body 之前判定——能力答案不该依赖只有 200 才需要的读取）。块底部另有一行说明「未按会话或角色收窄」，因为标签写的是「当前等级」而这里只是静态投影。TUI 已接：状态栏环境段最右端显示 `perm <线格式档位>`（`tui_mode/status.rs` 的 `PERM` 段 + `worker.rs` 的 `fetch_permission_level`，与 `/status` 同一个 worker
+**状态**：词表与路径构造已落地；**前端（Desktop / Android / Web）已接**——设置页「工具」分区里的只读块（组件 `frontend/src/app/settings/permission_block.rs`，请求层 `frontend/src/api/http_permission.rs`，从 `http.rs` 拆出以守住单文件 920 行棘轮）：显示当前等级 + 来源、服务端上限 + 来源、可选档位、收窄轴（固定顺序，未知轴丢弃），并带一个手动「刷新」（连点只让最后一次请求落地）；文案在 `frontend/src/i18n/settings_permission.rs`（`settings.rs` 已近 920 行，按域拆出）——`ceiling_source` 在契约里是**裸字符串**（`config` / `derived_loopback` /
+`derived_non_loopback`），客户端负责本地化，未知来源原样透出而不并入「配置上限」；`/permission` 的 **404 显示「该 serve 不支持」而不是报错**（404 在读 body 之前判定——能力答案不该依赖只有 200 才需要的读取）。块底部另有一行说明「未按会话或角色收窄」，因为标签写的是「当前等级」而这里只是静态投影。TUI 已接：状态栏环境段最右端显示 `perm <线格式档位>`（`tui_mode/status.rs` 的 `PERM` 段 + `tui_mode/worker_jobs.rs` 的 `fetch_permission_view`，与 `/status` 同一个 worker
 任务，避免拼出「旧 model + 新等级」），优先级最低——窄终端先丢它，`None`（老 serve / 未拉到）时整段消失而**不**回落配置默认档（`/status` 的 `permission_level_default` 回答的是「没意图时会落到哪」，不是「此刻是哪」）。详情（上限 / 可选档 / 收窄轴）仍只在 Desktop 设置页。两端都**不传** `agent_role` / `conversation_id`（设置页没有「即将发送的角色」概念，按角色 / 会话收窄的档位属于聊天现场），所以矩阵里四端都是 `reduced`（见 [`client_capability_matrix.md`](./client_capability_matrix.md)）。
 
 ### 4.17 会话状态写入口（`POST /conversation/state`；共享层已落地，界面待接）
@@ -455,7 +458,7 @@ Web 的 `api_base_preset_select` 字符串链路（写入已保存模型预设�
 
 **写序（单一意图源）**：回合结束的落盘只写「本回合请求里显式带的字段」，所以 `/chat` 必须永远带**用户当前选的意图**，而不是发送瞬间的快照——否则回合结束会把旧值写回，反向覆盖用户在建回合期间的空闲态切换（服务端刻意不拿旧快照回写）。
 
-**状态**：共享层（路径常量 / `api_error_code` / 四态分类）已落地并有单测；**前端（Desktop / Android / Web）已接意图选择器**——设置页「工具」分区的权限块升级为「只读投影 + 档位选择器」（`frontend/src/app/settings_permission_block.rs`，请求层 `frontend/src/api/http_conversation_state.rs`）：选项只列服务端给的 `available`，点一下先写**同一个**意图信号（与 `/chat` 发送路径同源，经 `ChatShellLeptosContext` 提供），已绑定会话时再 `POST /conversation/state` 立刻落盘并用响应自带的写后投影刷新显示；没有已持久化会话时只写本地意图并提示「发送后生效」（服务端不做 upsert）。四态落地：`Ok`
+**状态**：共享层（路径常量 / `api_error_code` / 四态分类）已落地并有单测；**前端（Desktop / Android / Web）已接意图选择器**——设置页「工具」分区的权限块升级为「只读投影 + 档位选择器」（`frontend/src/app/settings/permission_block.rs`，请求层 `frontend/src/api/http_conversation_state.rs`）：选项只列服务端给的 `available`，点一下先写**同一个**意图信号（与 `/chat` 发送路径同源，经 `ChatShellLeptosContext` 提供），已绑定会话时再 `POST /conversation/state` 立刻落盘并用响应自带的写后投影刷新显示；没有已持久化会话时只写本地意图并提示「发送后生效」（服务端不做 upsert）。四态落地：`Ok`
 刷新投影、`NotFound` 提示会话过期、`Unsupported` 并入 `GET /permission` 的同一个 capability 状态、`Failed{500}` 说「可重试」而不是「会话不存在」。`/chat` 现在总是带用户当前选的意图（`permission_level` 省略 = 沿用会话持久值）。TUI 只有状态栏 `perm` 读数（§4.16），另加 `/perm [<level>]` 斜杠命令（repl 与全屏 `tui` 共用同一个 `/perm` head；issue #444 PR-A 之后 Web 也有这条命令）：与 `/mode` `/role` 同一套客户端
 override，随**下一条**消息进 `permission_level`，`off` 清除；**不在客户端校验档位名**——可选集由 `GET /permission` 的 `available` 决定，写死词表只会在服务端新增档位时误拒，未知值交给服务端拒绝更准确。**底栏 chip 已补上**（`frontend/src/app/shell/status/permission_chip.rs`）：显示 `意图 → 生效`（没表达意图就只显示生效档；两者都不知道则画占位 `—`（chip 恒在，与 TUI 的 `perm` 段同一条规则），不拿 `/status` 的 `permission_level_default` 顶替），点开复用 `.status-mode-menu-*` 的 Portal 菜单就地切档，写路径与设置页同规则。
 **会话切换清空意图**也做了：`permission_intent_owner` 记住这份意图是为哪个本地会话选的，壳层 effect 只看「当前会话 id
@@ -587,6 +590,21 @@ TUI 工具行的标签与说明之间用 `: `（`✓ 读取文件: a.rs`），�
 
 **仍未做**：无（P3 已落地，见上）。
 
+### 4.22 共享层落地后的一致性欠账（#737 ④ 盘点，2026-12 实测）
+
+共享实现落进 `crabmate-client-api` 不等于两端都接上：还剩「一端接、一端没接」与「两端都接但取值口径不同」两类残留。
+下表把 §4.2 / §6 里散着的那几条并排列出，只记实测状态，不含新决定。
+
+| 项 | 共享实现 | 已接的端 | 缺口 / 分叉 | 结论 |
+|----|----------|----------|-------------|------|
+| §4.2 GitHub token 头名 | `auth::HEADER_GITHUB_TOKEN` + `github_token_header_value`（`lib.rs` re-export） | frontend：`api/browser.rs` 的 `auth_headers` 拼头，token 走壳钥匙串槽 `github` | TUI 整仓零引用；`crabmate-connect` 的 `probe.rs` 只带 Bearer | 常量已单源；TUI 接线属功能新增，未排期 |
+| S6e SSE 帧切分 | `sse_frame`：`next_sse_block` / `next_sse_block_raw` / `flush_sse_tail` / `process_sse_buffer_step` / `SseFrameKind` / `SseBufferProgress` / `SseBlock` | frontend：`api/chat_stream/sse_frame.rs` 转发全部；TUI：`serve/chat_stream.rs` 用 `next_sse_block` / `flush_sse_tail` / `SseBlock` | 无欠账；只有 `SseFrameKind` / `SseBufferProgress` 没有 TUI 消费者（TUI 只切块，不按帧类型分派） | 已落地；§6 那行原写「可选，缓做」，已按现状改 ✅ |
+| S7b `llm_thinking_mode` | 无（取值规则两端各写） | frontend：`api/client_llm_storage.rs` 的 `client_llm_json_for_chat_body` **两态恒注入**（先归一到 `on` / `off` 再发） | TUI：`serve/chat_stream.rs` 的 `client_llm_json` 只在字面 `on` / `off` 时发，其余值（`server`、空）连键一起省 | 语义分叉，**待拍板**（见 §6 S7b）；拍板前不动 |
+| S7c 错误里的结构化 status | 无：`http_error_status_code` 仍是 `frontend/src/api/http.rs` 的私有 fn | —（只有 frontend 一处） | 未下沉 | 可选、低优先；前提是错误先携带结构化 status，不是文档活 |
+
+注：§4.16 的表格原先把两端都记成「没接」，与同节状态段及代码（`permission_chip.rs` 的 `normalize_level` / `perm_display_with`、
+`tui_mode/worker_jobs.rs` 的 `PermissionView`）矛盾；已按实测改写。
+
 ## 5. 明确不共享
 
 | 类别 | 原因 | 代表 |
@@ -620,7 +638,7 @@ TUI 工具行的标签与说明之间用 `: `（`✓ 读取文件: a.rs`），�
 | **S6b** ✅ | `sse_dispatch`：DTO + 4 组钩子 + `SseDispatch` 下沉；`frontend/src/sse_dispatch/mod.rs` 改 `pub use crabmate_client_api::sse_dispatch::*;`（`types.rs` 删除） | 47 处 `crate::sse_dispatch::` 消费点零 import 改动（含 `CommandApprovalData` 转发）；`ToolJobState` 契约轮询样例等 4 个单测随迁通过；frontend `wasm32` check |
 | **S6c** ✅ | `ag_ui_parser`：`parser_v2.rs` 非测试部分下沉；frontend `V2Parser` 退化为 16 行薄壳（仅实现本地 `SseParser`） | `golden_ag_ui_v2_parser_matches_expected` / `RUN_FINISHED` / `RUN_ERROR` / `tool_call_result` / `multi_line_tool_call_splits` 等 14 个单测随迁至 client-api 并通过；frontend `wasm32` clippy |
 | **S6d** ✅ | TUI `serve/chat_classify.rs` 改为共享解析适配器（Sink 收集器 → `LineAction`）；共享层补 `on_reasoning_delta` / `on_command_approval_invalid` 两钩子 | TUI 213 单测通过（`chat_classify` 14 项含 unknown type / 非 AG-UI 回落 / RUN_ERROR 三项新增）；未消费子类仍回落 `Skip`；`scripts/lizard-rust.sh` CCN ≤10；`scripts/check-boundaries.sh` ok；`serve/chat_stream.rs` 零改动 |
-| **S6e**（可选，缓做） | `sse_frame` 帧切分（`SseFrameKind` / `SseBufferProgress` / `process_sse_buffer_step` / `flush_sse_tail`）下沉 | 需先拆 `ChatStreamCallbacks` 出 `chat_stream/mod.rs` 并把 `Locale` 参数化；改动面大于 S6a–d，收益更低（`\n\n` 切分已部分委托 `cm_sse_protocol`） |
+| **S6e** ✅ | `sse_frame` 帧切分（`SseFrameKind` / `SseBufferProgress` / `process_sse_buffer_step` / `flush_sse_tail` / `next_sse_block`）下沉；frontend `api/chat_stream/sse_frame.rs` 转发全部、TUI `serve/chat_stream.rs` 用 `next_sse_block` / `flush_sse_tail` | 两端都已委托共享层；`SseFrameKind` / `SseBufferProgress` 仍只有 frontend 消费（TUI 只切块，不按帧类型分派）（§4.22） |
 | **S7a** ✅ | `chat_body` 可选块取值规则下沉：`insert_trimmed_str` / `temperature_for_chat_body` / `readonly_tool_ttl_cache_secs_for_chat_body` / `llm_context_tokens_for_chat_body`；frontend 与 tui 改委托并删本地重复实现（TUI 私有 `insert_trimmed` 删除） | 两端语义统一为 trim-on-write（frontend 原写原值 → 写 trim 值，持久化边界已 trim 故出站不变）；两端既有相关单测全通过（frontend 679 / tui 217 / 契约 86）；`wasm32` clippy；`lizard` CCN ≤10；`check-boundaries.sh` ok |
 | **S7b**（待拍板） | `llm_thinking_mode` 分叉定权威口径（frontend 两态恒注入 vs TUI 仅字面 `on`/`off`） | 需先确认 Server / Desktop 权威语义，再统一两端取值与单测 |
 | **S7c**（可选） | C3：错误携带结构化 HTTP status，消除 `http_error_status_code` 括号反解（见 §4.10） | 改动面中，收益低中 |
@@ -630,7 +648,7 @@ TUI 工具行的标签与说明之间用 `: `（`✓ 读取文件: a.rs`），�
 | **S14** ✅ | `slash_render`：`SkillRow` + `skill_lines` 下沉（`/skills` 抬头 / 条目 / 空描述 / 截断尾行 / 条数上限） | 5 个单测；TUI `cmd_skills` 与 Web `handle_skills` 同源；空态文案仍留端 |
 | **S15** ✅ | `turn_lifecycle`：单轮流式生命周期归约 + 四个 busy 谓词下沉（Web 接入、TUI 只留接入点）；`make_stream_turn_busy_memo` 归一两处手写 memo | 8 个测试随迁通过；client-api 289 → 297；frontend `wasm32` clippy；`check-boundaries.sh` ok |
 
-**建议开工顺序**：S0 → S1–S4 → S5a / S5 health → S5 slash / paths / messages（均已完成）→ **S6a → S6b → S6c → S6d**（均已完成；S6e 视 S6a–d 收益再定）→ **S7a**（已完成）→ **S8 / S9 / S10**（均已完成）→ S7b（需先拍板）→ **S15**（`turn_lifecycle` 归约，已完成，见 §4.19）。
+**建议开工顺序**：S0 → S1–S4 → S5a / S5 health → S5 slash / paths / messages（均已完成）→ **S6a → S6b → S6c → S6d**（均已完成；S6e 亦已落地，见 §4.22）→ **S7a**（已完成）→ **S8 / S9 / S10**（均已完成）→ S7b（需先拍板）→ **S15**（`turn_lifecycle` 归约，已完成，见 §4.19）。
 
 每步独立小 PR，均**不新增 crate**、不动 `scripts/rust-pkg-dirs.txt`；每步以 `make check`（含 frontend `wasm32` clippy）+ `make test` 收口。
 
