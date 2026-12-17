@@ -22,10 +22,11 @@
 //! webkit 都补完整），所以这里**不做** TUI 那套 `reanchor_log`。只有「用户正盯着被折掉的
 //! 那几行」会跳，而那时内容本就该变。回归守卫在 `e2e/specs/mock-turn-process-fold.spec.ts`。
 
+use crabmate_client_api::message_card::ProcessRunSummary;
 use wasm_bindgen::JsCast;
 
-use crate::domain::transcript_fold::{FoldRun, RunTail};
-use crate::i18n::{self, ChatProcessTail, Locale};
+use crate::domain::transcript_fold::FoldRun;
+use crate::i18n::{self, Locale};
 use crate::markdown::plaintext_to_safe_html;
 
 /// 成员 wrap 的隐藏类（见模块文档「两条不能踩的线」）。
@@ -67,17 +68,14 @@ pub(super) enum FoldOp {
 }
 
 /// 段的摘要文案（`12 步 · 12 个工具 · 完成`）。
+///
+/// 读数 / 收尾结构档都是共享类型（issue #727）：打成 `ProcessRunSummary` 交给 i18n 翻。
 #[must_use]
 pub(super) fn summary_label(run: &FoldRun, locale: Locale) -> String {
-    i18n::chat_process_summary(locale, run.steps, run.tools, process_tail(run.tail))
-}
-
-fn process_tail(tail: RunTail) -> ChatProcessTail {
-    match tail {
-        RunTail::Done => ChatProcessTail::Done,
-        RunTail::Failed => ChatProcessTail::Failed,
-        RunTail::Stopped => ChatProcessTail::Interrupted,
-    }
+    i18n::chat_process_summary(
+        locale,
+        ProcessRunSummary::new(run.steps, run.tools, run.tail),
+    )
 }
 
 /// 求差：把「上一帧段戳」与「本帧段」比成最小操作集合，并产出本帧段戳。
@@ -271,6 +269,8 @@ pub(super) fn apply_fold_ops(transcript: &web_sys::HtmlElement, ops: &[FoldOp]) 
 mod tests {
     use super::*;
 
+    use crate::domain::transcript_fold::ProcessRunTail;
+
     fn run(key: &str, first_id: &str, member_ids: &[&str], tools: usize, folded: bool) -> FoldRun {
         FoldRun {
             key: key.to_string(),
@@ -279,7 +279,7 @@ mod tests {
             member_ids: member_ids.iter().map(|s| (*s).to_string()).collect(),
             steps: member_ids.len(),
             tools,
-            tail: RunTail::Done,
+            tail: ProcessRunTail::Done,
             folded,
         }
     }

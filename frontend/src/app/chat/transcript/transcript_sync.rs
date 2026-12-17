@@ -182,8 +182,8 @@ fn turn_section_html(args: TurnSectionArgs<'_>) -> String {
 /// Desktop 没有「轮」的数据结构，这是最接近 TUI `fold_after_turn` 的近似（issue #691）。
 /// 「本轮被用户中断」由 [`AbortedTurnAnchor`] 列表供给（#705）：只有**锚点所属会话 + 锚点前
 /// 那一轮**里的段听到 `Aborted`，其余一律 `Finished`。换会话后同一批锚点还在，所以这里
-/// 必须比 `session_id`（否则别人的纯思考段会被标成「已中断」）；同会话里中断过多轮时
-/// 命中多个锚点，各轮各自保持「已中断」。
+/// 必须比 `session_id`（否则别人的纯思考段会被标成「已取消」）；同会话里中断过多轮时
+/// 命中多个锚点，各轮各自保持「已取消」。
 fn plan_runs(
     turns: &[(usize, &StoredMessage)],
     live_id: Option<&str>,

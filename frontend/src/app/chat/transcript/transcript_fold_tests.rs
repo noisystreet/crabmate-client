@@ -296,7 +296,7 @@ fn anchor(session_id: &str, anchor_id: &str) -> AbortedTurnAnchor {
 }
 
 #[test]
-fn aborted_turn_turns_a_think_only_summary_into_interrupted() {
+fn aborted_turn_turns_a_think_only_summary_into_cancelled() {
     let msgs = aborted_think_turn();
     let first = sync_with_fold(None, &msgs, &HashSet::new());
     let before = first.next.folded.first().expect("纯思考段应折").clone();
@@ -316,7 +316,7 @@ fn aborted_turn_turns_a_think_only_summary_into_interrupted() {
         aborted.fold_ops
     );
     let after = aborted.next.folded.first().expect("段戳仍在");
-    assert!(after.label.ends_with("已中断"), "label={}", after.label);
+    assert!(after.label.ends_with("已取消"), "label={}", after.label);
     assert!(
         aborted.refresh_bodies.is_empty(),
         "改一条摘要文案不该重建任何气泡"
@@ -325,7 +325,7 @@ fn aborted_turn_turns_a_think_only_summary_into_interrupted() {
 
 #[test]
 fn abort_anchor_only_applies_to_its_own_session() {
-    // 切会话后这个信号还在：不能把别的会话的纯思考段也标成「已中断」。
+    // 切会话后这个信号还在：不能把别的会话的纯思考段也标成「已取消」。
     let msgs = aborted_think_turn();
     let first = sync_with_fold(None, &msgs, &HashSet::new());
     let other = anchor("s2", "a1");
@@ -341,7 +341,7 @@ fn abort_anchor_only_applies_to_its_own_session() {
 
 #[test]
 fn a_later_turn_keeps_the_old_abort_and_its_own_summary_done() {
-    // 锚点不靠「下次收口置 false」：下一轮把行追加在锚点之后，旧轮保持「已中断」。
+    // 锚点不靠「下次收口置 false」：下一轮把行追加在锚点之后，旧轮保持「已取消」。
     let mut msgs = aborted_think_turn();
     msgs.push(message("u2", "user", "再来一轮"));
     let mut t3 = message("turn-think-t3", "assistant", "");
@@ -356,7 +356,7 @@ fn a_later_turn_keeps_the_old_abort_and_its_own_summary_done() {
     let plan = sync_with_fold_abort(None, &msgs, &HashSet::new(), std::slice::from_ref(&a));
     let labels: Vec<&str> = plan.next.folded.iter().map(|s| s.label.as_str()).collect();
     assert_eq!(labels.len(), 2, "两轮各一段：{labels:?}");
-    assert!(labels[0].ends_with("已中断"), "旧中断保持：{labels:?}");
+    assert!(labels[0].ends_with("已取消"), "旧取消保持：{labels:?}");
     assert!(
         labels[1].ends_with("完成"),
         "下一轮自己正常收口：{labels:?}"
@@ -364,9 +364,9 @@ fn a_later_turn_keeps_the_old_abort_and_its_own_summary_done() {
 }
 
 #[test]
-fn two_aborted_turns_in_one_session_both_read_interrupted() {
+fn two_aborted_turns_in_one_session_both_read_cancelled() {
     // 同会话中断过两轮：锚点是**列表**（`aborted_turn_anchors`），两轮的纯思考段各自保持
-    //「已中断」——只记最近一个锚点会把上一轮翻回「完成」。
+    //「已取消」——只记最近一个锚点会把上一轮翻回「完成」。
     let mut msgs = aborted_think_turn();
     msgs.push(message("u2", "user", "再来一轮"));
     let mut t3 = message("turn-think-t3", "assistant", "");
@@ -382,12 +382,12 @@ fn two_aborted_turns_in_one_session_both_read_interrupted() {
     let labels: Vec<&str> = plan.next.folded.iter().map(|s| s.label.as_str()).collect();
     assert_eq!(labels.len(), 2, "两轮各一段：{labels:?}");
     assert!(
-        labels[0].ends_with("已中断"),
-        "第 1 轮仍是被中断的：{labels:?}"
+        labels[0].ends_with("已取消"),
+        "第 1 轮仍是已取消的：{labels:?}"
     );
     assert!(
-        labels[1].ends_with("已中断"),
-        "第 2 轮也是被中断的：{labels:?}"
+        labels[1].ends_with("已取消"),
+        "第 2 轮也是已取消的：{labels:?}"
     );
 }
 

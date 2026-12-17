@@ -9,6 +9,7 @@ use crate::message_format::{
 use crate::sse_dispatch::ToolJobState;
 use crate::storage::{StoredMessage, StoredMessageState};
 use crate::timeline_scan::timeline_tool_ok;
+use crabmate_client_api::message_card::ToolOutcome;
 use crabmate_tool_card::{
     ToolCardLocale, tool_detail_scrub_row_redundancy, tool_human_name, tool_signal_beside_tool,
 };
@@ -44,20 +45,20 @@ fn tool_row_label(message: &StoredMessage, locale: Locale) -> String {
     tool_human_name(tool_card_locale(locale), &tool_id(message))
 }
 
-fn tool_row_outcome(message: &StoredMessage) -> ToolRowOutcome {
+fn tool_row_outcome(message: &StoredMessage) -> ToolOutcome {
     if message
         .state
         .as_ref()
         .is_some_and(StoredMessageState::is_loading)
     {
-        return ToolRowOutcome::Running;
+        return ToolOutcome::Running;
     }
     if message
         .state
         .as_ref()
         .is_some_and(StoredMessageState::is_error)
     {
-        return ToolRowOutcome::Failed;
+        return ToolOutcome::Failed;
     }
     // 工具结果写入的是 TimelineUiJson{ok}，不是 StoredMessageState::Error。
     if message
@@ -66,22 +67,22 @@ fn tool_row_outcome(message: &StoredMessage) -> ToolRowOutcome {
         .and_then(timeline_tool_ok)
         .is_some_and(|ok| !ok)
     {
-        return ToolRowOutcome::Failed;
+        return ToolOutcome::Failed;
     }
     // 流结束/重启收口后 `state` 已清，靠 reasoning 保留的 status 行区分完成与中断。
     if message.reasoning_text.contains("status: stopped (user)") {
-        return ToolRowOutcome::StoppedUser;
+        return ToolOutcome::Stopped;
     }
     if message
         .reasoning_text
         .contains("status: interrupted (stale)")
     {
-        return ToolRowOutcome::InterruptedStale;
+        return ToolOutcome::Interrupted;
     }
     if tool_compact_looks_failed(message) {
-        return ToolRowOutcome::Failed;
+        return ToolOutcome::Failed;
     }
-    ToolRowOutcome::Done
+    ToolOutcome::Done
 }
 
 /// 无 timeline `ok` 时的兜底：失败标题前缀或非 0 `(exit=N)`。
@@ -112,33 +113,25 @@ fn non_zero_exit_in_parens(text: &str) -> bool {
     digits.parse::<i32>().is_ok_and(|n| n != 0)
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum ToolRowOutcome {
-    Running,
-    Done,
-    Failed,
-    StoppedUser,
-    InterruptedStale,
+/// 行首状态符（固定宽槽，避免切换时布局跳动）；符号留端，词表在共享层 `message_card`。
+fn outcome_mark(outcome: ToolOutcome) -> &'static str {
+    match outcome {
+        ToolOutcome::Running => "⏳",
+        ToolOutcome::Done => "✅",
+        ToolOutcome::Failed | ToolOutcome::Stopped | ToolOutcome::Interrupted => "⚠️",
+        // 结果不明不并进 ⚠️（那是替服务端猜成败）；`tool_row_outcome` 目前不产出它。
+        ToolOutcome::Unknown => "❔",
+    }
 }
 
-impl ToolRowOutcome {
-    /// 行首状态符（固定宽槽，避免 ⏳→✅/⚠️ 切换时布局跳动）。
-    fn mark(self) -> &'static str {
-        match self {
-            Self::Running => "⏳",
-            Self::Done => "✅",
-            Self::Failed | Self::StoppedUser | Self::InterruptedStale => "⚠️",
-        }
-    }
-
-    fn aria_label(self, locale: Locale) -> &'static str {
-        match self {
-            Self::Running => i18n::status_tool_running(locale),
-            Self::Done => i18n::chat_tui_tool_status_done(locale),
-            Self::Failed => i18n::chat_tui_tool_status_failed(locale),
-            Self::StoppedUser => i18n::status_tool_stopped_user(locale),
-            Self::InterruptedStale => i18n::status_tool_interrupted_stale(locale),
-        }
+fn outcome_aria_label(outcome: ToolOutcome, locale: Locale) -> &'static str {
+    match outcome {
+        ToolOutcome::Running => i18n::status_tool_running(locale),
+        ToolOutcome::Done => i18n::chat_tui_tool_status_done(locale),
+        ToolOutcome::Failed => i18n::chat_tui_tool_status_failed(locale),
+        ToolOutcome::Stopped => i18n::status_tool_stopped_user(locale),
+        ToolOutcome::Interrupted => i18n::status_tool_interrupted_stale(locale),
+        ToolOutcome::Unknown => i18n::status_tool_unknown(locale),
     }
 }
 
@@ -295,8 +288,8 @@ pub(crate) fn tool_row_live_fields(
     };
     let outcome = tool_row_outcome(message);
     ToolRowLiveFields {
-        status: outcome.mark().to_string(),
-        status_label: outcome.aria_label(locale).to_string(),
+        status: outcome_mark(outcome).to_string(),
+        status_label: outcome_aria_label(outcome, locale).to_string(),
         one_line: strip_path_from_one_line(&summary, open_file_path),
         detail,
     }
@@ -592,6 +585,15 @@ mod tests {
         let fields = tool_row_live_fields(&failed, Locale::ZhHans, None, None);
         assert_eq!(fields.status, "⚠️");
         assert_eq!(fields.status_label, "失败");
+    }
+
+    /// `Unknown` 不并进失败视觉档：符号与 aria 都自成一档（`Stopped` 仍走 ⚠️）。
+    #[test]
+    fn unknown_outcome_keeps_its_own_mark() {
+        let unknown = ToolOutcome::Unknown;
+        assert_eq!(outcome_mark(unknown), "❔");
+        assert_eq!(outcome_aria_label(unknown, Locale::ZhHans), "结果不明");
+        assert_eq!(outcome_mark(ToolOutcome::Stopped), "⚠️");
     }
 
     #[test]

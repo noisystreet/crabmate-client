@@ -14,7 +14,7 @@ use super::md;
 use super::palette::{Palette, with_row_style};
 use super::settings_panel::PanelContent;
 use super::sidebar_window::{SidebarRows, render_pane};
-use super::state::{Focus, LineKind, LogLine, ToolState, UiState};
+use super::state::{Focus, LineKind, LogLine, ToolOutcome, UiState};
 use super::status::{SPINNER_FRAMES, status_line};
 use super::status_stack;
 use super::ws_sidebar::{sessions_content, workspace_content};
@@ -148,7 +148,7 @@ fn with_progress_mark(line: Line<'static>, frame: usize) -> Line<'static> {
 struct RowCtx<'a> {
     idx: usize,
     kind: LineKind,
-    tool_state: ToolState,
+    tool_state: ToolOutcome,
     text: &'a str,
     prefix: &'static str,
     prefix_style: Style,
@@ -249,12 +249,14 @@ pub(crate) fn line_rows(
     }
 }
 
-/// 工具行内容色：成功走 `ok`、失败 `err` + BOLD（无色模式下 BOLD 仍可辨），
-/// 其余（进行中 / 成败未知 / 非工具行）沿用基色。
+/// 工具行内容色：成功走 `ok`、失败档（见 [`ToolOutcome::is_failure_like`]）走 `err` + BOLD
+/// （无色模式下 BOLD 仍可辨），其余（进行中 / 成败未知 / 非工具行）沿用基色。
 fn tool_content_style(cx: &RowCtx<'_>, base: Style) -> Style {
-    match (cx.kind, cx.tool_state.ok()) {
-        (LineKind::Tool, Some(true)) => Style::new().fg(cx.pal.ok),
-        (LineKind::Tool, Some(false)) => Style::new().fg(cx.pal.err).add_modifier(Modifier::BOLD),
+    match (cx.kind, cx.tool_state) {
+        (LineKind::Tool, ToolOutcome::Done) => Style::new().fg(cx.pal.ok),
+        (LineKind::Tool, o) if o.is_failure_like() => {
+            Style::new().fg(cx.pal.err).add_modifier(Modifier::BOLD)
+        }
         _ => base,
     }
 }

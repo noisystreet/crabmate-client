@@ -8,7 +8,7 @@ use ratatui::style::{Modifier, Style};
 use unicode_width::UnicodeWidthStr;
 
 use super::super::palette::Palette;
-use super::super::state::{LineKind, LogLine, ToolState};
+use super::super::state::{LineKind, LogLine, ToolOutcome};
 
 /// 消息前缀（宽 2–5 列；宽度参与折行计算，故与样式分开）。
 ///
@@ -45,7 +45,7 @@ pub(crate) const TOOL_PREFIX_PROGRESS: &str = "工具 ⠿ ";
 pub(crate) fn prefix_for(log: &LogLine) -> &'static str {
     // 只有「调用中」才加进度位；结束行不论成败是否已知，文本自带标记。
     match (log.kind(), log.tool_state()) {
-        (LineKind::Tool, ToolState::Running) => TOOL_PREFIX_PROGRESS,
+        (LineKind::Tool, ToolOutcome::Running) => TOOL_PREFIX_PROGRESS,
         // 摘要行的两个方向：`▸` 收起、`▾` 已展开。两者都是 1 列字形 + 空格，
         // 所以折行预算不因为开合而变（[`prefix_width`] 只算一次）。
         (LineKind::Process, _) if log.is_run_open() => "▾ ",

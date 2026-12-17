@@ -9,6 +9,16 @@
 //! 模块路径仍是 `tui_mode::state::<名>`，因此各分片直接读写 `UiState` 私有字段的能力
 //! 与搬家前一致（`#[path]` 挂载时代就是同一模块树，这次只是把文件收进目录）。
 
+/// 工具行的状态（仅 `LineKind::Tool` 有意义；其余行恒为 [`ToolOutcome::Unknown`]）。
+///
+/// 类型本体在共享层 [`crabmate_client_api::message_card::ToolOutcome`]（issue #727）：
+/// 两端各写一份时，TUI 只有三态（Running / `Finished(Option<bool>)`）、Desktop 有五态
+/// （多出「用户停表 / 陈旧中断」），同一条消息在两端说的不是一件事。这里只 re-export。
+/// 曾经用 `tool_ok: Option<bool>` 兼表三态：`None` 同时是「进行中」与「已结束但服务端
+/// 没给成败」。渲染层只能靠文本里那句 `(done)` 去猜，而前缀与 spinner 仍按「进行中」
+/// 画，于是结束的调用看起来还在跑。显式状态之后，两者不再互相冒充。
+pub use crabmate_client_api::message_card::ToolOutcome;
+
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::mpsc::Sender;
@@ -200,35 +210,6 @@ impl ClarifyOverlay {
     }
 }
 
-/// 工具行的状态（仅 `LineKind::Tool` 有意义；其余行恒为 [`ToolState::Finished(None)`]）。
-///
-/// 曾经用 `tool_ok: Option<bool>` 兼表三态：`None` 同时是「进行中」与「已结束但服务端
-/// 没给成败」。渲染层只能靠文本里那句 `(done)` 去猜，而前缀与 spinner 仍按「进行中」
-/// 画，于是结束的调用看起来还在跑。拆成显式状态后，两者不再互相冒充。
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum ToolState {
-    /// 调用中：前缀带进度位，末行还会叠 spinner 动画。
-    Running,
-    /// 已结束。`None` = 服务端没给成败（不猜，标记显示 `?`）。
-    Finished(Option<bool>),
-}
-
-impl ToolState {
-    /// 成败（仅 `Finished` 有值）。
-    #[must_use]
-    pub fn ok(self) -> Option<bool> {
-        match self {
-            Self::Running => None,
-            Self::Finished(ok) => ok,
-        }
-    }
-
-    #[must_use]
-    pub fn is_running(self) -> bool {
-        matches!(self, Self::Running)
-    }
-}
-
 /// 行版本号的来源：全局单调递增。
 ///
 /// 用全局计数器、而不是「每行自己 +1」：后者下，两条内容不同但都刚构造出来的行
@@ -252,7 +233,7 @@ pub struct LogLine {
     /// thinking 折叠态（默认折叠；Ctrl+E 切换全局展开）。
     collapsed: bool,
     /// 工具行状态；仅供渲染分色与进度位，不参与文本（文本仍是 `tool_end_text` 的完整串）。
-    tool_state: ToolState,
+    tool_state: ToolOutcome,
     /// 被折叠进一条过程摘要行（issue #369）：`true` = 整行不渲染，展开时逐字还原。
     /// 与 `collapsed`（一行折成一行预览）是两回事，见 [`Self::is_hidden`]。
     hidden: bool,
@@ -279,7 +260,7 @@ impl LogLine {
             text: text.to_string(),
             collapsed,
             // 非工具行没有状态可言；工具行由 `tool_start` 换成 `Running`。
-            tool_state: ToolState::Finished(None),
+            tool_state: ToolOutcome::Unknown,
             hidden: false,
             sticky_visible: false,
             run_open: false,
@@ -288,7 +269,12 @@ impl LogLine {
     }
 
     /// 同上，但给定初始工具状态（回放的历史行 / 刚起的工具行）。
-    fn with_tool_state(kind: LineKind, text: &str, collapsed: bool, tool_state: ToolState) -> Self {
+    fn with_tool_state(
+        kind: LineKind,
+        text: &str,
+        collapsed: bool,
+        tool_state: ToolOutcome,
+    ) -> Self {
         Self {
             tool_state,
             ..Self::new(kind, text, collapsed)
@@ -302,7 +288,7 @@ impl LogLine {
         collapsed: bool,
         tool_ok: Option<bool>,
     ) -> Self {
-        Self::with_tool_state(kind, text, collapsed, ToolState::Finished(tool_ok))
+        Self::with_tool_state(kind, text, collapsed, ToolOutcome::from_ok(tool_ok))
     }
 
     #[must_use]
@@ -321,7 +307,7 @@ impl LogLine {
     }
 
     #[must_use]
-    pub(crate) fn tool_state(&self) -> ToolState {
+    pub(crate) fn tool_state(&self) -> ToolOutcome {
         self.tool_state
     }
 
@@ -343,7 +329,7 @@ impl LogLine {
     /// 工具结果回填：文本与状态一起换。
     fn finish(&mut self, text: String, ok: Option<bool>) {
         self.text = text;
-        self.tool_state = ToolState::Finished(ok);
+        self.tool_state = ToolOutcome::from_ok(ok);
         self.touch();
     }
 

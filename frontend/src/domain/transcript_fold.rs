@@ -1,6 +1,6 @@
 //! 一轮结束后把「过程行」折成一条摘要的**纯规则**（issue #691）。
 //!
-//! 口径对齐 TUI 的 `crates/crabmate-tui/src/tui_mode/state/fold/mod.rs`（#369）：
+//! 口径来自共享层 `crabmate_client_api::message_card`（#727；TUI 的 `run_tail` 吃同一份）：
 //! `MIN_RUN = 2`、收尾词按**段内**事实判、终答 / 用户消息 / system 提示永不进段。
 //!
 //! # 折叠单元是「连续的过程行段」
@@ -56,6 +56,8 @@
 
 use std::collections::{HashMap, HashSet};
 
+use crabmate_client_api::message_card::{SegmentFacts, process_run_tail};
+
 use crate::storage::{
     StoredMessage, StoredMessageState, V2_COMMENTARY_ROW_ID_PREFIX, V2_THINK_ROW_ID_PREFIX,
 };
@@ -66,15 +68,13 @@ use crate::timeline_scan::timeline_tool_ok;
 /// 少于这么多条过程行就不折（对齐 TUI 的 `MIN_RUN`）。
 pub const MIN_RUN: usize = 2;
 
-/// 段收尾词。② 刀把它交给 i18n 渲染成 `完成` / `有失败` / `已中断`。
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum RunTail {
-    Done,
-    Failed,
-    /// 段内**没有工具行**、且整轮被中断：纯思考段自己看不出成败，只能听整轮的
-    /// （同 TUI `run_tail` 的 `!any_tool` 分支）。
-    Stopped,
-}
+/// 段收尾词 —— 结构档在共享层（`crabmate_client_api::message_card`，issue #727），
+/// 措辞由 `i18n::chat_process_summary` 翻成 `完成` / `有失败` / `已中断` / `已取消` / `出错`。
+///
+/// 与它一起下沉的还有判定本身（[`process_run_tail`]）：TUI 的 `run_tail` 吃同一份。
+/// Desktop 的「纯思考段 + 整轮被中断」现在是 `Cancelled`（「已取消」）—— TUI 一直这么叫，
+/// 旧实现说的是「已中断」。
+pub use crabmate_client_api::message_card::ProcessRunTail;
 
 /// 整轮结局。
 ///
@@ -178,7 +178,7 @@ pub struct FoldRun {
     pub steps: usize,
     /// 段内工具行数。
     pub tools: usize,
-    pub tail: RunTail,
+    pub tail: ProcessRunTail,
     /// 本帧是否应当折叠。用户手动展开过的段仍然**留在计划里**（摘要行要一直在，点它才能
     /// 折回），只是 `folded = false`；这正是 TUI `sticky` 的语义。
     pub folded: bool,
@@ -297,35 +297,25 @@ fn non_zero_exit_in_parens(text: &str) -> bool {
 
 /// 一段的收尾词：**按段内事实**判，不把整轮结局一刀切到每一段。
 ///
-/// 一轮里可能有几段（模型的中途答案会把过程行断开），而取消只打断最后那一段。
-/// 失败优先于中断（同 `tool_row_outcome`：`Failed` 分支在 `StoppedUser` 之前）。
-fn segment_tail(members: &[&StoredMessage], outcome: TurnOutcome) -> RunTail {
-    let mut tools = 0usize;
-    let mut failed = false;
-    let mut stopped = false;
+/// 判定本身在共享层（`crabmate_client_api::message_card::process_run_tail`，issue #727）：
+/// TUI 的 `run_tail` 吃同一份规则。这里只把 Desktop 拿得到的事实（工具的 `state` 与中断
+/// 锚点）填进 `SegmentFacts`。
+fn segment_tail(members: &[&StoredMessage], outcome: TurnOutcome) -> ProcessRunTail {
+    let mut facts = SegmentFacts {
+        turn_aborted: outcome == TurnOutcome::Aborted,
+        // Desktop 没有「整轮失败」这个事实：段内有工具时收尾词由工具结果自证，纯思考段
+        // 只说完成 / 已取消（`Errored` 是 TUI 那条路径的档）。
+        ..SegmentFacts::default()
+    };
     for m in members.iter().filter(|m| m.is_tool) {
-        tools += 1;
+        facts.tools += 1;
         match tool_trace(m) {
-            ToolTrace::Failed => failed = true,
-            ToolTrace::Stopped => stopped = true,
+            ToolTrace::Failed => facts.any_failed = true,
+            ToolTrace::Stopped => facts.any_stopped = true,
             ToolTrace::Ok => {}
         }
     }
-    if failed {
-        return RunTail::Failed;
-    }
-    if stopped {
-        return RunTail::Stopped;
-    }
-    if tools == 0 {
-        // 纯思考段自己看不出成败，只能听整轮的（同 TUI `run_tail` 的 `!any_tool` 分支）。
-        return match outcome {
-            TurnOutcome::Aborted => RunTail::Stopped,
-            TurnOutcome::Finished => RunTail::Done,
-        };
-    }
-    // 工具有了结果就自证完成，无论整轮后来为什么结束（同 TUI）。
-    RunTail::Done
+    process_run_tail(&facts)
 }
 
 /// 算出当前应该折成摘要的段。
@@ -494,7 +484,7 @@ mod tests {
         assert_eq!((r.steps, r.tools), (2, 2));
         assert!(r.tool_only());
         assert!(!r.think_only());
-        assert_eq!(r.tail, RunTail::Done);
+        assert_eq!(r.tail, ProcessRunTail::Done);
     }
 
     #[test]
@@ -526,7 +516,7 @@ mod tests {
         bad.state = Some(StoredMessageState::Error);
         let a = tool("t1");
         let runs = plan(&[&a, &bad], &[]);
-        assert_eq!(runs[0].tail, RunTail::Failed);
+        assert_eq!(runs[0].tail, ProcessRunTail::Failed);
     }
 
     #[test]
@@ -536,7 +526,7 @@ mod tests {
         bad.state = Some(crate::timeline_scan::timeline_state_tool("t2", false));
         let a = tool("t1");
         let runs = plan(&[&a, &bad], &[]);
-        assert_eq!(runs[0].tail, RunTail::Failed);
+        assert_eq!(runs[0].tail, ProcessRunTail::Failed);
     }
 
     #[test]
@@ -544,18 +534,22 @@ mod tests {
         let (a, b, tail) = (think("t1"), think("t2"), final_answer());
         let done = plan(&[&a, &b, &tail], &[]);
         assert!(done[0].think_only());
-        assert_eq!(done[0].tail, RunTail::Done);
+        assert_eq!(done[0].tail, ProcessRunTail::Done);
 
         // 锚点 = 该轮收口时最后一条挂载行（用户按停止后就是那条助手尾泡）。
         let aborted = plan(&[&a, &b, &tail], &["turn-final-answer"]);
-        assert_eq!(aborted[0].tail, RunTail::Stopped);
+        assert_eq!(
+            aborted[0].tail,
+            ProcessRunTail::Cancelled,
+            "纯思考段 + 整轮被用户取消 = 已取消（TUI 口径；旧实现说「已中断」）"
+        );
     }
 
     #[test]
     fn successful_tools_stay_done_even_if_turn_aborted() {
         let (a, b, tail) = (tool("t1"), tool("t2"), final_answer());
         let runs = plan(&[&a, &b, &tail], &["turn-final-answer"]);
-        assert_eq!(runs[0].tail, RunTail::Done);
+        assert_eq!(runs[0].tail, ProcessRunTail::Done);
     }
 
     #[test]
@@ -571,17 +565,17 @@ mod tests {
         assert_eq!(runs.len(), 2);
         assert_eq!(
             runs[0].tail,
-            RunTail::Done,
+            ProcessRunTail::Done,
             "上一轮已收口，不该被这条事实命中"
         );
         assert_eq!(
             runs[1].tail,
-            RunTail::Stopped,
-            "被中断那一轮的纯思考段该说已中断"
+            ProcessRunTail::Cancelled,
+            "被中断那一轮的纯思考段该说已取消"
         );
 
         // 没有中断事实时两段都是完成。
-        assert_eq!(plan(&msgs, &[])[1].tail, RunTail::Done);
+        assert_eq!(plan(&msgs, &[])[1].tail, ProcessRunTail::Done);
     }
 
     #[test]
@@ -594,8 +588,12 @@ mod tests {
         let msgs = [&u0, &a, &b, &tail0, &u1, &c, &d, &tail1];
 
         let runs = plan(&msgs, &["a-last"]);
-        assert_eq!(runs[0].tail, RunTail::Stopped, "锚点不该被下一轮冲掉");
-        assert_eq!(runs[1].tail, RunTail::Done, "下一轮自己正常收口");
+        assert_eq!(
+            runs[0].tail,
+            ProcessRunTail::Cancelled,
+            "锚点不该被下一轮冲掉"
+        );
+        assert_eq!(runs[1].tail, ProcessRunTail::Done, "下一轮自己正常收口");
     }
 
     #[test]
@@ -609,13 +607,21 @@ mod tests {
         let msgs = [&u0, &a, &b, &tail0, &u1, &c, &d, &tail1];
 
         let runs = plan(&msgs, &["a-first", "a-second"]);
-        assert_eq!(runs[0].tail, RunTail::Stopped, "第 1 轮仍是被中断的");
-        assert_eq!(runs[1].tail, RunTail::Stopped, "第 2 轮也是被中断的");
+        assert_eq!(
+            runs[0].tail,
+            ProcessRunTail::Cancelled,
+            "第 1 轮仍是已取消的"
+        );
+        assert_eq!(
+            runs[1].tail,
+            ProcessRunTail::Cancelled,
+            "第 2 轮也是已取消的"
+        );
 
         // 只带后一个锚点时，前一轮确实是「完成」——这正是单锚点会退化的形状。
         let only_second = plan(&msgs, &["a-second"]);
-        assert_eq!(only_second[0].tail, RunTail::Done);
-        assert_eq!(only_second[1].tail, RunTail::Stopped);
+        assert_eq!(only_second[0].tail, ProcessRunTail::Done);
+        assert_eq!(only_second[1].tail, ProcessRunTail::Cancelled);
     }
 
     #[test]
@@ -625,7 +631,7 @@ mod tests {
         let (a, b) = (tool("t1"), tool("t2"));
         let (u1, tail1) = (base("turn-user-u1", "user"), base("a-last", "assistant"));
         let msgs = [&u0, &a, &b, &tail0, &u1, &tail1];
-        assert_eq!(plan(&msgs, &["a-last"])[0].tail, RunTail::Done);
+        assert_eq!(plan(&msgs, &["a-last"])[0].tail, ProcessRunTail::Done);
     }
 
     #[test]
@@ -633,7 +639,7 @@ mod tests {
         // 会话被清 / 水合换了一批 id：锚点找不到 → 退回完成（「展开态刷新即失效」同类边界）。
         let (a, b) = (think("t1"), think("t2"));
         assert!(aborted_turn_region(&turns(&[&a, &b]), "gone").is_none());
-        assert_eq!(plan(&[&a, &b], &["gone"])[0].tail, RunTail::Done);
+        assert_eq!(plan(&[&a, &b], &["gone"])[0].tail, ProcessRunTail::Done);
         // 锚点落在第一行（它之前没有任何行）→ 区间为空，同样退回完成。
         assert!(aborted_turn_region(&turns(&[&a, &b]), "turn-think-t1").is_none());
     }
@@ -732,7 +738,7 @@ mod tests {
         let mut bad = tool("t2");
         bad.text = "运行 ls -l (exit=1)".to_string();
         let a = tool("t1");
-        assert_eq!(plan(&[&a, &bad], &[])[0].tail, RunTail::Failed);
+        assert_eq!(plan(&[&a, &bad], &[])[0].tail, ProcessRunTail::Failed);
     }
 
     #[test]
@@ -740,7 +746,7 @@ mod tests {
         let mut bad = tool("t2");
         bad.text = "命令执行失败：permission denied".to_string();
         let a = tool("t1");
-        assert_eq!(plan(&[&a, &bad], &[])[0].tail, RunTail::Failed);
+        assert_eq!(plan(&[&a, &bad], &[])[0].tail, ProcessRunTail::Failed);
     }
 
     #[test]
@@ -752,7 +758,7 @@ mod tests {
             m.reasoning_text = format!("{status}\n部分输出");
             let a = tool("t1");
             let runs = plan(&[&a, &m], &[]);
-            assert_eq!(runs[0].tail, RunTail::Stopped, "status={status}");
+            assert_eq!(runs[0].tail, ProcessRunTail::Stopped, "status={status}");
         }
     }
 
@@ -763,7 +769,7 @@ mod tests {
         let mut stopped = tool("t2");
         stopped.reasoning_text = "status: stopped (user)".to_string();
         let runs = plan(&[&failed, &stopped], &[]);
-        assert_eq!(runs[0].tail, RunTail::Failed);
+        assert_eq!(runs[0].tail, ProcessRunTail::Failed);
     }
 
     #[test]

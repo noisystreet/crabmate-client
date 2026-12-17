@@ -21,7 +21,11 @@ use std::fmt::Write as _;
 
 use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 
-use super::{LineKind, LogLine, UiState};
+use crabmate_client_api::message_card::{
+    ProcessRunShape, ProcessRunTail, SegmentFacts, process_run_tail,
+};
+
+use super::{LineKind, LogLine, ToolOutcome, UiState};
 
 /// 少于这么多条过程行就不折：一条工具行折成一条摘要只是换个说法，还多出一次
 /// 「这里折了什么」的困惑。
@@ -446,40 +450,31 @@ impl UiState {
     /// 以前把整轮的 `cancelled` 贴到每一段上，于是「工具全 ✓、答案也给了」的段也
     /// 写着「已取消」—— 展开一看全是绿的，摘要却在说取消。
     ///
-    /// 判据只看段内能不能自证：
-    /// - 还有工具停在 `Running`（serve 没再给结果）→ 这一段确实没跑完，用整轮的结局词；
-    /// - 有工具判了失败（`✗`）→「有失败」；
-    /// - 工具都结束了 →「完成」，无论整轮后来是因为什么结束的；
-    /// - 纯思考段自己看不出成败 → 只能听整轮的。
+    /// **判定本身在共享层**（`crabmate_client_api::message_card::process_run_tail`，
+    /// issue #727）：Desktop 的过程段摘要吃同一份规则。这里只做两件事 —— 把 TUI 拿得到的
+    /// 事实填进 `SegmentFacts`，以及把结构档翻成中文（TUI 界面文案固定中文，措辞留端）。
     fn run_tail(&self, start: usize, end: usize, cancelled: bool, failed: bool) -> &'static str {
-        let members = &self.lines[start..end];
-        let tools = members.iter().filter(|l| l.kind() == LineKind::Tool);
-        let mut running = false;
-        let mut any_tool = false;
-        let mut any_failed = false;
-        for line in tools {
-            any_tool = true;
-            running |= line.tool_state().is_running();
-            any_failed |= line.tool_state().ok() == Some(false);
+        let mut facts = SegmentFacts {
+            turn_aborted: cancelled,
+            turn_failed: failed,
+            ..SegmentFacts::default()
+        };
+        for line in self.lines[start..end]
+            .iter()
+            .filter(|l| l.kind() == LineKind::Tool)
+        {
+            facts.tools += 1;
+            let state = line.tool_state();
+            facts.any_running |= state.is_running();
+            facts.any_failed |= state == ToolOutcome::Failed;
         }
-        if running {
-            return if cancelled {
-                " · 已取消"
-            } else {
-                " · 已中断"
-            };
+        match process_run_tail(&facts) {
+            ProcessRunTail::Done => " · 完成",
+            ProcessRunTail::Failed => " · 有失败",
+            ProcessRunTail::Stopped => " · 已中断",
+            ProcessRunTail::Cancelled => " · 已取消",
+            ProcessRunTail::Errored => " · 出错",
         }
-        if !any_tool {
-            return match (cancelled, failed) {
-                (true, _) => " · 已取消",
-                (_, true) => " · 出错",
-                _ => " · 完成",
-            };
-        }
-        if any_failed {
-            return " · 有失败";
-        }
-        " · 完成"
     }
 
     /// 所有「够长、还没被折」的过程行段（`[start, end)`，半开区间）。
@@ -513,6 +508,8 @@ impl UiState {
     }
 
     /// 一段的摘要文本（前缀 `▸ ` 由 `prefix::kind_prefix` 给，这里不重复）。
+    ///
+    /// 读数形状由共享层判（issue #727 的 `ProcessRunShape`，Desktop 吃同一份），措辞留端。
     fn run_summary(&self, start: usize, end: usize, suffix: Option<&str>) -> String {
         let tools = self.lines[start..end]
             .iter()
@@ -520,11 +517,10 @@ impl UiState {
             .count();
         let steps = end - start;
         let mut text = String::new();
-        // 三种成分分开说：全是思考时讲「步」没意义，全是工具时「步」就是工具数。
-        let _ = match (tools, steps) {
-            (0, steps) => write!(text, "{steps} 段思考"),
-            (tools, steps) if tools == steps => write!(text, "{tools} 个工具"),
-            (tools, steps) => write!(text, "{steps} 步 · {tools} 个工具"),
+        let _ = match ProcessRunShape::of(steps, tools) {
+            ProcessRunShape::ThinkOnly => write!(text, "{steps} 段思考"),
+            ProcessRunShape::ToolOnly => write!(text, "{tools} 个工具"),
+            ProcessRunShape::Mixed => write!(text, "{steps} 步 · {tools} 个工具"),
         };
         if let Some(suffix) = suffix {
             text.push_str(suffix);
