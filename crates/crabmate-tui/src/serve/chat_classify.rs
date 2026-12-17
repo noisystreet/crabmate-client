@@ -28,7 +28,7 @@ use crabmate_client_api::tool_display::{ToolDisplayInput, tool_display_line};
 use serde_json::Value;
 
 use crate::serve::error::TermError;
-use crate::tool_row::{card_input_from_result, card_input_running, row_signal};
+use crate::tool_row::{card_input_from_result, card_input_running, row_detail, row_signal};
 
 /// 摘要行缺省工具名（`metadata.name` 缺失时）。
 const DEFAULT_TOOL_NAME: &str = "tool";
@@ -416,15 +416,17 @@ fn timeline_action(collected: &Collected) -> Option<LineAction> {
 ///
 /// partial 输出块（长时工具输出流）不由共享解析器送入 `on_tool_result`，故此处不判 partial。
 fn tool_result_action(info: ToolResultInfo) -> LineAction {
+    // 展示输入的**一份**副本：一行文案（`row_signal`）与详情（`row_detail`）都从它出。
+    let card = card_input_from_result(&info);
     // 一行文案：走工具卡的 compact 生成器（#731，与 Desktop 同一份 —— 跑完那一行因此
     // 带人类名与重写后的措辞，而不是 serve 的英文 summary）。
     //
     // 只在 serve **给了 summary** 时走它：compact 只由 summary 生成，没有 summary 时
     // 走它只会得到 `exec失败 (exit=2)`，把原来「输出首行」那条兜底的内容丢掉。
-    let summary = info.summary.clone().filter(|s| !s.trim().is_empty());
+    let summary = card.summary.clone().filter(|s| !s.trim().is_empty());
     let note = summary
         .as_ref()
-        .and_then(|_| row_signal(&card_input_from_result(&info)))
+        .and_then(|_| row_signal(&card))
         .or(summary)
         .or_else(|| {
             info.output
@@ -433,10 +435,16 @@ fn tool_result_action(info: ToolResultInfo) -> LineAction {
                 .map(trim_tail)
                 .filter(|s| !s.is_empty())
         });
-    // 全文一并带出（issue #428 第 3 条）：`output` 是契约里的完整字段，上界是 **Server 侧
-    // 工具输出的长度上限**，不是 SSE 流式截断 —— 这里少带一次，下游就只能看到摘要，
-    // 「整段展开」也就没有内容可展开。TUI 自己的内存上限在 `state_tools` 里管。
-    let detail = (!info.output.trim().is_empty()).then_some(info.output);
+    // 详情：与 Desktop **同一份可展示文本**（#733：`tool_card_text` → 机器状态行剥离
+    // → 与行文案去重）。全文一并带出（issue #428 第 3 条）：`output` 是契约里的完整
+    // 字段，上界是 **Server 侧工具输出的长度上限**，不是 SSE 流式截断 —— 这里少带一次，
+    // 下游就只能看到摘要，「整段展开」也就没有内容可展开。TUI 自己的内存上限在
+    // `state_tools` 里管。
+    //
+    // 生成器给不出内容（空 name）时才回退 serve 的 raw output：老 serve 的纯文本
+    // 结果没有信封，也得有东西可展开。
+    let detail = row_detail(&card, note.as_deref().unwrap_or_default())
+        .or_else(|| (!info.output.trim().is_empty()).then(|| info.output.clone()));
     LineAction::ToolResult {
         tool_call_id: info.tool_call_id.unwrap_or_default(),
         name: if info.name.is_empty() {
@@ -749,7 +757,11 @@ mod tests {
                 // 工具行只画得下一行（`note`），全文（`detail`）保留换行 ——
                 // 「摘要是一行、详情是全文」这条口径就靠这两个断言钉住。
                 assert_eq!(note.as_deref(), Some("line1"));
-                assert_eq!(detail.as_deref(), Some("line1\nline2"));
+                // #733：详情改成共享生成器的多行卡片（带失败块），不再是 serve 的裸
+                // 输出 —— 与 Desktop 同一个展开区内容。
+                let detail = detail.expect("这一帧有输出，就有详情");
+                assert!(detail.contains("line2"), "got {detail:?}");
+                assert!(detail.contains("工具执行失败"), "失败块应出现: {detail:?}");
             }
             other => panic!("unexpected {other:?}"),
         }

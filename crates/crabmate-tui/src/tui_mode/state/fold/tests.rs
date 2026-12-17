@@ -611,8 +611,8 @@ fn folding_after_a_prepend_keeps_the_cursor_on_its_own_run() {
 
     // 更早一页：两行连续工具行，前插后会被折成一条摘要插在上方。
     st.prepend_replayed(vec![
-        (LineKind::Tool, "✓ old1".to_string(), None),
-        (LineKind::Tool, "✓ old2".to_string(), None),
+        (LineKind::Tool, "✓ old1".to_string(), None, None),
+        (LineKind::Tool, "✓ old2".to_string(), None, None),
     ]);
 
     let moved = st.fold_cursor.expect("还在导航");

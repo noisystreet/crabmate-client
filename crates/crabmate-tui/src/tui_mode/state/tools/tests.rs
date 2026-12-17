@@ -111,7 +111,7 @@ fn prepend_shifts_detail_rows_and_the_open_overlay() {
     );
     st.detail = Some(DetailOverlay { line: 0, scroll: 3 });
 
-    st.prepend_replayed(vec![(LineKind::User, "老问题".to_string(), None)]);
+    st.prepend_replayed(vec![(LineKind::User, "老问题".to_string(), None, None)]);
 
     assert!(st.tool_details.contains_key(&1), "侧表键要平移");
     assert_eq!(st.detail.map(|d| d.line), Some(1), "浮层指向的仍是那一行");
