@@ -247,6 +247,7 @@ When updating docs:
 | UI issue backlog (shell-wide) | `docs/design/ui_issue_todo.md` |
 | Manual shell smoke steps | `docs/design/shell_smoke_runbook.md` |
 | Debugging the desktop shell headless (xvfb + shell-injected self-check probe; single-instance / embedded-asset / WebKit-cache traps; why a Chromium-green suite can still be broken on the desktop) | `docs/design/desktop_shell_debugging.md`; runnable as `scripts/probe-desktop-shell.sh` |
+| Desktop release build / binary-size baseline (#675 ④) | `docs/design/desktop_build_baseline.md`; same-machine regression only, not CI numbers |
 | Personal cloud (shell → remote API-only) | `docs/design/personal_cloud_runbook.md`; VPS/Caddy authority is Server |
 | Shell smoke / pre-commit / CI commands | `docs/TESTING.md` |
 | Issue / PR templates | `.github/ISSUE_TEMPLATE/` (`bug_report.md` / `feature_request.md` / `config.yml`) + `.github/pull_request_template.md`; keep the three issue files and the PR template consistent in the same PR |

@@ -13,6 +13,8 @@ On release: move `[Unreleased]` entries into a new version section and tag (e.g.
 
 ### Added
 
+- **A recorded desktop release build baseline: 244 s cold, 33.3 MB binary, 13.7 MB .deb.**
+
 - **A user-aborted think-only fold summary now reads "cancelled", as TUI does.**
 
 - **A finished turn's process rows fold into one summary row; click it to expand.**
