@@ -570,8 +570,13 @@ Desktop（`frontend`）与 TUI（`crates/crabmate-tui`）渲染同一种「消�
 TUI 工具行改吃共享层并**显示人类可读工具名**（`tool_human_name`，与 Desktop 同源；未映射回落 id），
 「名字已由 note 表达就省略名字」那张 TUI 独有表随之删除（两端在同一状态下说同样的话）。
 
-**仍未做**：P3 详情内容统一（TUI 吃 `tool_card_text` + diff 段，历史回放也能 `/detail`）；以及一行文案的
-**来源**仍然各写一份——TUI 印 serve 的 `summary`、Desktop 印 `tool_card_compact_text`（**#731**）。
+**D4 也已落地（#731）**：一行文案的**来源**合一 —— TUI 的实时与回放都走
+`crabmate_tool_card::tool_card_compact_text`（Desktop 同一份生成器，`ZhHans`），再用
+`tool_signal_beside_tool` 取旁侧信号；serve 没给 `summary` / 生成不出内容时仍回退到 summary 与输出首行。
+顺带修掉 Desktop 侧标题后的残余分隔符（信号里的 `: exit 0` → `exit 0`，即 `exec — : exit 0` 不再出现）。
+TUI 工具行的标签与说明之间用 `: `（`✓ 读取文件: a.rs`），与 Desktop 的「标签槽 + 旁侧信号」同义。
+
+**仍未做**：P3 详情内容统一（TUI 吃 `tool_card_text` + diff 段，历史回放也能 `/detail`）。
 
 ## 5. 明确不共享
 

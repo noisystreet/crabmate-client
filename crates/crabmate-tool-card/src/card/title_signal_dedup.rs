@@ -68,7 +68,21 @@ pub(super) fn tool_compact_signal_paren_suffix_after_redundant_head(
     (!tail.is_empty()).then(|| tail.to_string())
 }
 
-/// 去掉紧凑串开头的工具 id / 标题及常见分隔符（空格、`·`、`｜`）。
+/// 标题与旁侧信号之间的分隔符（`exec: exit 0`、`git_status · git status`）。
+///
+/// 只收「名字 → 内容」的分隔；**不含括号 / 方括号**——`(working)` / `(exit=N)` / `[1-10]`
+/// 是模式或结果元数据，吃掉开括号会把它们拆坏。
+const TITLE_SEPARATORS: [char; 9] = [' ', ':', '：', '-', '—', ',', '，', '·', '｜'];
+
+fn is_title_separator(c: char) -> bool {
+    TITLE_SEPARATORS.contains(&c) || c == '|' || c.is_whitespace()
+}
+
+/// 去掉紧凑串开头的工具 id / 标题及紧随的分隔符。
+///
+/// 名字之后**必须是分隔符**（或就到结尾）才算同名：否则 `exec` 会把 `exec.md` 吃成
+/// `.md`。分隔符可能连着好几个或夹着空白（`exec: ` / `git_status · `），一并吃掉——
+/// 留在信号开头就是一段残渣（`exec — : exit 0`）。
 fn strip_leading_tool_title<'a>(title: &str, compact: &'a str) -> &'a str {
     let t = title.trim();
     let s = compact.trim();
@@ -78,8 +92,11 @@ fn strip_leading_tool_title<'a>(title: &str, compact: &'a str) -> &'a str {
     let Some(rest) = s.strip_prefix(t) else {
         return s;
     };
-    rest.trim_start_matches(|c: char| c.is_whitespace() || c == '·' || c == '｜' || c == '|')
-        .trim()
+    match rest.chars().next() {
+        None => "",
+        Some(c) if is_title_separator(c) => rest.trim_start_matches(is_title_separator).trim(),
+        Some(_) => s,
+    }
 }
 
 fn strip_title_prefixes_from_signal(titles: &[&str], mut signal: String) -> String {

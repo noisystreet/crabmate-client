@@ -120,20 +120,31 @@ fn failed_replay_without_a_fallback_keeps_the_draft_off_the_new_session() {
 fn tool_history_row_uses_done_mark_and_truncates_head() {
     let long = format!("{}\ntail", "x".repeat(TOOL_HEAD_WIDTH * 2));
     let (text, ok) = tool_history_row("read_file", &long);
-    assert!(text.starts_with("? 读取文件 — "), "got {text}");
+    assert!(text.starts_with("? 读取文件: "), "got {text}");
     assert!(text.chars().count() < TOOL_HEAD_WIDTH + 32, "got {text}");
     assert_eq!(ok, None, "纯文本结果没有成败信号");
 }
 
 /// 信封正文必须解包：整段 `{"crabmate_tool":…}` 印出来与实时差一整条街。
-/// `summary` 与实时路径同源（serve `metadata.summary`），`ok` 要一并带出来
+/// 一行文案自 #731 起由共享 compact 生成器产出（与 Desktop 同一份），`ok` 要一并带出来
 /// —— 它同时决定 `✓` 与正文颜色。
 #[test]
 fn envelope_body_is_unwrapped_like_the_live_path() {
+    let body = r#"{"crabmate_tool":{"v":1,"name":"read_file","summary":"read file: a.rs","ok":true,"output":"content\nmore"}}"#;
+    assert_eq!(
+        tool_history_row("read_file", body),
+        ("✓ 读取文件: a.rs".to_string(), Some(true))
+    );
+}
+
+/// 生成器认不出的 summary 形状（这里是中文 `读：`）只剩通用词「文件」—— 这是共享生成器
+/// 的现状而不是回退（Desktop 对同一个信封也印它），记在这里免得以后当成 bug 又查一遍。
+#[test]
+fn unknown_summary_shape_falls_back_to_the_generic_signal() {
     let body = r#"{"crabmate_tool":{"v":1,"name":"read_file","summary":"读：a.rs","ok":true,"output":"content\nmore"}}"#;
     assert_eq!(
         tool_history_row("read_file", body),
-        ("✓ 读取文件 — 读：a.rs".to_string(), Some(true))
+        ("✓ 读取文件: 文件".to_string(), Some(true))
     );
 }
 
@@ -143,7 +154,7 @@ fn envelope_without_summary_falls_back_to_output_head() {
     let body = r#"{"crabmate_tool":{"v":1,"name":"exec","output":"exit 0\n…"}}"#;
     assert_eq!(
         tool_history_row("exec", body),
-        ("? exec — exit 0".to_string(), None)
+        ("? exec: exit 0".to_string(), None)
     );
 }
 
@@ -183,7 +194,7 @@ fn rows_to_lines_maps_roles_and_folds_tool_body() {
             (LineKind::Assistant, "回答".to_string(), None),
             (
                 LineKind::Tool,
-                "? 读取文件 — 1|fn main() {}".to_string(),
+                "? 读取文件: 1|fn main() {}".to_string(),
                 None,
             ),
         ]
@@ -218,16 +229,12 @@ fn envelope_ok_reaches_the_row_as_tool_ok() {
         "messages": [{
             "role": "tool",
             "name": "read_file",
-            "content": r#"{"crabmate_tool":{"v":1,"name":"read_file","summary":"读：a.rs","ok":false,"output":"denied"}}"#
+            "content": r#"{"crabmate_tool":{"v":1,"name":"read_file","summary":"read file: a.rs","ok":false,"output":"denied"}}"#
         }]
     }));
     assert_eq!(
         rows_to_lines(&resp),
-        vec![(
-            LineKind::Tool,
-            "✗ 读取文件 — 读：a.rs".to_string(),
-            Some(false)
-        )]
+        vec![(LineKind::Tool, "✗ 读取文件: a.rs".to_string(), Some(false))]
     );
 }
 

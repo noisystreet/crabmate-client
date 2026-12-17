@@ -28,6 +28,7 @@ use crabmate_client_api::tool_display::{ToolDisplayInput, tool_display_line};
 use serde_json::Value;
 
 use crate::serve::error::TermError;
+use crate::tool_row::{card_input_from_result, card_input_running, row_signal};
 
 /// 摘要行缺省工具名（`metadata.name` 缺失时）。
 const DEFAULT_TOOL_NAME: &str = "tool";
@@ -211,18 +212,31 @@ fn parse_with_collector(line: &str, acc: &RefCell<Collected>) -> SseDispatch {
     let mut on_tool_call = |name: String,
                             summary: String,
                             args_preview: Option<String>,
-                            _args_full: Option<String>,
+                            args_full: Option<String>,
                             _goal_id: Option<String>,
                             tool_call_id: Option<String>| {
         // 事件里已经有「要执行什么」：推导规则统一在 `crabmate_client_api::tool_display`
         // （TUI 与 Web 共用一份）。它会认出 Server 的 `tool: <name>` 占位串，改从参数
         // JSON 里取 `command`/`path`/`pattern`，避免工具行只剩工具名。
-        let note = tool_display_line(&ToolDisplayInput {
+        // 先试完整参数、再试截断预览（与 Desktop 同序）。
+        let derived = tool_display_line(&ToolDisplayInput {
             name: &name,
             summary: Some(summary.as_str()),
-            args: args_preview.as_deref(),
+            args: args_full.as_deref(),
         })
-        .map(|s| trim_tail(&s));
+        .or_else(|| {
+            tool_display_line(&ToolDisplayInput {
+                name: &name,
+                summary: Some(summary.as_str()),
+                args: args_preview.as_deref(),
+            })
+        });
+        // 一行文案走工具卡的 compact 生成器（#731，与 Desktop 同一份）：执行中与跑完
+        // 因此是同一句式。取的是**旁侧信号**（标签已经承担名字）；生成不出内容时回退
+        // 到上面推导出的那行。
+        let note = row_signal(&card_input_running(&name, &summary, derived.as_deref()))
+            .or(derived)
+            .map(|s| trim_tail(&s));
         acc.borrow_mut().tool_start(tool_call_id, name, note);
     };
     let mut on_tool_args =
@@ -402,13 +416,23 @@ fn timeline_action(collected: &Collected) -> Option<LineAction> {
 ///
 /// partial 输出块（长时工具输出流）不由共享解析器送入 `on_tool_result`，故此处不判 partial。
 fn tool_result_action(info: ToolResultInfo) -> LineAction {
-    let note = info.summary.filter(|s| !s.trim().is_empty()).or_else(|| {
-        info.output
-            .lines()
-            .next()
-            .map(trim_tail)
-            .filter(|s| !s.is_empty())
-    });
+    // 一行文案：走工具卡的 compact 生成器（#731，与 Desktop 同一份 —— 跑完那一行因此
+    // 带人类名与重写后的措辞，而不是 serve 的英文 summary）。
+    //
+    // 只在 serve **给了 summary** 时走它：compact 只由 summary 生成，没有 summary 时
+    // 走它只会得到 `exec失败 (exit=2)`，把原来「输出首行」那条兜底的内容丢掉。
+    let summary = info.summary.clone().filter(|s| !s.trim().is_empty());
+    let note = summary
+        .as_ref()
+        .and_then(|_| row_signal(&card_input_from_result(&info)))
+        .or(summary)
+        .or_else(|| {
+            info.output
+                .lines()
+                .next()
+                .map(trim_tail)
+                .filter(|s| !s.is_empty())
+        });
     // 全文一并带出（issue #428 第 3 条）：`output` 是契约里的完整字段，上界是 **Server 侧
     // 工具输出的长度上限**，不是 SSE 流式截断 —— 这里少带一次，下游就只能看到摘要，
     // 「整段展开」也就没有内容可展开。TUI 自己的内存上限在 `state_tools` 里管。
@@ -684,6 +708,20 @@ mod tests {
                 assert_eq!(note.as_deref(), Some("exit 0"));
                 // 摘要与全文同时下发：`/detail` 展开的就是这个，别在这里丢掉。
                 assert_eq!(detail.as_deref(), Some("huge output..."));
+            }
+            other => panic!("unexpected {other:?}"),
+        }
+    }
+
+    /// #731：一行文案来自共享 compact 生成器（与 Desktop 同一份），所以
+    /// `read file: a.rs` 这种 serve 英文 summary 到 TUI 这边已经是 `a.rs`
+    /// —— 名字由标签承担，措辞由生成器重写。
+    #[test]
+    fn tool_result_note_comes_from_the_shared_compact_generator() {
+        let data = r#"{"type":"TOOL_CALL_RESULT","toolCallId":"tc-1","content":"x","metadata":{"name":"read_file","ok":true,"summary":"read file: a.rs"}}"#;
+        match classify_line(data).unwrap() {
+            LineAction::ToolResult { note, .. } => {
+                assert_eq!(note.as_deref(), Some("a.rs"));
             }
             other => panic!("unexpected {other:?}"),
         }

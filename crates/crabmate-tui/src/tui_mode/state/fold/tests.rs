@@ -42,8 +42,8 @@ fn summary_prefix(st: &UiState, idx: usize) -> String {
 fn a_run_of_tool_rows_folds_into_one_summary() {
     let mut st = state_with(&[
         (LineKind::User, "问"),
-        (LineKind::Tool, "✓ read_file — a.rs"),
-        (LineKind::Tool, "✓ search_replace — b.rs"),
+        (LineKind::Tool, "✓ read_file: a.rs"),
+        (LineKind::Tool, "✓ search_replace: b.rs"),
         (LineKind::Assistant, "答"),
     ]);
 
@@ -74,8 +74,8 @@ fn a_run_of_tool_rows_folds_into_one_summary() {
 fn toggling_restores_the_hidden_rows_verbatim_both_ways() {
     let mut st = state_with(&[
         (LineKind::User, "问"),
-        (LineKind::Tool, "✓ read_file — a.rs"),
-        (LineKind::Tool, "✓ search_replace — b.rs"),
+        (LineKind::Tool, "✓ read_file: a.rs"),
+        (LineKind::Tool, "✓ search_replace: b.rs"),
         (LineKind::Assistant, "答"),
     ]);
     st.fold_process_runs(Some(" · 完成"));
@@ -92,8 +92,8 @@ fn toggling_restores_the_hidden_rows_verbatim_both_ways() {
             (LineKind::User, "问".to_string()),
             // 摘要行**保留**：它是 toggle 的把手，删掉就再也折不回去。
             (LineKind::Process, "2 个工具 · 完成".to_string()),
-            (LineKind::Tool, "✓ read_file — a.rs".to_string()),
-            (LineKind::Tool, "✓ search_replace — b.rs".to_string()),
+            (LineKind::Tool, "✓ read_file: a.rs".to_string()),
+            (LineKind::Tool, "✓ search_replace: b.rs".to_string()),
             (LineKind::Assistant, "答".to_string()),
         ],
         "展开后成员与折叠前逐字一致，另加摘要行本身"

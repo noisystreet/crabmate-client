@@ -61,6 +61,8 @@ On release: move `[Unreleased]` entries into a new version section and tag (e.g.
 
 - **TUI tool rows lead with the human-readable tool name, as Desktop does.**
 
+- **TUI tool rows now take tool-card's compact text; a stray separator after a title is dropped.**
+
 ### Fixed
 
 - **The desktop `perm` chip stays visible; it shows `—` while the level is unknown.**

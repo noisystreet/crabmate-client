@@ -474,6 +474,25 @@ fn signal_beside_tool_strips_id_failed_before_bare_id() {
 }
 
 #[test]
+fn signal_beside_tool_drops_the_separator_after_the_title() {
+    // 标题后面紧跟的分隔符是「名字 → 信号」的分界，不是信号的一部分：
+    // 留下 `: exit 0` 会让行印成 `exec — : exit 0`（#731 修的就是这个）。
+    assert_eq!(
+        tool_signal_beside_tool("exec", "exec: exit 0", ToolCardLocale::ZhHans).as_deref(),
+        Some("exit 0")
+    );
+    assert_eq!(
+        tool_signal_beside_tool("exec", "exec — 命中 3 行", ToolCardLocale::ZhHans).as_deref(),
+        Some("命中 3 行")
+    );
+    // 名字后面不是分隔符就不是「同名 + 信号」：`exec.md` 不能被吃成 `.md`。
+    assert_eq!(
+        tool_signal_beside_tool("exec", "exec.md", ToolCardLocale::ZhHans).as_deref(),
+        Some("exec.md")
+    );
+}
+
+#[test]
 fn detail_scrub_drops_title_and_matching_one_line() {
     let scrubbed = tool_detail_scrub_row_redundancy(
         "run_command",
