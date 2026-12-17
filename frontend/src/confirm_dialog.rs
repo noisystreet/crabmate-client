@@ -11,7 +11,7 @@ use wasm_bindgen_futures::JsFuture;
 use crate::app::ide::confirm::{IdeConfirmSignals, ide_confirm_user};
 
 #[wasm_bindgen(inline_js = r#"
-// 唯一的 `__TAURI*` 探测在 `crate::tauri_shell`（#675）；这里只取它的结果。
+// 唯一的 Tauri 全局探测在 `crate::tauri_shell`（#675）；这里只取它的结果。
 // 名字统一叫 `tauriInvoke`：`scripts/check-tauri-ipc.sh` 按「`tauriInvoke` 后面紧跟
 // 双引号字面量」提取前端调用了哪些命令，改名会让门禁把这条命令判成死命令。
 function tauriInvoke(cmd, args) {

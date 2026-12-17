@@ -27,7 +27,7 @@ use crabmate::cm_chat_export::{
 };
 
 #[wasm_bindgen(inline_js = r#"
-// 唯一的 `__TAURI*` 探测在 `crate::tauri_shell`（#675）；这里只取它的结果。
+// 唯一的 Tauri 全局探测在 `crate::tauri_shell`（#675）；这里只取它的结果。
 function tauriInvoke(cmd, args) {
   const invoke = globalThis.__CM_SHELL_INVOKE__;
   if (typeof invoke !== "function") {

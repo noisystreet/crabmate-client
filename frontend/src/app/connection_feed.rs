@@ -20,7 +20,7 @@
 //! 现在由左栏的 `▲` 与系统通知（`desktop_connections::notify_approval`）接手。
 //!
 //! Android / Web 没有第二个窗口（`tauri_shell_available()` 为假），整块不渲染；
-//! 那种壳里本模块的订阅也拿不到名单（没有 `__TAURI__`），只剩一个空 signal。
+//! 那种壳里本模块的订阅也拿不到名单（没有壳注入的全局），只剩一个空 signal。
 
 use leptos::prelude::*;
 
