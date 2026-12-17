@@ -28,7 +28,9 @@ use crabmate_client_api::tool_display::{ToolDisplayInput, tool_display_line};
 use serde_json::Value;
 
 use crate::serve::error::TermError;
-use crate::tool_row::{card_input_from_result, card_input_running, row_detail, row_signal};
+use crate::tool_row::{
+    card_input_from_result, card_input_running, row_detail, row_signal, row_signal_from_output,
+};
 
 /// 摘要行缺省工具名（`metadata.name` 缺失时）。
 const DEFAULT_TOOL_NAME: &str = "tool";
@@ -428,6 +430,10 @@ fn tool_result_action(info: ToolResultInfo) -> LineAction {
         .as_ref()
         .and_then(|_| row_signal(&card))
         .or(summary)
+        // 没有 summary（老 serve / 存盘信封缺该字段）时，仍先问共享生成器从**输出正文**
+        // 推导的信号：`run_command` 的 `命令：git status` → `git status`。少了这一步，
+        // 兜底会落到输出首行整行，而标签槽已经印了人类名 → `命令执行: 命令：git status`。
+        .or_else(|| row_signal_from_output(&card))
         .or_else(|| {
             info.output
                 .lines()
@@ -763,6 +769,17 @@ mod tests {
                 assert!(detail.contains("line2"), "got {detail:?}");
                 assert!(detail.contains("工具执行失败"), "失败块应出现: {detail:?}");
             }
+            other => panic!("unexpected {other:?}"),
+        }
+    }
+
+    /// 没有 `summary` 的 `run_command`：`命令：…` 那一行折成命令本身，不许把字段名叠在
+    /// 标签后面读成 `命令执行: 命令：git status`。
+    #[test]
+    fn tool_result_without_summary_derives_the_note_from_the_output() {
+        let data = r#"{"type":"TOOL_CALL_RESULT","toolCallId":"tc-1","content":"命令：git status\n退出码：0\n标准输出：\n  on main","metadata":{"name":"run_command","ok":true}}"#;
+        match classify_line(data).unwrap() {
+            LineAction::ToolResult { note, .. } => assert_eq!(note.as_deref(), Some("git status")),
             other => panic!("unexpected {other:?}"),
         }
     }

@@ -24,6 +24,15 @@ fn replay_prefers_real_summary_over_output() {
     assert_eq!(note.as_deref(), Some("make -C build"));
 }
 
+/// 信封里没有 `summary` 的 `run_command`：回放那一行也从输出正文推导命令本身 ——
+/// 否则会退成输出首行 `命令：git status`，与标签槽叠成 `命令执行: 命令：git status`。
+#[test]
+fn replay_derives_the_command_from_the_output_when_summary_is_missing() {
+    let body = r#"{"crabmate_tool":{"name":"run_command","ok":true,"output":"命令：git status\n退出码：0"}}"#;
+    let (text, ok, _detail) = tool_history_row("run_command", body);
+    assert_eq!(text, "✓ 命令执行: git status", "ok={ok:?}");
+}
+
 fn pending(title: &str) -> HistoryRequest {
     HistoryRequest {
         conversation_id: "c1".to_string(),

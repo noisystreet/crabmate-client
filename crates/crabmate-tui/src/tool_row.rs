@@ -11,7 +11,7 @@
 use crabmate_client_api::sse_dispatch::ToolResultInfo;
 use crabmate_tool_card::{
     ToolCardInput, ToolCardLocale, compact_one_line, tool_card_compact_text, tool_detail_text,
-    tool_signal_beside_tool,
+    tool_signal_beside_tool, tool_signal_from_output,
 };
 
 /// 工具卡语言：TUI 界面文案固定中文（同 `keymap` 的取舍：措辞留端）。
@@ -86,6 +86,18 @@ pub(crate) fn row_signal(input: &ToolCardInput) -> Option<String> {
         .filter(|s| !s.is_empty())
 }
 
+/// 没有 serve `summary` 时的旁侧信号：仍是**共享生成器**从工具输出正文推导的那一份
+/// （`crabmate_tool_card::tool_signal_from_output`）—— `run_command` 正文首行
+/// `命令：git status` 折成 `git status`。
+///
+/// 不走这一步就只能退回输出首行，而那一行自带字段名 `命令：`、标签槽又已经印了人类名
+/// → 行会读成 `命令执行: 命令：git status`（同一个命令说两遍）。
+pub(crate) fn row_signal_from_output(input: &ToolCardInput) -> Option<String> {
+    tool_signal_from_output(input, CARD_LOCALE)
+        .map(|s| s.trim().to_string())
+        .filter(|s| !s.is_empty())
+}
+
 /// 详情文本（`/detail`）：与 Desktop 同一个出口（`tool_detail_text` = `tool_card_text`
 /// → 机器状态行剥离 → 与行文案去重，#733）。
 ///
@@ -125,6 +137,22 @@ mod tests {
     fn blank_inputs_have_no_signal() {
         assert_eq!(row_signal(&card_input_running("  ", "x", None)), None);
         assert_eq!(row_signal(&card_input_running("read_file", "", None)), None);
+    }
+
+    /// 没有 serve `summary` 时：信号仍来自**共享生成器**从输出正文推导的那一份，
+    /// 而不是输出首行整行 —— 否则工具行会读成 `命令执行: 命令：git status`。
+    #[test]
+    fn output_derived_signal_drops_the_command_field_label() {
+        let mut input = card_input_running("run_command", "", None);
+        input.output = "命令：git status\n退出码：0\n标准输出：\n  on main".to_string();
+        assert_eq!(
+            row_signal_from_output(&input).as_deref(),
+            Some("git status")
+        );
+        // 输出没有可推导形状的工具：仍是 `None`，调用方照旧回退输出首行。
+        let mut plain = card_input_running("exec", "", None);
+        plain.output = "line1\nline2".to_string();
+        assert_eq!(row_signal_from_output(&plain), None);
     }
 
     /// #733：详情走共享出口（与 Desktop 同一份）——带输出时是多行，不再只是 serve 的
