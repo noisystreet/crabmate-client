@@ -447,7 +447,7 @@ pub(crate) fn SettingsApiBaseBlock(
 /// 动作看起来是一回事。
 ///
 /// 非桌面壳（Android / Web 共用同一份 WASM）不渲染：`open_connect_window` 只存在于桌面壳，
-/// 浏览器里没有 `__TAURI__`，点了就是静默无事 —— 藏起来比留一个没反应的按钮好。
+/// 浏览器里没有壳注入的 invoke 全局，点了就是静默无事 —— 藏起来比留一个没反应的按钮好。
 #[component]
 pub(crate) fn SettingsConnectionNewWindowBlock(locale: RwSignal<Locale>) -> impl IntoView {
     // #561 决策：多 lane 只给宽屏 —— 窄屏（含 Android）不留这条入口，否则「保持单连接
