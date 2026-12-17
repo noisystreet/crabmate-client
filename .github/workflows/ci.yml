@@ -79,8 +79,13 @@ jobs:
       - name: make test-client-api
         run: make test-client-api
 
+      # 装 GitHub Releases 上的预编译二进制，不再 `cargo install trunk`：它的依赖树从源码编译要几分钟，
+      # 而 `cache-bin: false`（bin 与镜像 glibc 绑定，见上）让这份编译成果跨 run 也复用不上。
+      # 版本钉死，升级 trunk 只改这里的 tag。
       - name: Install trunk (frontend smoke)
-        run: cargo install trunk --locked
+        uses: taiki-e/install-action@v2
+        with:
+          tool: trunk@0.22.2
 
       - name: trunk build (frontend)
         run: make frontend

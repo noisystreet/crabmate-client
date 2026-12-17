@@ -11,7 +11,8 @@
 ## 依赖
 
 - Rust **`wasm32-unknown-unknown`**：`rustup target add wasm32-unknown-unknown`
-- [Trunk](https://trunkrs.dev/)：`cargo install trunk`（本仓库 CI/开发机已用 0.21.x）
+- [Trunk](https://trunkrs.dev/)：本地开发 `cargo install trunk` 即可；CI 改用 `taiki-e/install-action` 装 GitHub
+  Releases 上的预编译二进制，版本钉在 **0.22.2**（见 `.github/workflows/ci.yml`）。
 - **IDE 编辑器（CodeMirror 6）**：`frontend/package.json`；首次或升级依赖后执行 `cd frontend && npm ci && npm run build:editor`（产出 `vendor/ide-codemirror.js`，Trunk `copy-file` 进 dist）。**进入编辑器视图时再动态加载**该脚本（`ide_codemirror.rs`），避免阻塞对话首屏。`trunk build` 前须保证 vendor 文件存在（仓库已提交副本；改 `scripts/ide-codemirror-entry.mjs` 后需重跑构建）。
 
 构建时若环境变量 **`NO_COLOR=1`**，部分 Trunk 版本会报错，可先 `unset NO_COLOR` 再执行 `trunk build`。

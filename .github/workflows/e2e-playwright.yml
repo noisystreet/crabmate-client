@@ -62,8 +62,11 @@ jobs:
             crabmate-server
             web-host
 
+      # 预编译二进制（收尾同 ci.yml 那一步：`cargo install` + `cache-bin: false` 等于每次从源码重编）
       - name: Install trunk
-        run: cargo install trunk --locked
+        uses: taiki-e/install-action@v2
+        with:
+          tool: trunk@0.22.2
 
       - name: Build frontend WASM
         run: |
