@@ -571,7 +571,7 @@ TUI 工具行改吃共享层并**显示人类可读工具名**（`tool_human_nam
 「名字已由 note 表达就省略名字」那张 TUI 独有表随之删除（两端在同一状态下说同样的话）。
 
 **仍未做**：P3 详情内容统一（TUI 吃 `tool_card_text` + diff 段，历史回放也能 `/detail`）；以及一行文案的
-**来源**仍然各写一份——TUI 印 serve 的 `summary`、Desktop 印 `tool_card_compact_text`（另开 issue）。
+**来源**仍然各写一份——TUI 印 serve 的 `summary`、Desktop 印 `tool_card_compact_text`（**#731**）。
 
 ## 5. 明确不共享
 
