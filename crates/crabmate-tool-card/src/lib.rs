@@ -13,8 +13,8 @@ mod stored;
 mod strip_ansi;
 
 pub use card::{
-    tool_card_compact_text, tool_card_text, tool_detail_scrub_row_redundancy,
-    tool_signal_beside_title, tool_signal_beside_tool,
+    flatten_tool_note, tool_card_compact_text, tool_card_text, tool_detail_scrub_row_redundancy,
+    tool_note_repeats_name, tool_signal_beside_title, tool_signal_beside_tool,
 };
 pub use diff_view::{
     DIFF_COLLAPSE_MAX_LINES, DetailSegment, DiffLine, DiffLineKind, collapse_diff_lines,

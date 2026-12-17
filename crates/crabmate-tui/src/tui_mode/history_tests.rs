@@ -120,7 +120,7 @@ fn failed_replay_without_a_fallback_keeps_the_draft_off_the_new_session() {
 fn tool_history_row_uses_done_mark_and_truncates_head() {
     let long = format!("{}\ntail", "x".repeat(TOOL_HEAD_WIDTH * 2));
     let (text, ok) = tool_history_row("read_file", &long);
-    assert!(text.starts_with("? read_file — "), "got {text}");
+    assert!(text.starts_with("? 读取文件 — "), "got {text}");
     assert!(text.chars().count() < TOOL_HEAD_WIDTH + 32, "got {text}");
     assert_eq!(ok, None, "纯文本结果没有成败信号");
 }
@@ -133,7 +133,7 @@ fn envelope_body_is_unwrapped_like_the_live_path() {
     let body = r#"{"crabmate_tool":{"v":1,"name":"read_file","summary":"读：a.rs","ok":true,"output":"content\nmore"}}"#;
     assert_eq!(
         tool_history_row("read_file", body),
-        ("✓ read_file — 读：a.rs".to_string(), Some(true))
+        ("✓ 读取文件 — 读：a.rs".to_string(), Some(true))
     );
 }
 
@@ -183,7 +183,7 @@ fn rows_to_lines_maps_roles_and_folds_tool_body() {
             (LineKind::Assistant, "回答".to_string(), None),
             (
                 LineKind::Tool,
-                "? read_file — 1|fn main() {}".to_string(),
+                "? 读取文件 — 1|fn main() {}".to_string(),
                 None,
             ),
         ]
@@ -225,7 +225,7 @@ fn envelope_ok_reaches_the_row_as_tool_ok() {
         rows_to_lines(&resp),
         vec![(
             LineKind::Tool,
-            "✗ read_file — 读：a.rs".to_string(),
+            "✗ 读取文件 — 读：a.rs".to_string(),
             Some(false)
         )]
     );

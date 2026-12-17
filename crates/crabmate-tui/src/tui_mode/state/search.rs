@@ -176,16 +176,17 @@ mod tests {
         let mut s = UiState::new();
         s.tool_start("id-1", "read_file", Some("a.txt"));
         s.push_line(LineKind::User, "tail");
-        s.start_search("read_file");
+        s.start_search("读取文件");
         assert_eq!(s.search_total, 1, "工具行初始就命中");
 
-        // 结果回填：文本换成结果摘要。这里不假设摘要的具体文案（工具名可能被
-        // 改写成 `read file` 或省略），只断言**命中集合与正文一致**这个不变式。
+        // 结果回填：文本换成结果摘要。这里不假设摘要的具体文案（note 可能被
+        // 判重省掉），只断言**命中集合与正文一致**这个不变式。左侧是人类可读名
+        // （#729），所以按它搜。
         s.tool_end("id-1", "read_file", Some(true), Some("hello"), None);
         let hit = s
             .lines
             .first()
-            .is_some_and(|l| l.text().to_lowercase().contains("read_file"));
+            .is_some_and(|l| l.text().to_lowercase().contains("读取文件"));
         assert_eq!(s.search_total, usize::from(hit), "命中集合必须与正文一致");
         assert_eq!(s.search_hits.len(), usize::from(hit));
     }

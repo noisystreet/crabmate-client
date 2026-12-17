@@ -14,11 +14,11 @@ use crabmate_client_api::markdown_normalize::balance_unclosed_fence;
 use crabmate_client_api::prompt_tokens::TiktokenPromptTokensSnapshot;
 use crabmate_client_api::tool_display::is_placeholder_summary;
 use crabmate_client_api::{ConversationMessagesResponse, ReplayRow};
-use crabmate_tool_card::parse_tool_envelope;
+use crabmate_tool_card::{flatten_tool_note, parse_tool_envelope};
 use unicode_width::UnicodeWidthChar;
 
 use super::state::{HistoryPage, HistoryRequest, LineKind};
-use super::tool_summary::{flatten_note, tool_end_text};
+use super::tool_summary::tool_end_text;
 use super::{LaneApp, WorkerJob};
 
 /// 历史工具行正文只留首行的前若干**显示列宽**。
@@ -484,7 +484,7 @@ fn tool_note(name: &str, summary: Option<&str>, body: &str) -> Option<String> {
     let raw = summary
         .filter(|s| !s.trim().is_empty() && !is_placeholder_summary(name, s))
         .or_else(|| body.lines().next())?;
-    let flat = flatten_note(name, raw)?;
+    let flat = flatten_tool_note(name, raw)?;
     Some(head_excerpt(&flat))
 }
 

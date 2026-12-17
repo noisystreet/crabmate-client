@@ -566,9 +566,12 @@ Desktop（`frontend`）与 TUI（`crates/crabmate-tui`）渲染同一种「消�
 3. `Unknown`（已结束但服务端没给成败）**不并入失败视觉档**：TUI 用 `?` 单独一档，共享的 `is_failure_like()`
    刻意不含它（并进去等于替服务端猜一个成败）。Web 侧给它单独的 `❔` 与 `i18n::status_tool_unknown`。
 
-**未做（后续 issue）**：P2 工具一行文案统一（TUI 吃 `crabmate-tool-card` 的 `tool_signal_beside_tool` /
-`tool_human_name`，删 `tui_mode/tool_summary.rs` 的自写去重规则）；P3 详情内容统一（TUI 吃 `tool_card_text`
-+ diff 段，历史回放也能 `/detail`）。
+**P2 已落地（#729）**：`crabmate-tool-card::card::note_dedup` 收「名字 ↔ note」判重 / 压平（原 TUI 自写规则），
+TUI 工具行改吃共享层并**显示人类可读工具名**（`tool_human_name`，与 Desktop 同源；未映射回落 id），
+「名字已由 note 表达就省略名字」那张 TUI 独有表随之删除（两端在同一状态下说同样的话）。
+
+**仍未做**：P3 详情内容统一（TUI 吃 `tool_card_text` + diff 段，历史回放也能 `/detail`）；以及一行文案的
+**来源**仍然各写一份——TUI 印 serve 的 `summary`、Desktop 印 `tool_card_compact_text`（另开 issue）。
 
 ## 5. 明确不共享
 
