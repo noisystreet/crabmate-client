@@ -151,12 +151,11 @@ fn a_running_turn_freezes_fold_state_instead_of_unfolding() {
 }
 
 #[test]
-fn a_full_rebuild_while_live_keeps_the_folded_run() {
+fn tool_declared_while_live_inserts_one_section_and_keeps_the_fold() {
     // 新轮声明工具调用时 `insert_declared_tool` 把工具行 push 进 messages、再把 loading
-    // 尾泡挪到末尾 ⇒ 上一帧的 `mounted_ids` 不再是前缀 ⇒ live 期间的**整段重建**。
-    // `plan_runs` 在 live 时按设计返回空（正在跑的那轮不折），若整段重建照它算，摘要节点
-    // 与 `--folded` 会一起消失 —— 就是「发一轮新消息，上一轮折好的过程段自己展开、收口
-    // 又折回」。整段重建必须沿用上一帧的折叠段戳。
+    // 尾泡挪到末尾 ⇒ 上一帧的 `mounted_ids` 不再是前缀。**#741 ① 之前**这会走整段重建
+    // （每声明一次工具 = 全量 Markdown 解析 + 全 DOM 替换）；现在只把工具行那一节插到
+    // 尾泡 wrap 之前，折叠段戳原样保留。
     let msgs = folded_turn_messages();
     let first = sync_with_fold(None, &msgs, &HashSet::new());
     let key = first
@@ -187,7 +186,64 @@ fn a_full_rebuild_while_live_keeps_the_folded_run() {
     declared.push(tail);
 
     let plan = sync_with_fold(Some(&during.next), &declared, &HashSet::new());
-    let html = plan.full_html.expect("前缀被插断 ⇒ 应当走整段重建");
+    assert!(plan.full_html.is_none(), "工具行插入不该整段重建（#741 ①）");
+    assert_eq!(plan.insert_sections.len(), 1, "只插工具行那一节");
+    assert_eq!(
+        plan.insert_sections[0].before_id, "a2",
+        "插在 live 尾泡之前"
+    );
+    assert!(plan.append_sections.is_empty(), "尾泡已在 DOM 里，不再追加");
+    assert!(
+        plan.insert_sections[0]
+            .html
+            .contains("data-tui-wrap-id=\"t9\""),
+        "插的必须是工具行那一节"
+    );
+    assert!(
+        plan.fold_ops.is_empty(),
+        "live 期间折叠态冻结：{:?}",
+        plan.fold_ops
+    );
+    assert_eq!(
+        plan.next.folded, first.next.folded,
+        "折叠段戳必须原样沿用（不是清空重算）"
+    );
+    assert!(
+        plan.next.folded.iter().any(|stamp| stamp.key == key),
+        "摘要段键在重建后的段戳表里仍在"
+    );
+    let ids: Vec<&str> = plan.next.mounted_ids.iter().map(String::as_str).collect();
+    let t9_at = ids.iter().position(|id| *id == "t9").expect("工具行已挂载");
+    let a2_at = ids.iter().position(|id| *id == "a2").expect("尾泡仍挂载");
+    assert!(t9_at < a2_at, "工具行排在尾泡之前：{ids:?}");
+}
+
+#[test]
+fn a_full_rebuild_while_live_keeps_the_folded_run() {
+    // 形状认不出时（这里：已挂载的 u2 被过滤掉）仍走**整段重建**。live 期间
+    // `plan_runs` 按设计返回空（正在跑的那轮不折），若整段重建照它算，摘要节点与
+    // `--folded` 会一起消失 —— 就是「发一轮新消息，上一轮折好的过程段自己展开、收口
+    // 又折回」。整段重建必须沿用上一帧的折叠段戳。
+    let msgs = folded_turn_messages();
+    let first = sync_with_fold(None, &msgs, &HashSet::new());
+    let key = first
+        .next
+        .folded
+        .first()
+        .map(|stamp| stamp.key.clone())
+        .expect("首帧应记下一段折叠段戳");
+
+    let mut running = msgs.clone();
+    running.push(message("u2", "user", "再来一轮"));
+    let mut tail = message("a2", "assistant", "再读一个文件。");
+    tail.state = Some(StoredMessageState::Loading);
+    running.push(tail);
+    let during = sync_with_fold(Some(&first.next), &running, &HashSet::new());
+
+    // 已挂载的 u2 被过滤 → 形状不认（#741 ① 只认「追加 / 锚在 live 尾泡的插入」）。
+    let filtered: Vec<StoredMessage> = running.iter().filter(|m| m.id != "u2").cloned().collect();
+    let plan = sync_with_fold(Some(&during.next), &filtered, &HashSet::new());
+    let html = plan.full_html.expect("已挂载行消失 ⇒ 应当走整段重建");
     assert!(
         html.contains(&format!("data-tui-fold-key=\"{key}\"")),
         "整段重建丢了摘要节点"

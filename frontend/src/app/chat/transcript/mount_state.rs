@@ -45,7 +45,7 @@ pub(crate) struct TuiMountState {
     pub scan: Option<ScanMemo>,
 }
 
-/// 一次 Effect 的 DOM 计划（可组合：先 promote/append，再 live / refresh patch）。
+/// 一次 Effect 的 DOM 计划（可组合：先 promote / 插入 / 追加，再 live / refresh patch）。
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) struct TuiSyncPlan {
     pub next: TuiMountState,
@@ -53,6 +53,9 @@ pub(crate) struct TuiSyncPlan {
     pub full_html: Option<String>,
     pub promote_id: Option<String>,
     pub append_sections: Vec<String>,
+    /// 插进 transcript **中间**的新回合段（#741 ①）。与 [`Self::append_sections`] 分开：
+    /// 那边是「追加到末尾」（顺序天然对），这边带锚点，落地时插在锚点 wrap 之前。
+    pub insert_sections: Vec<NewSection>,
     /// 同结构下刷新已挂载回合 body（不拆 section）。
     pub refresh_bodies: Vec<LiveBodyPlan>,
     /// 刷新回合下方操作条（状态变化：loading→done / error）。
@@ -60,6 +63,19 @@ pub(crate) struct TuiSyncPlan {
     pub live: Option<LiveBodyPlan>,
     /// 过程段折叠的增量操作（在 promote/append 之后、body patch 之前应用）。
     pub fold_ops: Vec<FoldOp>,
+}
+
+/// 一个要插进 transcript 中间的新回合段（#741 ①）。
+///
+/// 为什么不是直接「追加 + 重排」：轮内声明工具调用时 `insert_declared_tool` 把工具行 push
+/// 进 messages、再 `pin_loading_tail_in_messages` 把 loading 尾泡挪到末尾，顺序从
+/// `[…, 尾泡]` 变 `[…, 工具行, 尾泡]` —— 已挂载 id 不再是前缀。落地只插工具行那一节
+/// （`insertAdjacentHTML("beforebegin", …)` 到锚点 wrap 之前），尾泡原地不动。
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) struct NewSection {
+    /// 插在这条已挂载消息的 wrap 之前（`fold_sync::find_turn_wrap` 的锚）。
+    pub before_id: String,
+    pub html: String,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -254,12 +270,13 @@ pub(crate) fn all_body_fingerprints(turns: &[(usize, &StoredMessage)]) -> Vec<Op
 /// 逐回合的 body 指纹账本。
 ///
 /// - 上一帧认证过、且内容指纹没变 → 继续认证；
-/// - **本帧新追加**的回合 → 认证（`append_new_turn_sections` 的 section 就是按当前内容渲染的，
+/// - **本帧新增**的回合 → 认证（`new_turn_sections` 的 section 就是按当前内容渲染的，
 ///   不认证就会在收尾帧把它白重建一次 —— tool 密集的一轮里每行都白跑一遍 Markdown）；
 /// - 其余留 `None`（内容变了 / 未认证 → 下一次 `plan_refresh_bodies` 必重建）。
 ///
-/// 前提：`must_full_rebuild` 已保证 `prev.mounted_ids` 是 `turns` 的前缀，所以「不在
-/// `prev.mounted_ids` 里」⟺「本帧被 `append_new_turn_sections` 渲染」。
+/// 前提：形状判定（[`plan_new_sections_shape`]，它 `None` 时走整段重建）已保证
+/// `prev.mounted_ids` 是 `turns` 的**子序列**，所以「不在 `prev.mounted_ids` 里」⟺
+/// 「本帧被 `new_turn_sections` 渲染（追加到末尾 或 插进中间）」。
 ///
 /// #712：帧与帧之间不再「全列认账」—— 只有指纹对得上的回合才继承上一帧的认证。
 pub(crate) fn carried_body_fingerprints(
@@ -308,4 +325,53 @@ pub(crate) fn scan_turns(
         committed_key: committed_fingerprint(&turns, live_id),
         indices: turns.iter().map(|(idx, _)| *idx).collect(),
     }
+}
+
+/// 本帧「新增回合段」的形状判定（#741 ①）：`Some` 时给出**每个新段**的
+/// `(turns 下标, 锚点)`，锚点 `None` = 追加到末尾、`Some(id)` = 插在该已挂载消息的 wrap 之前。
+///
+/// 认的形状 =「`prev.mounted_ids` 是 `turns` 的**子序列**（顺序不变），且**中间插入**的锚点
+/// 只能是 live 尾泡 `live_id`」。为什么只认这一个：轮内声明工具调用时
+/// `insert_declared_tool` 把工具行 push 进 messages、再 `pin_loading_tail_in_messages` 把
+/// loading 尾泡挪到末尾，顺序由 `[…, 尾泡]` 变 `[…, 工具行, 尾泡]` —— 已挂载 id 不再是
+/// 前缀，而这每声明一次工具就来一次（整段重建的常客）。
+///
+/// `None` 覆盖了旧的 `must_full_rebuild` 全部判据（换会话 / 已挂载回退 / 长度缩水 / 前缀破坏），
+/// 也包含「中间插入但锚点不是 live 尾泡」这种形状（水合向前插一页、消息被过滤、顺序错乱）——
+/// 那些照旧走整段重建。
+#[must_use]
+pub(crate) fn plan_new_sections_shape(
+    prev: &TuiMountState,
+    turns: &[(usize, &StoredMessage)],
+    session_id: &str,
+    live_id: Option<&str>,
+) -> Option<Vec<(usize, Option<String>)>> {
+    if prev.session_id != session_id {
+        return None;
+    }
+    let mounted: HashSet<&str> = prev.mounted_ids.iter().map(String::as_str).collect();
+    let mut j = 0usize;
+    let mut out = Vec::new();
+    for (idx, (_, message)) in turns.iter().enumerate() {
+        if j < prev.mounted_ids.len() && prev.mounted_ids[j] == message.id {
+            j += 1;
+            continue;
+        }
+        // 已挂载的 id 出现在不该在的位置（顺序错乱 / 重复）→ 不认。
+        if mounted.contains(message.id.as_str()) {
+            return None;
+        }
+        let anchor = prev.mounted_ids.get(j).cloned();
+        if let Some(a) = &anchor
+            && live_id != Some(a.as_str())
+        {
+            return None;
+        }
+        out.push((idx, anchor));
+    }
+    // 还有已挂载的回合没被新的 turns 覆盖（消息被过滤 / 会话被清）→ 不认。
+    if j != prev.mounted_ids.len() {
+        return None;
+    }
+    Some(out)
 }

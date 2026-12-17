@@ -11,8 +11,8 @@
 //!
 //! # 两条不能踩的线
 //!
-//! - 摘要节点**不进** `TuiMountState::mounted_ids`：`append_new_turn_sections` 靠它推进
-//!   下标，`ids_prefix` 靠它判前缀，混进一个非回合节点会让后续 append 整体错位。
+//! - 摘要节点**不进** `TuiMountState::mounted_ids`：`plan_new_sections_shape` 靠它判
+//!   「哪些已挂载、哪些是新段」，混进一个非回合节点会让后续的追加 / 插入整体错位。
 //! - 成员隐藏用独立的 [`FOLDED_WRAP_CLASS`]，**不要**复用 `chat-tui-turn--hidden` ——
 //!   那个由 `body_dom::reconcile_answer_hidden` 按「正文是否为空」管，两者会互相覆盖。
 //!
@@ -22,12 +22,15 @@
 //! webkit 都补完整），所以这里**不做** TUI 那套 `reanchor_log`。只有「用户正盯着被折掉的
 //! 那几行」会跳，而那时内容本就该变。回归守卫在 `e2e/specs/mock-turn-process-fold.spec.ts`。
 
+use std::collections::{HashMap, HashSet};
+
 use crabmate_client_api::message_card::ProcessRunSummary;
 use wasm_bindgen::JsCast;
 
-use crate::domain::transcript_fold::FoldRun;
+use crate::domain::transcript_fold::{AbortedTurnAnchor, FoldRun, plan_folds};
 use crate::i18n::{self, Locale};
 use crate::markdown::plaintext_to_safe_html;
+use crate::storage::StoredMessage;
 
 /// 成员 wrap 的隐藏类（见模块文档「两条不能踩的线」）。
 pub(super) const FOLDED_WRAP_CLASS: &str = "chat-tui-turn-wrap--folded";
@@ -150,6 +153,82 @@ pub(super) fn summary_html_for(run: &FoldRun, locale: Locale) -> String {
 #[must_use]
 pub(super) fn summary_html_from_stamp(stamp: &FoldStamp) -> String {
     summary_node_html(&stamp.key, &stamp.label, stamp.folded)
+}
+
+/// 本帧的可折段：只有「会话里没有 Loading 行」（= 这轮已收口）才折。
+///
+/// Desktop 没有「轮」的数据结构，这是最接近 TUI `fold_after_turn` 的近似（issue #691）。
+/// 「本轮被用户中断」由 [`AbortedTurnAnchor`] 列表供给（#705）：只有**锚点所属会话 + 锚点前
+/// 那一轮**里的段听到 `Aborted`，其余一律 `Finished`。换会话后同一批锚点还在，所以这里
+/// 必须比 `session_id`（否则别人的纯思考段会被标成「已取消」）；同会话里中断过多轮时
+/// 命中多个锚点，各轮各自保持「已取消」。
+pub(super) fn plan_runs(
+    turns: &[(usize, &StoredMessage)],
+    live_id: Option<&str>,
+    session_id: &str,
+    expanded: &HashSet<String>,
+    aborted_anchors: &[AbortedTurnAnchor],
+) -> Vec<FoldRun> {
+    if live_id.is_some() {
+        return Vec::new();
+    }
+    let anchors: Vec<&str> = aborted_anchors
+        .iter()
+        .filter(|a| a.session_id == session_id)
+        .map(|a| a.anchor_id.as_str())
+        .collect();
+    plan_folds(turns, &anchors, expanded)
+}
+
+/// 整段重建时内联的折叠段：`(段首 msg_idx → 摘要节点 HTML, 要隐藏的成员 id)`。
+pub(super) type FoldSets = (HashMap<usize, String>, HashSet<String>);
+
+/// 由 `plan_folds` 的段算出内联折叠所需的两个集合（非 live 路径）。
+pub(super) fn run_fold_sets(runs: &[FoldRun], locale: Locale) -> FoldSets {
+    let mut summary_at = HashMap::new();
+    let mut folded_ids = HashSet::new();
+    for run in runs {
+        summary_at.insert(run.first_index, summary_html_for(run, locale));
+        if run.folded {
+            folded_ids.extend(run.member_ids.iter().cloned());
+        }
+    }
+    (summary_at, folded_ids)
+}
+
+/// live 期间整段重建用的折叠段：**沿用上一帧的段戳**。
+///
+/// `plan_runs` 在会话里有 Loading 行时按设计返回空（正在跑的那一轮不折），于是整段
+/// 重建照它算会把上一轮折好的段连摘要带 `--folded` 一起丢掉。会走到整段重建的
+/// 形状（#741 ① 之后少了「工具行插入」那条）：水合向前插一页、消息被过滤、
+/// 顺序错乱 —— `plan_new_sections_shape` 不认的形状。症状是「发一轮新消息，上一轮
+/// 折好的过程段自己展开、收口又折回」。语义与增量路径的「live 期间冻结折叠态」同一个
+/// （见 `plan_tui_sync` 里那段注释）。
+///
+/// 段首已不在屏幕上的段戳直接丢掉（消息被过滤 / 会话被清）。
+pub(super) fn frozen_fold_sets(
+    turns: &[(usize, &StoredMessage)],
+    stamps: &[FoldStamp],
+) -> FoldSets {
+    let mut summary_at = HashMap::new();
+    let mut folded_ids = HashSet::new();
+    for stamp in stamps {
+        let Some(first_id) = stamp.member_ids.first() else {
+            continue;
+        };
+        let Some(msg_idx) = turns
+            .iter()
+            .find(|(_, m)| m.id == *first_id)
+            .map(|(idx, _)| *idx)
+        else {
+            continue;
+        };
+        summary_at.insert(msg_idx, summary_html_from_stamp(stamp));
+        if stamp.folded {
+            folded_ids.extend(stamp.member_ids.iter().cloned());
+        }
+    }
+    (summary_at, folded_ids)
 }
 
 fn query_html(element: &web_sys::HtmlElement, selector: &str) -> Option<web_sys::HtmlElement> {

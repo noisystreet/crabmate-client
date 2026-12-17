@@ -300,3 +300,144 @@ fn scan_shape_key_changes_with_session_pref_and_overlay_presence() {
         "live id must change the key"
     );
 }
+
+/// #741 ①：新增段的形状判定 —— 追加（锚点 `None`）与「锚在 live 尾泡」的中间插入都认。
+///
+/// 轮内声明工具调用正是后一种：工具行 push 进 messages 后 `pin_loading_tail_in_messages`
+/// 把 loading 尾泡挪到末尾，已挂载 id 不再是前缀（#741 之前 ⇒ 整段重建）。
+#[test]
+fn new_section_shape_accepts_append_and_live_anchored_insert() {
+    let empty = HashMap::new();
+    // 追加：已挂载是前缀 → 新段锚点为 None。
+    let base = vec![message("u1", "user", "hi")];
+    let prev = sync(None, &base, "s1", None, &empty).next;
+    let appended = vec![
+        message("u1", "user", "hi"),
+        message("a1", "assistant", "yo"),
+    ];
+    assert_eq!(
+        plan_new_sections_shape(&prev, &turns_of(&appended, "s1"), "s1", None),
+        Some(vec![(1, None)])
+    );
+
+    // 中间插入：工具行插在 live 尾泡之前 → 锚点是那条尾泡。
+    let mut tail = message("a2", "assistant", "已经有一段正文");
+    tail.state = Some(StoredMessageState::Loading);
+    let running = vec![
+        message("u1", "user", "hi"),
+        message("a1", "assistant", "上一轮答案"),
+        tail.clone(),
+    ];
+    let prev2 = sync(None, &running, "s1", None, &empty).next;
+    assert_eq!(
+        prev2.mounted_ids,
+        vec!["u1".to_string(), "a1".to_string(), "a2".to_string()]
+    );
+    let mut t9 = message("t9", "system", "read_file");
+    t9.is_tool = true;
+    let declared = vec![
+        message("u1", "user", "hi"),
+        message("a1", "assistant", "上一轮答案"),
+        t9,
+        tail,
+    ];
+    assert_eq!(
+        plan_new_sections_shape(&prev2, &turns_of(&declared, "s1"), "s1", Some("a2")),
+        Some(vec![(2, Some("a2".to_string()))]),
+        "工具行锚在 live 尾泡之前"
+    );
+    // 同一个形状，但没有 live 尾泡（锚点不认）→ 交回整段重建。
+    assert!(
+        plan_new_sections_shape(&prev2, &turns_of(&declared, "s1"), "s1", None).is_none(),
+        "锚点不是 live 尾泡就不认"
+    );
+}
+
+/// #741 ①：形状不认的四种 —— 已挂载行变少 / 顺序换 / 换会话 / 向前插一页（锚点不是 live）。
+#[test]
+fn new_section_shape_rejects_shrinking_reordering_other_session_and_prepend() {
+    let empty = HashMap::new();
+    let base = vec![
+        message("u1", "user", "hi"),
+        message("a1", "assistant", "yo"),
+        message("u2", "user", "then"),
+    ];
+    let prev = sync(None, &base, "s1", None, &empty).next;
+
+    let shrunk = vec![message("u1", "user", "hi"), message("u2", "user", "then")];
+    assert!(
+        plan_new_sections_shape(&prev, &turns_of(&shrunk, "s1"), "s1", None).is_none(),
+        "已挂载行被过滤 → 整段重建"
+    );
+    let reordered = vec![
+        message("a1", "assistant", "yo"),
+        message("u1", "user", "hi"),
+        message("u2", "user", "then"),
+    ];
+    assert!(
+        plan_new_sections_shape(&prev, &turns_of(&reordered, "s1"), "s1", None).is_none(),
+        "顺序错乱 → 整段重建"
+    );
+    assert!(
+        plan_new_sections_shape(&prev, &turns_of(&base, "s1"), "s2", None).is_none(),
+        "换会话 → 整段重建"
+    );
+
+    // 水合向前插一页：新行锚在已有的第一行之前，而那不是 live 尾泡。
+    let older = vec![message("u0", "user", "更早的一页")];
+    let mut prepended = older.clone();
+    prepended.extend(base.clone());
+    assert!(
+        plan_new_sections_shape(&prev, &turns_of(&prepended, "s1"), "s1", None).is_none(),
+        "向前插页仍走整段重建"
+    );
+}
+
+fn turns_of<'a>(messages: &'a [StoredMessage], session: &str) -> Vec<(usize, &'a StoredMessage)> {
+    mountable_turns(messages, session, None, false)
+}
+
+/// #741 ①：插入帧同时带着**已挂载行**的内容变化 → 那一行必须**同一帧**就 refresh。
+///
+/// 旧码在这种形状下走整段重建，顺带把改过的旧行也刷了；只插一节之后得自己补回来，
+/// 并且本帧后要把「DOM 已全是当前内容」逐条重新认证（否则下一帧还要白重建一次）。
+#[test]
+fn insert_frame_also_refreshes_a_changed_mounted_row() {
+    let empty = HashMap::new();
+    let mut msgs = vec![
+        message("u1", "user", "hi"),
+        message("a1", "assistant", "上一轮答案"),
+    ];
+    let first = sync(None, &msgs, "s1", None, &empty);
+    assert!(first.full_html.is_some(), "首帧整列构建");
+
+    let mut tail = message("a2", "assistant", "已经有一段正文");
+    tail.state = Some(StoredMessageState::Loading);
+    msgs.push(tail);
+    let during = sync(Some(&first.next), &msgs, "s1", None, &empty);
+    assert!(during.full_html.is_none());
+    assert_eq!(
+        during.next.mounted_ids,
+        vec!["u1".to_string(), "a1".to_string(), "a2".to_string()]
+    );
+
+    // 同一帧里：改 a1 的正文 + 把工具行插到 live 尾泡之前。
+    msgs[1].text = "上一轮答案（被改写，更长了一些）".to_string();
+    let mut t9 = message("t9", "system", "read_file");
+    t9.is_tool = true;
+    msgs.insert(2, t9);
+    let plan = sync(Some(&during.next), &msgs, "s1", None, &empty);
+    assert!(plan.full_html.is_none(), "插入不该整段重建");
+    assert_eq!(plan.insert_sections.len(), 1, "只插工具行那一节");
+    let ids: Vec<&str> = plan
+        .refresh_bodies
+        .iter()
+        .map(|p| p.message_id.as_str())
+        .collect();
+    assert_eq!(ids, vec!["a1"], "同帧内容变化的已挂载行必须同帧刷新");
+    assert!(
+        plan.next.body_fingerprints.iter().all(Option::is_some),
+        "本帧之后每一行都已按当前内容认证：{:?}",
+        plan.next.body_fingerprints
+    );
+}
