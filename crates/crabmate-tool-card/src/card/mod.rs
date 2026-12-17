@@ -9,8 +9,10 @@ use crate::strip_ansi::strip_ansi_codes;
 use serde_json::Value;
 
 mod compact_key;
+mod note_dedup;
 mod title_signal_dedup;
 
+pub use note_dedup::{flatten_tool_note, tool_note_repeats_name};
 pub use title_signal_dedup::tool_signal_beside_title;
 use title_signal_dedup::{
     tool_compact_signal_paren_suffix_after_redundant_head,

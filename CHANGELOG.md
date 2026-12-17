@@ -57,6 +57,10 @@ On release: move `[Unreleased]` entries into a new version section and tag (e.g.
 
 - **Four E2E specs join CI, plus a gate that flags specs missing from it.**
 
+### Changed
+
+- **TUI tool rows lead with the human-readable tool name, as Desktop does.**
+
 ### Fixed
 
 - **The desktop `perm` chip stays visible; it shows `—` while the level is unknown.**

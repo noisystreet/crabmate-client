@@ -17,7 +17,11 @@ fn tool_end_stores_the_full_output() {
     let detail = st.tool_details.get(&row).expect("详情应落在工具行上");
     assert_eq!(detail.text, "a\nb\nc", "换行要原样保留（摘要才是一行）");
     assert!(!detail.truncated);
-    assert_eq!(st.lines[row].text(), "✓ ls", "行文本仍是摘要，不被全文改写");
+    assert_eq!(
+        st.lines[row].text(),
+        "✓ 命令执行 — ls",
+        "行文本仍是摘要，不被全文改写"
+    );
 }
 
 /// 空 / 纯空白输出不建条目：那会让 `/detail` 出现「打开了但什么都没有」的条目。

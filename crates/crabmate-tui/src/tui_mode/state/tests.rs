@@ -293,14 +293,15 @@ fn new_thinking_rows_follow_global_expand_state() {
 
 /// 开始态就该看到「要执行什么」，不必等结果回来才补。
 ///
-/// `run_command` 连名字一起省掉：note 就是那条命令，前缀工具名只是噪音。
+/// 左侧标签是人类可读名（#729 与 Desktop 统一）：`run_command` 也印「命令执行」，
+/// 不再像从前那样把名字省掉。
 #[test]
 fn tool_start_shows_note_immediately() {
     let mut s = UiState::new();
     s.tool_start("tc-2", "run_command", Some("git status"));
-    assert_eq!(s.lines.last().unwrap().text(), "git status");
+    assert_eq!(s.lines.last().unwrap().text(), "命令执行 — git status");
     s.tool_end("tc-2", "run_command", Some(true), Some("git status"), None);
-    assert_eq!(s.lines.last().unwrap().text(), "✓ git status");
+    assert_eq!(s.lines.last().unwrap().text(), "✓ 命令执行 — git status");
 }
 
 #[test]
