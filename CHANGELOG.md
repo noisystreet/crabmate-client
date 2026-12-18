@@ -65,6 +65,8 @@ On release: move `[Unreleased]` entries into a new version section and tag (e.g.
 
 - **Full transcript rebuilds reuse the HTML of unchanged turns.**
 
+- **TUI folds a turn's mid-turn commentary with its thinking and tool rows, like Desktop.**
+
 - **The workspace dir fallback reads the HTTP status field, not the error text.**
 
 - **Bare URLs are cut by one shared rule, so Desktop and TUI open the same link.**

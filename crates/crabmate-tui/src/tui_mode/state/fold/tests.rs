@@ -664,22 +664,19 @@ fn a_run_left_running_at_turn_end_says_interrupted() {
     assert_eq!(visible(&st)[0].1, "2 个工具 · 已中断");
 }
 
-/// 取消只标它真正打断的那一段。
-///
-/// 一轮里出现多段很常见（模型的中途答案会把过程行断开），而 Ctrl+C 只打断最后一段。
-/// 以前把整轮的 `cancelled` 贴到每一段上，于是「工具全 ✓、答案也给了」的段也写着
-/// 「已取消」—— 展开一看全是绿的，摘要却在说取消。
+/// 中途答案不再把过程行断开（对齐 Desktop 的 `turn-commentary-*` 行）：整轮折成**一段**，
+/// 取消仍按段内事实判 —— 段里最后一个工具还在跑，所以这一整段说「已取消」。
 #[test]
-fn cancel_only_marks_the_run_it_actually_interrupted() {
+fn mid_turn_commentary_does_not_split_the_run() {
     let mut st = state_with(&[]);
-    // 第一段：两个工具都拿到了结果。
+    // 先两个工具跑完。
     st.tool_start("c1", "read", Some("a.rs"));
     st.tool_end("c1", "read", Some(true), None, None);
     st.tool_start("c2", "read", Some("b.rs"));
     st.tool_end("c2", "read", Some(true), None, None);
-    // 中途答案把过程行断开 → 两段。
+    // 工具的中间答案 —— 现在算过程行（不再断段）。
     st.push_line(LineKind::Assistant, "先看这两个文件");
-    // 第二段：一个跑完、一个还在跑的时候被取消。
+    // 再来两个工具，最后一个还在跑时被取消。
     st.tool_start("c3", "write", Some("c.rs"));
     st.tool_end("c3", "write", Some(true), None, None);
     st.tool_start("c4", "write", Some("d.rs"));
@@ -687,8 +684,8 @@ fn cancel_only_marks_the_run_it_actually_interrupted() {
     st.fold_after_turn(true, false);
 
     let shown = visible(&st);
-    assert_eq!(shown[0].1, "2 个工具 · 完成", "前一段跑完了：{shown:?}");
-    assert_eq!(shown[2].1, "2 个工具 · 已取消", "后一段被打断：{shown:?}");
+    assert_eq!(shown.len(), 1, "整轮一段：{shown:?}");
+    assert_eq!(shown[0].1, "5 步 · 4 个工具 · 已取消", "{shown:?}");
 }
 
 /// 段里有工具判了失败（`✗`）：说「有失败」，不跟着整轮说「完成」。
@@ -741,4 +738,45 @@ fn an_expanded_run_is_not_refolded_on_the_next_turn() {
         "旧段仍展开、新段单独折：{shown:?}"
     );
     assert_eq!(shown.len(), 4, "摘要A + 两条旧原文 + 摘要B：{shown:?}");
+}
+
+/// 中途答案（工具之前流出的助手正文）算过程行 —— 与 Desktop 的 `turn-commentary-*` 行对齐：
+/// 它与思考 / 工具一起折进同一段，工具之后的终答不折。
+#[test]
+fn commentary_before_tools_joins_the_run_like_desktop() {
+    let mut st = UiState::new();
+    st.push_line(LineKind::User, "问");
+    st.push_line(LineKind::Thinking, "先看看");
+    st.stream_delta(LineKind::Assistant, "我先读一下文件");
+    st.tool_start("t1", "read_file", Some("a.rs"));
+    st.tool_end("t1", "read_file", Some(true), None, None);
+    st.tool_start("t2", "read_file", Some("b.rs"));
+    st.tool_end("t2", "read_file", Some(true), None, None);
+    st.stream_delta(LineKind::Assistant, "读完了，这是答案");
+
+    st.fold_after_turn(false, false);
+
+    assert_eq!(
+        visible(&st),
+        vec![
+            (LineKind::User, "问".to_string()),
+            (LineKind::Process, "4 步 · 2 个工具 · 完成".to_string()),
+            (LineKind::Assistant, "读完了，这是答案".to_string()),
+        ],
+        "think + 中途答案 + 2 个工具 = 一段；终答不折"
+    );
+    assert_eq!(hidden_count(&st), 4, "段内 4 行全折起来");
+}
+
+/// 没有工具的一轮：助手正文是终答（没被标成中途答案），think 只有 1 行（< MIN_RUN）也不折。
+#[test]
+fn a_turn_without_tools_keeps_its_answer_unfolded() {
+    let mut st = UiState::new();
+    st.push_line(LineKind::User, "问");
+    st.push_line(LineKind::Thinking, "想想");
+    st.stream_delta(LineKind::Assistant, "直接答");
+
+    st.fold_after_turn(false, false);
+
+    assert_eq!(hidden_count(&st), 0);
 }

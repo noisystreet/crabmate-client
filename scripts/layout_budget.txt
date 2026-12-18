@@ -14,7 +14,7 @@
 # 数字用 `--print-candidates` / 实际实测，不要手拍；超了就在同一 PR 把 max 改上去。
 
 # --- 上限警戒线（<=）---
-crates/crabmate-tui/src/tui_mode   max=59668  scope=recursive
+crates/crabmate-tui/src/tui_mode   max=59737  scope=recursive
 frontend/src/app/chat              max=30233  scope=recursive
 crates/crabmate-client-api/src     max=17766  scope=recursive
 frontend/src/app/shell             max=7442   scope=recursive
