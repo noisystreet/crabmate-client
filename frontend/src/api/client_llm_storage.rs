@@ -1,7 +1,7 @@
 //! 侧栏「本机模型」：进程内缓存 + 非机密覆盖文件；API 密钥存本机钥匙串/Keystore。
 
 use crabmate_client_api::{
-    insert_trimmed_str, llm_context_tokens_for_chat_body,
+    insert_trimmed_str, llm_context_tokens_for_chat_body, llm_thinking_mode_for_chat_body,
     readonly_tool_ttl_cache_secs_for_chat_body as readonly_tool_ttl_cache_secs_rule,
     temperature_for_chat_body,
 };
@@ -174,9 +174,13 @@ pub fn client_llm_json_for_chat_body() -> Option<Value> {
         if let Some(n) = llm_context_tokens_for_chat_body(Some(&m.llm_context_tokens)) {
             map.insert("llm_context_tokens".into(), Value::Number(n.into()));
         }
-        // 两态恒注入（mem 已由 `normalize_llm_thinking_mode` 归一），UI 展示与请求保持一致。
+        // 取值规则单源在共享层（`llm_thinking_mode_for_chat_body`，`#737` ⑤）：只发字面
+        // `on` / `off`，其余省略键 = 跟随服务端。Desktop 的 UI 是两态（不提供「跟随服务端」），
+        // `normalize_llm_thinking_mode` 已把 mem 归一到 on/off，因此这里恒有值 —— 与 TUI 同一份规则。
         let tm = client_llm_cache::normalize_llm_thinking_mode(&m.llm_thinking_mode);
-        map.insert("llm_thinking_mode".into(), Value::String(tm.to_string()));
+        if let Some(v) = llm_thinking_mode_for_chat_body(Some(tm)) {
+            map.insert("llm_thinking_mode".into(), Value::String(v.to_string()));
+        }
         let key = if m.api_key.trim().is_empty() {
             super::llm_secrets_local::client_llm_api_key()
         } else {
@@ -335,6 +339,26 @@ pub fn merge_llm_persist_kinds(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// 思考模式出站取值走共享规则（`llm_thinking_mode_for_chat_body`）：只发 `on` / `off`。
+    ///
+    /// Desktop 的 UI 是两态（不提供「跟随服务端」），旧版 `server` 在 hydration 时已归一成
+    /// `off`，于是这里恒有值 —— 与 TUI 的 `server → 省略键` 的差别来自 **UI 能力**，不是口径
+    /// （契约三态：`on` / `off` 显式、`server` 与省略 = 跟随服务端，见 #737 ⑤）。
+    #[test]
+    fn thinking_mode_goes_out_through_the_shared_rule() {
+        with_mem_mut(|m| m.llm_thinking_mode = "on".to_string());
+        let body = client_llm_json_for_chat_body().expect("body");
+        assert_eq!(body["llm_thinking_mode"], "on");
+
+        with_mem_mut(|m| m.llm_thinking_mode = "server".to_string());
+        let body = client_llm_json_for_chat_body().expect("body");
+        assert_eq!(
+            body["llm_thinking_mode"], "off",
+            "两态 UI：旧值归一后是显式 `off`，不是省略"
+        );
+        with_mem_mut(|m| *m = Default::default());
+    }
 
     #[test]
     fn executor_chat_body_uses_primary_model_identity() {

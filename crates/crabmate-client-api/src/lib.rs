@@ -69,8 +69,9 @@ pub use auth::{
 };
 pub use chat_body::{
     ChatStreamCoreFields, build_chat_stream_core_body, insert_trimmed_str,
-    llm_context_tokens_for_chat_body, merge_chat_stream_core_fields,
-    readonly_tool_ttl_cache_secs_for_chat_body, temperature_for_chat_body,
+    llm_context_tokens_for_chat_body, llm_thinking_mode_for_chat_body,
+    merge_chat_stream_core_fields, readonly_tool_ttl_cache_secs_for_chat_body,
+    temperature_for_chat_body,
 };
 pub use chat_export::{
     EXPORT_MAX_PAGES, EXPORT_TOOL_SUMMARY_MAX_CHARS, ExportFormat, export_filename_stem,

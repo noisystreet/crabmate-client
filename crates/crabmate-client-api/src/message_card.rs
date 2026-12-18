@@ -124,6 +124,13 @@ impl ProcessRunSummary {
     }
 }
 
+/// 过程段折叠的**门槛**：少于这么多条过程行就不折（两端同一阈值，#737 ②）。
+///
+/// 一条过程行折成一条摘要只是换个说法，还多出一次「这里折了什么」的困惑。
+/// 两端各自实现折段（Desktop `domain/transcript_fold.rs`、TUI `tui_mode/state/fold/`），
+/// 阈值只此一处 —— 改这里 = 同时改两端。
+pub const MIN_PROCESS_RUN: usize = 2;
+
 /// 判收尾所需的段内 / 整轮事实。
 ///
 /// 两个端拿得到的事实不同（TUI 从 SSE 事件拿到「整轮取消 / 失败」；Desktop 从会话行拿到

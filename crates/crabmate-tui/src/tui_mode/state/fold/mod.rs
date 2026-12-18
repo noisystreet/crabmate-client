@@ -22,14 +22,14 @@ use std::fmt::Write as _;
 use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 
 use crabmate_client_api::message_card::{
-    ProcessRunShape, ProcessRunTail, SegmentFacts, process_run_tail,
+    MIN_PROCESS_RUN, ProcessRunShape, ProcessRunTail, SegmentFacts, process_run_tail,
 };
 
 use super::{LineKind, LogLine, ToolOutcome, UiState};
 
 /// 少于这么多条过程行就不折：一条工具行折成一条摘要只是换个说法，还多出一次
-/// 「这里折了什么」的困惑。
-const MIN_RUN: usize = 2;
+/// 「这里折了什么」的困惑。**阈值单源在共享层**（`#737` ②），Desktop 吃同一个常量。
+const MIN_RUN: usize = MIN_PROCESS_RUN;
 
 /// 是否是「执行过程」行（可被折叠）。
 ///

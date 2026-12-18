@@ -84,6 +84,21 @@ pub fn llm_context_tokens_for_chat_body(raw: Option<&str>) -> Option<u64> {
         .filter(|n| *n > 0)
 }
 
+/// `client_llm.llm_thinking_mode`：**只发 `on` / `off` 两个字面量**，其余一律省略键。
+///
+/// 权威口径是**契约三态**（Server `parse_client_llm_override`）：`on` / `off` 显式；
+/// `server` 与**省略**同义（跟随服务端配置）；其它取值 serve 回 400。所以本函数把
+/// `server` / 空 / 未知值一并判成 `None`（= 不写这个键），绝不把一个 serve 不认的字面量
+/// 发上去（#737 ⑤ 拍板，两端口径同源）。
+#[must_use]
+pub fn llm_thinking_mode_for_chat_body(raw: Option<&str>) -> Option<&'static str> {
+    match raw.map(str::trim) {
+        Some("on") => Some("on"),
+        Some("off") => Some("off"),
+        _ => None,
+    }
+}
+
 /// 顶层 `temperature`：仅有限且落在 `0.0..=2.0` 时才发送（越界 / `NaN` / `inf` 省略）。
 pub fn temperature_for_chat_body(raw: Option<f64>) -> Option<f64> {
     raw.filter(|t| t.is_finite() && (0.0..=2.0).contains(t))
@@ -175,6 +190,17 @@ mod tests {
         assert_eq!(llm_context_tokens_for_chat_body(Some("abc")), None);
         assert_eq!(llm_context_tokens_for_chat_body(Some("")), None);
         assert_eq!(llm_context_tokens_for_chat_body(None), None);
+    }
+
+    #[test]
+    fn llm_thinking_mode_sends_only_explicit_on_or_off() {
+        assert_eq!(llm_thinking_mode_for_chat_body(Some("on")), Some("on"));
+        assert_eq!(llm_thinking_mode_for_chat_body(Some(" off ")), Some("off"));
+        // `server` / 空 / 未知一律省略键（跟随服务端）—— 发未知字面量 serve 会回 400。
+        assert_eq!(llm_thinking_mode_for_chat_body(Some("server")), None);
+        assert_eq!(llm_thinking_mode_for_chat_body(Some("")), None);
+        assert_eq!(llm_thinking_mode_for_chat_body(Some("ON")), None);
+        assert_eq!(llm_thinking_mode_for_chat_body(None), None);
     }
 
     #[test]

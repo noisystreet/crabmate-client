@@ -57,6 +57,9 @@
 use std::collections::{HashMap, HashSet};
 
 use crabmate_client_api::message_card::{SegmentFacts, process_run_tail};
+// 形状判定只在测试里断言（生产路径的措辞走 `i18n::chat_process_head` 的 `ProcessRunShape`）。
+#[cfg(test)]
+use crabmate_client_api::message_card::ProcessRunShape;
 
 use crate::storage::{
     StoredMessage, StoredMessageState, V2_COMMENTARY_ROW_ID_PREFIX, V2_THINK_ROW_ID_PREFIX,
@@ -65,8 +68,8 @@ use crate::storage::{
 // 「工具结果 ok 与否」的判定（`tool_process::tool_row_outcome` 同源）。
 use crate::timeline_scan::timeline_tool_ok;
 
-/// 少于这么多条过程行就不折（对齐 TUI 的 `MIN_RUN`）。
-pub const MIN_RUN: usize = 2;
+/// 少于这么多条过程行就不折（阈值单源在共享层 `message_card::MIN_PROCESS_RUN`，`#737` ②）。
+pub const MIN_RUN: usize = crabmate_client_api::message_card::MIN_PROCESS_RUN;
 
 /// 段收尾词 —— 结构档在共享层（`crabmate_client_api::message_card`，issue #727），
 /// 措辞由 `i18n::chat_process_summary` 翻成 `完成` / `有失败` / `已中断` / `已取消` / `出错`。
@@ -183,21 +186,6 @@ pub struct FoldRun {
     /// 折回），只是 `folded = false`；这正是 TUI `sticky` 的语义。
     pub folded: bool,
 }
-
-impl FoldRun {
-    /// 整段只有思考（文案讲「N 段思考」）。
-    #[must_use]
-    pub fn think_only(&self) -> bool {
-        self.tools == 0
-    }
-
-    /// 整段只有工具（文案讲「M 个工具」，无「步」——同 TUI 的三成分口径）。
-    #[must_use]
-    pub fn tool_only(&self) -> bool {
-        self.tools == self.steps
-    }
-}
-
 /// 是否是「执行过程」行（可被折叠）。
 ///
 /// **工具行必须 `is_tool` 优先判**：生产里工具行的 `role` 是 `"system"`
@@ -482,8 +470,10 @@ mod tests {
         assert_eq!(r.first_id, "t1");
         assert_eq!(r.member_ids, vec!["t1", "turn-tool-t2"]);
         assert_eq!((r.steps, r.tools), (2, 2));
-        assert!(r.tool_only());
-        assert!(!r.think_only());
+        assert_eq!(
+            ProcessRunShape::of(r.steps, r.tools),
+            ProcessRunShape::ToolOnly
+        );
         assert_eq!(r.tail, ProcessRunTail::Done);
     }
 
@@ -500,8 +490,10 @@ mod tests {
         assert_eq!(runs.len(), 1);
         let r = &runs[0];
         assert_eq!((r.steps, r.tools), (3, 2));
-        assert!(!r.tool_only());
-        assert!(!r.think_only());
+        assert_eq!(
+            ProcessRunShape::of(r.steps, r.tools),
+            ProcessRunShape::Mixed
+        );
     }
 
     #[test]
@@ -533,7 +525,10 @@ mod tests {
     fn think_only_segment_takes_the_aborted_turn_outcome() {
         let (a, b, tail) = (think("t1"), think("t2"), final_answer());
         let done = plan(&[&a, &b, &tail], &[]);
-        assert!(done[0].think_only());
+        assert_eq!(
+            ProcessRunShape::of(done[0].steps, done[0].tools),
+            ProcessRunShape::ThinkOnly
+        );
         assert_eq!(done[0].tail, ProcessRunTail::Done);
 
         // 锚点 = 该轮收口时最后一条挂载行（用户按停止后就是那条助手尾泡）。

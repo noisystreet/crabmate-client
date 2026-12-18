@@ -7,7 +7,8 @@ use crabmate::cm_sse_protocol::{SSE_PROTOCOL_VERSION, is_sse_done_sentinel};
 use crabmate_client_api::sse_frame::next_sse_block;
 use crabmate_client_api::{
     ChatStreamCoreFields, build_chat_stream_core_body, insert_trimmed_str,
-    llm_context_tokens_for_chat_body, paths, temperature_for_chat_body,
+    llm_context_tokens_for_chat_body, llm_thinking_mode_for_chat_body, paths,
+    temperature_for_chat_body,
 };
 use futures_util::StreamExt;
 use reqwest::Response;
@@ -336,9 +337,8 @@ fn client_llm_json(llm: &ClientLlmFields) -> Option<Value> {
     insert_trimmed_str(&mut map, "api_base", llm.api_base.as_deref());
     insert_trimmed_str(&mut map, "model", llm.model.as_deref());
     insert_trimmed_str(&mut map, "api_key", llm.api_key.as_deref());
-    if let Some(t) = llm.llm_thinking_mode.as_deref().map(str::trim)
-        && (t == "on" || t == "off")
-    {
+    // 取值单源在共享层（`llm_thinking_mode_for_chat_body`）：只发字面 `on`/`off`，其余省略键（契约三态，#737 ⑤）。
+    if let Some(t) = llm_thinking_mode_for_chat_body(llm.llm_thinking_mode.as_deref()) {
         map.insert("llm_thinking_mode".into(), Value::String(t.to_string()));
     }
     if let Some(n) = llm_context_tokens_for_chat_body(llm.llm_context_tokens.as_deref()) {

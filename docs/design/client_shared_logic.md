@@ -3,6 +3,7 @@
 > **状态**：S1–S4 **已落地**；hash 交接键名、S5 health JSON 子集、**斜杠名字表**、**端点路径常量（`paths`）**、**通用 HTTP 错误文案（`messages`）** 均已落地；**S6（SSE / AG-UI 纯解析下沉）S6a–S6e 已落地**（S6a `prompt_tokens`、S6b `sse_dispatch`、S6c `ag_ui_parser`、S6d TUI 分类器适配器、S6e 帧切分，见 §4.11 / §6）；**S7a（chat body 可选块取值规则）已落地**（见 §4.12 / §6）；**S11（上下文用量口径）已落地**（见 §4.15）；**S12（权限等级词表）已落地**（仅词表与路径构造，见 §4.9 / §4.16）；**跨端键位表 `keymap`（#649）已落地**（意图 / 分组 / 端 / 键位，见 §3 与 §12）  
 > **消息卡片内容口径 `message_card`（#727 P0+P1）已落地**（工具结局词表 / 过程段读数，见 §4.21）；**P3 详情同源（#733）已落地**（`tool_detail_text` 出口 + diff 段着色 + 回放 `/detail`）  
 > **裸 URL 边界判定 `autolink`（#737 ①）已落地**：Desktop 的 pulldown 事件改写 / 流式行内渲染与 TUI 的 md 行内字符流接同一份扫描（见 §4.23）  
+> **过程段折叠（#737 ②）P0 对照表已落**（§4.24；P1 只抽阈值与形状）；**思考模式 S7b（#737 ⑤）已定权威口径**（契约三态，共享 `llm_thinking_mode_for_chat_body`）  
 > **范围**：`frontend`（WASM）、`crabmate-connect`（Desktop/Android 壳）、`crabmate-tui`（远程终端）之间的重复逻辑（原 `crabmate-tui-core` 已并入 `crabmate-tui` `src/serve/`，见 §2 注记）  
 > **关联**：[remote_cli_tui.md](./remote_cli_tui.md)、[tauri_gui_mvp_design.md](./tauri_gui_mvp_design.md)、[contract_pin.md](./contract_pin.md)、产品面对照 [client_capability_matrix.md](./client_capability_matrix.md)；Server [`client_shell_split.md`](https://github.com/noisystreet/CrabMate/blob/main/docs/design/client_shell_split.md)
 
@@ -145,7 +146,7 @@ frontend/                # wasm fetch 适配器 + UI；S1–S4 已用 client-api
 | `approval` | `deny` / `allow_once` / `allow_always`；`command_approval` data 解析；approval POST body 形状 |
 | `workspace` | `POST /workspace` 响应 `ok`/`path`/`error` 解析；可选瘦 `WorkspaceInfo` |
 | `sessions` | 瘦 list 行 + **仅** `server_conversation_id` 可作续聊 id |
-| `chat_body` | `POST /chat/stream` **核心**字段（message / `client_sse_protocol` / conversation_id / approval_session_id）+ **可选块取值规则**（`insert_trimmed_str` / `temperature_for_chat_body` / `readonly_tool_ttl_cache_secs_for_chat_body` / `llm_context_tokens_for_chat_body`，S7a） |
+| `chat_body` | `POST /chat/stream` **核心**字段（message / `client_sse_protocol` / conversation_id / approval_session_id）+ **可选块取值规则**（`insert_trimmed_str` / `temperature_for_chat_body` / `readonly_tool_ttl_cache_secs_for_chat_body` / `llm_context_tokens_for_chat_body`，S7a；`llm_thinking_mode_for_chat_body`，#737 ⑤） |
 | `secrets` | `LlmSecretSlot` / Bearer 账户等**名字常量**（无 IO） |
 | `handoff` | `#cm_api_base=` / `#cm_web_api_bearer=` 键名、RFC3986 分量编码、fragment 拼装（无 `history` / 无查询串） |
 | `health` | `/health` degraded 检查摘要（不含壳 CORS） |
@@ -317,7 +318,7 @@ TUI 侧判据：`serve/chat_stream.rs:5-8` 已 `use crabmate::cm_sse_protocol::�
 | tui (mode) | `tui_mode/settings.rs` → `turn_context_tokens` / `turn_tool_cache_secs` / `turn_temperature`（薄包装）；`tui_mode/mod.rs` 装配点 |
 | frontend | `api/client_llm_storage.rs` → `client_llm_json_for_chat_body` / `executor_llm_json_for_chat_body` / `chat_temperature_override_from_storage` / `readonly_tool_ttl_cache_secs_for_chat_body` |
 
-共享四条纯规则（`crabmate_client_api::chat_body`）：
+共享五条纯规则（`crabmate_client_api::chat_body`）：
 
 | 函数 | 规则 |
 |------|------|
@@ -325,6 +326,7 @@ TUI 侧判据：`serve/chat_stream.rs:5-8` 已 `use crabmate::cm_sse_protocol::�
 | `llm_context_tokens_for_chat_body` | `trim` 后为非空数字且 `> 0` 才发送 |
 | `temperature_for_chat_body` | 有限且落在 `0.0..=2.0` 才发送 |
 | `readonly_tool_ttl_cache_secs_for_chat_body` | `follow_server` 时省略键；否则发 `0` |
+| `llm_thinking_mode_for_chat_body` | 只发字面 `on` / `off`；`server` / 空 / 未知一律**省略键**（= 跟随服务端）。契约三态，见 §4.22 S7b 与 §6 S7b（#737 ⑤） |
 
 语义收敛点：frontend 原实现判空用 `trim`、**写入原值**，TUI 写入 `trim` 后的值；统一为 **trim-on-write**（与同模块 `apply_optional_id` 先例一致）。frontend mem 在持久化边界已 trim，实际出站行为不变；唯一差异是钥匙串回落 key 也会被 trim（严格性提升，与 TUI 一致）。
 
@@ -332,7 +334,7 @@ TUI 侧判据：`serve/chat_stream.rs:5-8` 已 `use crabmate::cm_sse_protocol::�
 
 | 留端项 | 原因 |
 |--------|------|
-| `llm_thinking_mode` | 两端**真实语义分叉**：frontend 两态恒注入（`server` 先归一为 `off`），TUI 仅字面 `on` / `off` 才发、`server` 回落 serve 默认；需先定权威口径（见 §6 S7b） |
+| `llm_thinking_mode` 的**「跟随服务端」选项** | 取值规则已共享（上表，#737 ⑤）；但 Desktop 的 UI 是两态、不提供第三态（其 `server` 旧值在 hydration 归一到 `off`）—— 那是 **UI 能力差异**，不是口径 |
 | `executor_llm` 整块是否发送 | 官方 Client 强制主轮/执行轮同身份，属产品语义 |
 | `stream_resume` / 图像 | 本端存储与终端能力 |
 | 校验类（`is_valid_temperature`、`validate_temperature_override`、`validate_llm_context_tokens_override`） | 是**保存期校验**（空视为合法 + 出文案），非出站取值规则，混用易漂移 |
@@ -595,13 +597,13 @@ TUI 工具行的标签与说明之间用 `: `（`✓ 读取文件: a.rs`），�
 ### 4.22 共享层落地后的一致性欠账（#737 ④ 盘点，2026-12 实测）
 
 共享实现落进 `crabmate-client-api` 不等于两端都接上：还剩「一端接、一端没接」与「两端都接但取值口径不同」两类残留。
-下表把 §4.2 / §6 里散着的那几条并排列出，只记实测状态，不含新决定。
+下表把 §4.2 / §6 里散着的那几条并排列出，只记实测状态，不含新决定（`S7b` 一行随后由 #737 ⑤ 定稿）。
 
 | 项 | 共享实现 | 已接的端 | 缺口 / 分叉 | 结论 |
 |----|----------|----------|-------------|------|
 | §4.2 GitHub token 头名 | `auth::HEADER_GITHUB_TOKEN` + `github_token_header_value`（`lib.rs` re-export） | frontend：`api/browser.rs` 的 `auth_headers` 拼头，token 走壳钥匙串槽 `github` | TUI 整仓零引用；`crabmate-connect` 的 `probe.rs` 只带 Bearer | 常量已单源；TUI 接线属功能新增，未排期 |
 | S6e SSE 帧切分 | `sse_frame`：`next_sse_block` / `next_sse_block_raw` / `flush_sse_tail` / `process_sse_buffer_step` / `SseFrameKind` / `SseBufferProgress` / `SseBlock` | frontend：`api/chat_stream/sse_frame.rs` 转发全部；TUI：`serve/chat_stream.rs` 用 `next_sse_block` / `flush_sse_tail` / `SseBlock` | 无欠账；只有 `SseFrameKind` / `SseBufferProgress` 没有 TUI 消费者（TUI 只切块，不按帧类型分派） | 已落地；§6 那行原写「可选，缓做」，已按现状改 ✅ |
-| S7b `llm_thinking_mode` | 无（取值规则两端各写） | frontend：`api/client_llm_storage.rs` 的 `client_llm_json_for_chat_body` **两态恒注入**（先归一到 `on` / `off` 再发） | TUI：`serve/chat_stream.rs` 的 `client_llm_json` 只在字面 `on` / `off` 时发，其余值（`server`、空）连键一起省 | 语义分叉，**待拍板**（见 §6 S7b）；拍板前不动 |
+| S7b `llm_thinking_mode` | `chat_body::llm_thinking_mode_for_chat_body`（#737 ⑤） | frontend：`api/client_llm_storage.rs` 的 `client_llm_json_for_chat_body` 改吃共享规则（mem 已归一为 `on` / `off`，故恒有值） | TUI：`serve/chat_stream.rs` 的 `client_llm_json` 改吃同一规则（`server` / 空 / 未知 → 省略键） | **已定权威口径**：契约三态（`on` / `off` 显式、`server` 与省略 = 跟随服务端）；剩余「Desktop 不提供第三态」是 UI 能力差异 |
 | S7c 错误里的结构化 status | 无：`http_error_status_code` 仍是 `frontend/src/api/http.rs` 的私有 fn | —（只有 frontend 一处） | 未下沉 | 可选、低优先；前提是错误先携带结构化 status，不是文档活 |
 
 注：§4.16 的表格原先把两端都记成「没接」，与同节状态段及代码（`permission_chip.rs` 的 `normalize_level` / `perm_display_with`、
@@ -648,6 +650,46 @@ grep -rn "fn url_end\|fn scan_url_end\|fn is_url_stop\|fn trim_trailing_punct\|f
 
 只剩 `crates/crabmate-client-api/src/autolink.rs` 一处。
 
+### 4.24 过程段折叠的段划分（#737 ② P0 对照表；P1 只抽阈值与形状）
+
+折叠这条线已经共享了**收尾词**（§4.21 的 `process_run_tail`），剩下的是**段边界 / 阈值 / 例外**仍两份：
+Desktop `frontend/src/domain/transcript_fold.rs`（821 行；每帧从全量 turns 重算计划）与
+TUI `crates/crabmate-tui/src/tui_mode/state/fold/mod.rs`（555 行；就地打 `hidden` / `sticky` 标记）。
+本节只记实测对照与判决，不含新决定。
+
+| 维度 | Desktop（`transcript_fold.rs`） | TUI（`state/fold/`） | 判决 |
+|------|--------------------------------|----------------------|------|
+| 段切分谓词 | `is_process_row(&StoredMessage)`：`is_tool` 优先 → true；`role ∈ {user, system}` → false；否则 id 前缀 `turn-think-` / `turn-commentary-` 或 `state == CommentaryBeforeTools` | `is_process(kind: LineKind)`：`Thinking` / `Tool` | **不抽**（输入端是两种数据模型） |
+| 阈值 | `MIN_RUN = 2` | `MIN_RUN = 2` | **已抽**：`message_card::MIN_PROCESS_RUN`（P1） |
+| 段键 | `{first_id}#{occurrence}`（`fold_run_key`），`occurrence` 按**全部**过程段计数（模型会跨回合复用 `tool_call_id`） | 无段键：段是行下标区间，展开态靠成员行的 `sticky` 位 | **不抽**（TUI 没有 DOM，不需要稳定键） |
+| 折不折的例外 | 段长 < 2，或**段内还有 Loading 行** → 整段不折 | 段长 < 2；已折过（`hidden`）、用户展开过（`sticky`）的行不算 | 见下「刻意差异」 |
+| 幂等 | 每帧从全量重算 `plan_folds`（构造上幂等） | `is_open_process` 排除已折 / 已展开行 → `fold_process_runs` 可反复调 | 不抽 |
+| 整轮结局从哪来 | `AbortedTurnAnchor` 锚点 → `aborted_turn_region` 圈出那一轮（#705）；找不到 → `Finished` | `fold_after_turn(cancelled, failed)` 当场拿到 | 不抽（数据来源不同） |
+| 段内事实 | `tool_trace` → `any_failed` / `any_stopped`；`any_running` 恒 false（Loading 段已被排除）；`turn_failed` **不填**（Desktop 没有「整轮失败」这个事实） | `ToolOutcome` → `any_running` / `any_failed`；`turn_failed` 填 `fold_after_turn` 的 `failed`；`any_stopped` **不填**（`tool_state` 只有 Running / Done / Failed / Unknown） | 判定已共享（§4.21），事实各填各的 |
+| 收尾词 | `process_run_tail(&SegmentFacts)` | 同一份 | 已共享（#727） |
+| 读数形状 | `ProcessRunSummary::shape()`（= `ProcessRunShape::of`） | `ProcessRunShape::of(steps, tools)` | **已抽**（P1，见下） |
+| 用户展开过的段 | `expanded: HashSet<段键>`；命中的段仍留在计划里但 `folded = false`；刷新后工具行 id 被改写 → 键变 → 展开态失效（#691 非目标） | `sticky_visible`（成员）+ `run_open`（摘要行）；`/fold` toggle；切会话 / 回放失效 | 语义一致、载体不同 → 不抽 |
+
+**刻意差异（不是欠账）**：**「段内还有 Loading 整段不折」只有 Desktop 有**。TUI 有 `fold_after_turn` 这个
+明确触发点，运行中的段不会被看到；Desktop 没有「轮」的数据结构，只能用「段内没有 Loading 行」近似，
+自己兜住「别把正在跑的过程折起来」。
+
+**终端 / 渲染专属（不参与共享）**：TUI 的摘要行（`LineKind::Process` + `▸ ` / `▾ ` 前缀）、`fold_cursor`、
+`remap_after_fold`（视口锚点）、`FOLD_NAV_KEY = 'g'` / `parse_fold_arg`（`/fold [n|all|close]`）、
+`after_fold_change`（搜索重扫）、`tool_pending.clear()`；Desktop 的 DOM 侧 `app/chat/transcript/fold_sync.rs`
+（摘要节点、`folded_only_prev`、`mount_state` 的段戳）。
+
+**P1 判决（本次只做这两处）**：
+
+1. **阈值单源**：`message_card::MIN_PROCESS_RUN`，两端 `MIN_RUN` 改引它（原先两处各写 `2`，注释互相「对齐」）。
+2. **形状判定**：Desktop 的 `FoldRun::think_only()` / `tool_only()` 是 `ProcessRunShape::of` 的本地镜像
+   （只有测试在用），删除 → 测试直接断言 `ProcessRunShape::of(steps, tools)`。
+
+**不抽的三处及理由**：段切分谓词的输入端是 `&StoredMessage` vs `LineKind` 两种数据模型 —— 抽成中性枚举后，
+真正会漂的「哪一行算过程行」映射仍各留一份，共享的只剩一句 `matches!`（不满足「抽完能删掉一份」）；
+段键只有 Desktop 需要；折叠机制一个是「每帧重算的计划」、一个是「就地打标记」。
+
+
 ## 5. 明确不共享
 
 | 类别 | 原因 | 代表 |
@@ -683,7 +725,7 @@ grep -rn "fn url_end\|fn scan_url_end\|fn is_url_stop\|fn trim_trailing_punct\|f
 | **S6d** ✅ | TUI `serve/chat_classify.rs` 改为共享解析适配器（Sink 收集器 → `LineAction`）；共享层补 `on_reasoning_delta` / `on_command_approval_invalid` 两钩子 | TUI 213 单测通过（`chat_classify` 14 项含 unknown type / 非 AG-UI 回落 / RUN_ERROR 三项新增）；未消费子类仍回落 `Skip`；`scripts/lizard-rust.sh` CCN ≤10；`scripts/check-boundaries.sh` ok；`serve/chat_stream.rs` 零改动 |
 | **S6e** ✅ | `sse_frame` 帧切分（`SseFrameKind` / `SseBufferProgress` / `process_sse_buffer_step` / `flush_sse_tail` / `next_sse_block`）下沉；frontend `api/chat_stream/sse_frame.rs` 转发全部、TUI `serve/chat_stream.rs` 用 `next_sse_block` / `flush_sse_tail` | 两端都已委托共享层；`SseFrameKind` / `SseBufferProgress` 仍只有 frontend 消费（TUI 只切块，不按帧类型分派）（§4.22） |
 | **S7a** ✅ | `chat_body` 可选块取值规则下沉：`insert_trimmed_str` / `temperature_for_chat_body` / `readonly_tool_ttl_cache_secs_for_chat_body` / `llm_context_tokens_for_chat_body`；frontend 与 tui 改委托并删本地重复实现（TUI 私有 `insert_trimmed` 删除） | 两端语义统一为 trim-on-write（frontend 原写原值 → 写 trim 值，持久化边界已 trim 故出站不变）；两端既有相关单测全通过（frontend 679 / tui 217 / 契约 86）；`wasm32` clippy；`lizard` CCN ≤10；`check-boundaries.sh` ok |
-| **S7b**（待拍板） | `llm_thinking_mode` 分叉定权威口径（frontend 两态恒注入 vs TUI 仅字面 `on`/`off`） | 需先确认 Server / Desktop 权威语义，再统一两端取值与单测 |
+| **S7b** ✅ | 权威口径 = **契约三态**（Server `parse_client_llm_override`：`on` / `off` 显式、`server` 与省略 = 跟随服务端、其它值 400）；共享 `chat_body::llm_thinking_mode_for_chat_body`，两端 `client_llm_json*` 改吃它（#737 ⑤） | client-api 1 条新用例（`on` / `off` 发；`server` / 空 / `ON` / `None` 省略）；frontend 1 条 pin 住「Desktop 两态恒有值」；tui / frontend 全绿 |
 | **S7c**（可选） | C3：错误携带结构化 HTTP status，消除 `http_error_status_code` 括号反解（见 §4.10） | 改动面中，收益低中 |
 | **S9** ✅ | `workspace_rel`：`child_rel` / `parent_rel` 下沉；frontend `workspace_tree` 与 tui `tui_mode/workspace_tree` 改 `pub use` 转发（调用点零改动） | client-api 150 单测（含 5 个新增）；tui `workspace_tree` 既有断言通过；`wasm32` clippy；`check-boundaries.sh` ok |
 | **S10** ✅ | `client_llm_presets`：`PRESETS` + `select_id_for_url` / `index_for_url` / `display_id_for_url` 下沉；frontend `api_base_select_value_for_draft` 与 tui `API_BASE_PRESETS` / `gateway_pick_of` / `api_base_display` 改共享 | 两端表合一（删 TUI 第三处内联匹配与 Web 无消费的 `suggested_model`）；client-api 156 单测（含 11 个新增）；tui 623 全绿；`wasm32` clippy；`check-boundaries.sh` ok |
@@ -691,7 +733,9 @@ grep -rn "fn url_end\|fn scan_url_end\|fn is_url_stop\|fn trim_trailing_punct\|f
 | **S14** ✅ | `slash_render`：`SkillRow` + `skill_lines` 下沉（`/skills` 抬头 / 条目 / 空描述 / 截断尾行 / 条数上限） | 5 个单测；TUI `cmd_skills` 与 Web `handle_skills` 同源；空态文案仍留端 |
 | **S15** ✅ | `turn_lifecycle`：单轮流式生命周期归约 + 四个 busy 谓词下沉（Web 接入、TUI 只留接入点）；`make_stream_turn_busy_memo` 归一两处手写 memo | 8 个测试随迁通过；client-api 289 → 297；frontend `wasm32` clippy；`check-boundaries.sh` ok |
 | **#737 ①** ✅ | `autolink`：裸 http(s) 地址边界判定下沉（`next_http_url` / `http_url_end_at` / `scheme_len_at`），两端删本地扫描 | 19 条共享用例；grep 只剩共享一处；`client-api` 475 / `frontend` 1011 / `tui` 1520 全绿 |
-**建议开工顺序**：S0 → S1–S4 → S5a / S5 health → S5 slash / paths / messages（均已完成）→ **S6a → S6b → S6c → S6d**（均已完成；S6e 亦已落地，见 §4.22）→ **S7a**（已完成）→ **S8 / S9 / S10**（均已完成）→ S7b（需先拍板）→ **S15**（`turn_lifecycle` 归约，已完成，见 §4.19）。
+| **#737 ②** ✅（P0） | 过程段折叠的段划分对照表（§4.24）；P1 只抽**阈值**（`message_card::MIN_PROCESS_RUN`）与**形状判定**（删 Desktop 两个本地镜像方法） | 段切分谓词 / 段键 / 折叠机制**判决不抽**（理由见 §4.24）；两端单测全绿 |
+
+**建议开工顺序**：S0 → S1–S4 → S5a / S5 health → S5 slash / paths / messages（均已完成）→ **S6a → S6b → S6c → S6d**（均已完成；S6e 亦已落地，见 §4.22）→ **S7a**（已完成）→ **S8 / S9 / S10**（均已完成）→ **S7b**（已完成，见 §4.22）→ **S15**（`turn_lifecycle` 归约，已完成，见 §4.19）。
 
 每步独立小 PR，均**不新增 crate**、不动 `scripts/rust-pkg-dirs.txt`；每步以 `make check`（含 frontend `wasm32` clippy）+ `make test` 收口。
 
