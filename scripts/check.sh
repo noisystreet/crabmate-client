@@ -90,7 +90,7 @@ bash "$ROOT/scripts/lizard-rust.sh"
 bash "$ROOT/scripts/fn-param-ratchet.sh"
 bash "$ROOT/scripts/fn-nloc-ratchet.sh"
 
-echo "[check] layout budget (domain lines must equal scripts/layout_budget.txt; app/ flat files frozen)"
+echo "[check] layout budget (size ceilings <= max; app/ domain list + flat files frozen)"
 bash "$ROOT/scripts/check-layout-budget.sh"
 
 echo "[check] e2e ci coverage (every spec is in CI or registered in e2e_ci_pending.txt)"

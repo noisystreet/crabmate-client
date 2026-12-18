@@ -274,7 +274,7 @@ repos:
         stages: [pre-commit]
 
       - id: check-layout-budget
-        name: layout budget (domain lines match budget; app/ flat files frozen)
+        name: layout budget (size ceilings <= max; app/ domain list + flat files frozen)
         entry: bash scripts/check-layout-budget.sh
         language: system
         pass_filenames: false

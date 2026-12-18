@@ -1,43 +1,34 @@
 #!/usr/bin/env python3
-"""目录聚合行数预算 + 根级平铺冻结（#597）。
+"""目录规模上限（警戒线）+ 根级平铺冻结（#597 引入，#748 精简）。
 
 ## 为什么需要它
 
-`scripts/fn-nloc-ratchet.sh` 的 920 行单文件硬帽是对的，但它已经成了本仓**事实上的
-模块划分依据**：全仓 651 个 `.rs` 里 26 个落在 850–920 行、16 个 ≥900 行、`> 920` 为
-**0** 个，最硬的证据是 `tui_mode/worker.rs` 与 `tui_mode/mod.rs` **正好 920 行整**；98 个
-文件的注释里明说「以免 / 压 920 行门禁」。于是模块边界由「哪个文件还有余量」决定，而不是
-由职责决定 —— 拆成 8 个 900 行文件是免费通行证。
+`scripts/fn-nloc-ratchet.sh` 的 920 行单文件硬帽防的是巨型文件，不防「一个域整体膨胀」——
+`#597` 为此加过逐目录**等值**预算（涨落都要改数字）。2026-12-18 复盘（#748）：
 
-本门禁补的是**聚合**维度：一个域的总行数也要有预算，且新增文件要有唯一落点。
+- 自 `#597` 以来 141 个提交里 80 个（57%）改过 `layout_budget.txt`；
+- 提交历史里没有一次「因为它拦下来而改设计」—— 等值预算退化成了收费站；
+- 等值语义让删代码也要改文件；同域并发 PR 必撞同一行；
+- 理由列平均 891 字符、最长 5116 —— 已经是一份按域的增长日志（与 CHANGELOG / PR body 重复）。
 
-## 规则
+所以精简为三条规则（增长理由归 PR body 与 `CHANGELOG.md`）：
 
-- **Rule A · 目录预算**：`scripts/layout_budget.txt` 登记的每个目录，`.rs` 物理行数合计
-  必须**等于**预算值（写多写少都 fail —— 少写等于给后续增长留免费额度）。
-  `scope=recursive` 递归统计，`scope=direct` 只统计直接子文件。
-- **Rule A2 · 不许嵌套登记**：`scope=recursive` 的条目不得是另一条目的祖先 —— 否则同一批
-  行数被统计两次，「预算」的含义就没了。
-- **Rule B · 根级平铺冻结**：`scripts/layout_root_flat.txt` 逐文件冻结
-  `frontend/src/app/*.rs`：新增根级文件 fail，清单里的文件消失也 fail（双向 = stale 检查）。
-- **Rule C · 归属守恒（目前只对 `frontend/src/app`）**：
-  `app` 递归总行数 == 根级 direct 预算 + 各直接子目录 recursive 预算之和。任何未登记的新目录、
-  或搬进来却没同步预算的行数，都会以「未归属 N 行」的形式暴露。
-
-## 为什么覆盖规则只在 `app/` 试点
-
-一旦按行数全仓强制「≥ N 行必须登记」，`crates/crabmate-tui/src`（66,459）与它内部的
-`tui_mode`（57,503）这种嵌套会让「登记哪个」变成没有答案的问题。所以：
-
-- `frontend/src/app/**` 用 Rule C 做**试点**（这也是 #598 之后唯一有模板的域树）；
-- 其它根（`crates/*/src`、`frontend/src/api`、…）按需登记，新增大目录由评审把关。
+- **Rule A · 上限警戒线**（`scripts/layout_budget.txt`）：登记的目录实际 `.rs` 行数必须 **≤** `max=`。
+  变小不失败（不用动文件）；**超了才失败** → 同一 PR 把 `max` 改上去并在 PR 描述写清为什么涨。
+  `scope=recursive` 递归统计、`scope=direct` 只统计直接子文件；`recursive` 条目不得是另一条目的祖先
+  （嵌套登记会重复计数）。
+- **Rule B · 根级平铺冻结**（`scripts/layout_root_flat.txt`）：逐文件冻结 `frontend/src/app/*.rs` ——
+  新增根级文件 fail，清单里的文件消失也 fail（双向 = stale 检查）。
+- **Rule C · 域目录登记**（`scripts/layout_budget.txt` 的**裸路径**行）：`frontend/src/app` 的
+  **直接子目录**必须逐个登记 —— 新增域目录是一次决策，删掉 / 改名也要同步（stale 检查）。
 
 ## 用法
 
 - 默认：跑三条规则，全绿退出 0；
-- `--print-baseline`：按当前实测值打印两份基线（已有条目沿用原理由，新条目是 `# TODO`，须人工补），
-  失败信息里会提示它；
-- 理由列**必填**且不许留 `TODO` —— 没有理由的预算，下一个人不知道它能不能降。
+- `--print-baseline`：按实测值重列 `max=`（沿用文件里已选的上限条目）+ app 域名单 + 冻结清单；
+  可以拿来刷新数字，**不是**给你挑条目的；
+- `--print-candidates`：列出 ≥ `MIN_DOMAIN_LINES` 的目录（含嵌套）—— 挑警戒线用这张；
+- `--print-flat`：重列根级冻结清单。
 """
 
 from __future__ import annotations
@@ -49,7 +40,7 @@ ROOT = Path(__file__).resolve().parent.parent
 BUDGET_FILE = ROOT / "scripts" / "layout_budget.txt"
 FLAT_FILE = ROOT / "scripts" / "layout_root_flat.txt"
 
-# 与 fn_nloc_rust_metrics.py 同一组扫描根（排除 target/），`--print-candidates` 用
+# 与 fn_nloc_rust_metrics.py 同一组扫描根（排除 target/），--print-candidates 用
 SCAN_ROOTS = (
     ROOT / "crates",
     ROOT / "desktop-tauri" / "src-tauri" / "src",
@@ -57,30 +48,14 @@ SCAN_ROOTS = (
     ROOT / "frontend" / "src",
 )
 
-# 「一个域」的规模下限：≥ 3,000 行才值得有独立预算（`--print-candidates` 的阈值）
-MIN_DOMAIN_LINES = 3000
-
-# Rule C 的试点域根（相对路径）
+# Rule C 的域根：它的**直接**子目录必须逐个登记（只有名字，不设数字）
 DOMAIN_ROOT = "frontend/src/app"
 
-# 「其它根」**按需登记**：选哪些由评审判断，数字永远实测。
-# 例如 `crates/crabmate-tui/src`（66,459）与其中的 `tui_mode`（57,503）是嵌套关系，
-# 只有后者有意义（11 个 `#[path]` 旁路，见 #597）—— 阈值算不出这种取舍。
-# 注意：手工往 `layout_budget.txt` 增条目时**必须同步加到下面**，否则 `--print-baseline`
-# 会把它漏掉（重新生成基线时等于静默删条目）。
-OTHER_ROOTS = (
-    "crates/crabmate-client-api/src",
-    "crates/crabmate-tool-card/src",
-    "crates/crabmate-tui/src/serve",
-    "crates/crabmate-tui/src/tui_mode",
-    "frontend/src/api",
-    "frontend/src/i18n",
-)
+# 「值得单设一条上限」的规模下限：--print-candidates 的阈值
+MIN_DOMAIN_LINES = 3000
 
 # Rule B 冻结的是这个目录下**直接**的 .rs
 FLAT_DIR = ROOT / "frontend" / "src" / "app"
-
-TODO_REASON = "TODO"
 
 
 def _lines(path: Path) -> int:
@@ -108,54 +83,61 @@ def _actual_lines(rel: str, scope: str) -> int | None:
     return _direct_lines(base) if scope == "direct" else _recursive_lines(base)
 
 
-class Entry:
-    __slots__ = ("rel", "lines", "scope", "reason")
+class Ceiling:
+    __slots__ = ("rel", "max_lines", "scope")
 
-    def __init__(self, rel: str, lines: int, scope: str, reason: str) -> None:
+    def __init__(self, rel: str, max_lines: int, scope: str) -> None:
         self.rel = rel
-        self.lines = lines
+        self.max_lines = max_lines
         self.scope = scope
-        self.reason = reason
 
 
-def _parse_budget(path: Path) -> tuple[list[Entry], list[str]]:
-    entries: list[Entry] = []
+def _parse_budget(path: Path) -> tuple[list[Ceiling], set[str], list[str]]:
+    """两种行：`<dir> max=<n> scope=<recursive|direct>`（上限）/ `<dir>`（app 域目录名单）。"""
+    ceilings: list[Ceiling] = []
+    domains: set[str] = set()
     errors: list[str] = []
     seen: dict[str, int] = {}
     if not path.is_file():
-        return entries, [f"预算文件不存在：{path.relative_to(ROOT)}"]
+        return ceilings, domains, [f"预算文件不存在：{path.relative_to(ROOT)}"]
     for lineno, raw in enumerate(path.read_text(encoding="utf-8").splitlines(), 1):
-        line = raw.strip()
-        if not line or line.startswith("#"):
+        body = raw.split("#", 1)[0].strip()
+        if not body:
             continue
-        body, _, reason = line.partition("#")
         fields = body.split()
-        if len(fields) != 3:
-            errors.append(f"{path.name}:{lineno} 格式应为 `<dir> lines=<n> scope=<recursive|direct> # <理由>`")
-            continue
-        rel, lines_field, scope_field = fields
-        if not lines_field.startswith("lines=") or not scope_field.startswith("scope="):
-            errors.append(f"{path.name}:{lineno} 字段名必须是 `lines=` / `scope=`")
-            continue
-        try:
-            budget = int(lines_field[len("lines=") :])
-        except ValueError:
-            errors.append(f"{path.name}:{lineno} `lines=` 不是整数")
-            continue
-        scope = scope_field[len("scope=") :]
-        if scope not in ("recursive", "direct"):
-            errors.append(f"{path.name}:{lineno} `scope=` 只能是 recursive / direct")
-            continue
-        reason = reason.strip()
-        if not reason or reason.upper().startswith(TODO_REASON):
-            errors.append(f"{path.name}:{lineno} `{rel}` 缺理由（TODO 未替换）")
-            continue
+        rel = fields[0]
         if rel in seen:
             errors.append(f"{path.name}:{lineno} `{rel}` 重复登记（首次在第 {seen[rel]} 行）")
             continue
+        if len(fields) == 1:
+            rest = rel[len(DOMAIN_ROOT) + 1 :] if rel.startswith(DOMAIN_ROOT + "/") else ""
+            if not rest or "/" in rest:
+                errors.append(
+                    f"{path.name}:{lineno} 只有一列的条目是 Rule C 的域名单，"
+                    f"必须形如 `{DOMAIN_ROOT}/<domain>`（直接子目录）"
+                )
+                continue
+            seen[rel] = lineno
+            domains.add(rel)
+            continue
+        if len(fields) != 3 or not fields[1].startswith("max=") or not fields[2].startswith("scope="):
+            errors.append(
+                f"{path.name}:{lineno} 格式应为 `<dir> max=<n> scope=<recursive|direct>`"
+                "（上限）或 `<dir>`（域名单）"
+            )
+            continue
+        try:
+            max_lines = int(fields[1][len("max=") :])
+        except ValueError:
+            errors.append(f"{path.name}:{lineno} `max=` 不是整数")
+            continue
+        scope = fields[2][len("scope=") :]
+        if scope not in ("recursive", "direct"):
+            errors.append(f"{path.name}:{lineno} `scope=` 只能是 recursive / direct")
+            continue
         seen[rel] = lineno
-        entries.append(Entry(rel, budget, scope, reason))
-    return entries, errors
+        ceilings.append(Ceiling(rel, max_lines, scope))
+    return ceilings, domains, errors
 
 
 def _parse_flat(path: Path) -> tuple[set[str], list[str]]:
@@ -174,38 +156,33 @@ def _parse_flat(path: Path) -> tuple[set[str], list[str]]:
     return files, errors
 
 
-def _check_budget(entries: list[Entry]) -> list[str]:
+def _check_ceilings(ceilings: list[Ceiling]) -> list[str]:
+    """Rule A：实际 ≤ `max=`；变小不报（上限语义），超了才报。"""
     problems: list[str] = []
-    for e in entries:
-        actual = _actual_lines(e.rel, e.scope)
+    for c in ceilings:
+        actual = _actual_lines(c.rel, c.scope)
         if actual is None:
-            problems.append(f"{e.rel} 已不存在（陈旧条目，请删除）")
+            problems.append(f"{c.rel} 已不存在（陈旧条目，请删除）")
             continue
         if actual == 0:
-            # 登记 0 行等于永久豁免该目录，不算「有预算」
-            problems.append(f"{e.rel} 已无 .rs 文件（陈旧条目，请删除）")
+            problems.append(f"{c.rel} 已无 .rs 文件（陈旧条目，请删除）")
             continue
-        if actual != e.lines:
-            delta = actual - e.lines
-            hint = (
-                "变胖了：确认该增长后上调预算，并在理由里写清为什么"
-                if delta > 0
-                else "变瘦了：请把预算下调到实际值"
+        if actual > c.max_lines:
+            problems.append(
+                f"{c.rel} 超出上限 {c.max_lines} → 实际 {actual}（+{actual - c.max_lines}）："
+                "确认该增长后在同一 PR 把 max 改上去，并在 PR 描述写清为什么涨"
             )
-            problems.append(f"{e.rel} 预算 {e.lines} ≠ 实际 {actual}（{delta:+d}，{hint}）")
-    # Rule A2：递归条目不得是另一条目的祖先
-    for a in entries:
+    for a in ceilings:
         if a.scope != "recursive":
             continue
-        for b in entries:
+        for b in ceilings:
             if a.rel != b.rel and b.rel.startswith(a.rel + "/"):
-                problems.append(
-                    f"{a.rel}（recursive）同时登记了 {b.rel} —— 嵌套登记会重复计数"
-                )
+                problems.append(f"{a.rel}（recursive）同时登记了 {b.rel} —— 嵌套登记会重复计数")
     return problems
 
 
 def _check_flat(frozen: set[str]) -> list[str]:
+    """Rule B：`frontend/src/app/*.rs` 逐文件冻结（新增 / 消失都是问题）。"""
     actual = {str(p.relative_to(ROOT)) for p in FLAT_DIR.glob("*.rs")}
     problems = [
         f"新增根级文件 {rel} —— 新文件必须落在域目录（#597），或先登记预算再冻结"
@@ -217,88 +194,74 @@ def _check_flat(frozen: set[str]) -> list[str]:
     return problems
 
 
-def _check_conservation(entries: list[Entry]) -> list[str]:
-    """Rule C：app 递归总行数 == 根级 direct + 各直接子目录 recursive。"""
+def _app_direct_child(rel: str) -> str | None:
+    """`<DOMAIN_ROOT>/<name>` 且只有一层 → 返回 `<name>`，否则 None。"""
+    if not rel.startswith(DOMAIN_ROOT + "/"):
+        return None
+    rest = rel[len(DOMAIN_ROOT) + 1 :]
+    return rest if rest and "/" not in rest else None
+
+
+def _check_domains(domains: set[str], ceilings: list[Ceiling]) -> list[str]:
+    """Rule C：`frontend/src/app` 的直接子目录必须逐个登记（只查名字，不查数字）。
+
+    「已登记」= 域名单里的裸路径行 ∪ 该目录自己的上限条目（同一目录只写一处）。
+    """
     domain = ROOT / DOMAIN_ROOT
     if not domain.is_dir():
-        return [f"试点域根不存在：{DOMAIN_ROOT}（改名了？请同步本脚本与预算文件）"]
-    root_entry = next((e for e in entries if e.rel == DOMAIN_ROOT), None)
-    if root_entry is None:
-        return [f"{DOMAIN_ROOT} 本身没有 direct 预算条目"]
-    registered: set[str] = set()
-    for e in entries:
-        if not e.rel.startswith(DOMAIN_ROOT + "/"):
-            continue
-        rest = e.rel[len(DOMAIN_ROOT) + 1 :]
-        if "/" in rest:
-            continue  # 孙目录由父条目覆盖
-        registered.add(rest)
-    # 求和用**实际**行数：预算漂移已由 Rule A 报过，这条只回答「是不是都登记了」，
-    # 否则 Rule A 一红，这里会连带报一个方向相反的「未归属 ±N 行」。
-    total = _recursive_lines(domain)
-    accounted = _direct_lines(domain)
-    for name in registered:
-        child = domain / name
-        if child.is_dir():
-            accounted += _recursive_lines(child)
-    if accounted == total:
-        return []
-    known = {p.name for p in domain.iterdir() if p.is_dir()}
-    unregistered = sorted(known - registered)
-    detail = f"（未登记的子目录：{', '.join(unregistered)}）" if unregistered else ""
-    return [
-        f"{DOMAIN_ROOT} 有 {total - accounted:+d} 行未归属{detail}"
-        f" —— 新目录/新行数必须登记到 {BUDGET_FILE.name}"
+        return [f"域根不存在：{DOMAIN_ROOT}（改名了？请同步本脚本与预算文件）"]
+    from_domains = {n for n in (_app_direct_child(d) for d in domains) if n}
+    from_ceilings = {n for n in (_app_direct_child(c.rel) for c in ceilings) if n}
+    registered = from_domains | from_ceilings
+    actual_names = {p.name for p in domain.iterdir() if p.is_dir()}
+    problems = [
+        f"{DOMAIN_ROOT}/{name} 未登记 —— 新域目录是一次决策："
+        f"在 {BUDGET_FILE.name} 里加一行 `{DOMAIN_ROOT}/{name}`"
+        for name in sorted(actual_names - registered)
     ]
-
-
-def _existing_reasons() -> dict[str, str]:
-    """刷新基线时保留已有理由：`--print-baseline` 是失败信息里推荐的命令，
-    不该一跑就把 16 条手工理由变回 TODO（那会让门禁自己红，且丢掉「能不能降」的判断依据）。"""
-    if not BUDGET_FILE.is_file():
-        return {}
-    out: dict[str, str] = {}
-    for raw in BUDGET_FILE.read_text(encoding="utf-8").splitlines():
-        line = raw.strip()
-        if not line or line.startswith("#"):
-            continue
-        body, _, reason = line.partition("#")
-        fields = body.split()
-        if len(fields) != 3:
-            continue
-        reason = reason.strip()
-        if reason and not reason.upper().startswith(TODO_REASON):
-            out[fields[0]] = reason
-    return out
+    problems += [
+        f"域名单里的 {DOMAIN_ROOT}/{name} 已不存在（请从 {BUDGET_FILE.name} 删除该行）"
+        for name in sorted(registered - actual_names)
+    ]
+    problems += [
+        f"{DOMAIN_ROOT}/{name} 既在域名单又有上限条目 —— 同一目录只写一处（上限条目已算登记）"
+        for name in sorted(from_domains & from_ceilings)
+    ]
+    return problems
 
 
 def _print_baseline() -> None:
-    reasons = _existing_reasons()
-    print(f"# ===== {BUDGET_FILE.name}（实测基线；理由列沿用已有条目，新条目为 TODO）=====")
-    print("# 格式：<dir>  lines=<n>  scope=<recursive|direct>   # <理由 / 目标>")
+    ceilings, _domains, errors = _parse_budget(BUDGET_FILE)
+    if errors:
+        print(f"# 现有 {BUDGET_FILE.name} 解析报错（先修）：", file=sys.stderr)
+        for e in errors:
+            print(f"#   {e}", file=sys.stderr)
     print(
-        f"{DOMAIN_ROOT}  lines={_direct_lines(ROOT / DOMAIN_ROOT)}  scope=direct"
-        f"   # {reasons.get(DOMAIN_ROOT, TODO_REASON)}"
+        f"# ===== {BUDGET_FILE.name}（实测基线：max 按实际重列；沿用已选的上限条目与域名单）====="
     )
-    for child in sorted(p for p in (ROOT / DOMAIN_ROOT).iterdir() if p.is_dir()):
-        rel = f"{DOMAIN_ROOT}/{child.name}"
-        if _rust_files(child):
-            print(
-                f"{rel}  lines={_recursive_lines(child)}  scope=recursive"
-                f"   # {reasons.get(rel, TODO_REASON)}"
-            )
-    for rel in OTHER_ROOTS:
-        print(
-            f"{rel}  lines={_recursive_lines(ROOT / rel)}  scope=recursive"
-            f"   # {reasons.get(rel, TODO_REASON)}"
-        )
+    print(
+        "# 格式：`<dir>  max=<n>  scope=<recursive|direct>`（上限）"
+        " 或 `<dir>`（frontend/src/app 的直接子目录）"
+    )
+    for c in ceilings:
+        actual = _actual_lines(c.rel, c.scope) or 0
+        print(f"{c.rel}  max={actual}  scope={c.scope}")
+    if not ceilings:
+        print("# （还没有上限条目：用 `--print-candidates` 挑最大的非嵌套域，写成上面的第一行格式）")
+    print()
+    covered = {n for n in (_app_direct_child(c.rel) for c in ceilings) if n}
+    app_dir = ROOT / DOMAIN_ROOT
+    if app_dir.is_dir():
+        for name in sorted(p.name for p in app_dir.iterdir() if p.is_dir()):
+            if name not in covered:
+                print(f"{DOMAIN_ROOT}/{name}")
     print()
     print(f"# ===== {FLAT_FILE.name}（当前根级 .rs；只减不增）=====")
     _print_flat()
 
 
 def _print_candidates() -> int:
-    """列出扫描根下所有 ≥ MIN_DOMAIN_LINES 的目录（含嵌套），供人工挑登记项。"""
+    """列出扫描根下所有 ≥ MIN_DOMAIN_LINES 的目录（含嵌套），供人工挑上限条目。"""
     rows: list[tuple[int, str]] = []
     for root in SCAN_ROOTS:
         if not root.is_dir():
@@ -312,7 +275,7 @@ def _print_candidates() -> int:
     if not rows:
         print("没有 ≥ %d 行的目录" % MIN_DOMAIN_LINES, file=sys.stderr)
         return 1
-    print(f"# ≥ {MIN_DOMAIN_LINES} 行的目录（嵌套关系会同时列出，登记时自己去重）")
+    print(f"# ≥ {MIN_DOMAIN_LINES} 行的目录（嵌套关系会同时列出，挑上限时自己去重）")
     for total, rel in sorted(rows, key=lambda r: -r[0]):
         inside = "  <= 本项已覆盖子目录" if any(
             other != rel and other.startswith(rel + "/") for _, other in rows
@@ -336,26 +299,29 @@ def main(argv: list[str]) -> int:
     if "--print-candidates" in argv:
         return _print_candidates()
 
-    entries, errors = _parse_budget(BUDGET_FILE)
+    ceilings, domains, errors = _parse_budget(BUDGET_FILE)
     frozen, flat_errors = _parse_flat(FLAT_FILE)
     problems = errors + flat_errors
     if not problems:
-        problems = _check_budget(entries) + _check_flat(frozen) + _check_conservation(entries)
+        problems = (
+            _check_ceilings(ceilings)
+            + _check_flat(frozen)
+            + _check_domains(domains, ceilings)
+        )
 
     if problems:
-        print("[layout-budget] 目录聚合预算 / 根级冻结（#597）：", file=sys.stderr)
+        print("[layout-budget] 目录上限警戒线 / 根级冻结 / 域名单（#597 → #748）：", file=sys.stderr)
         for p in problems:
             print(f"  {p}", file=sys.stderr)
         print(
-            f"  用法：`python3 scripts/layout_budget_check.py --print-baseline` 重列实测基线"
+            "  用法：`python3 scripts/layout_budget_check.py --print-baseline` 重列实测基线"
             f"（{BUDGET_FILE.name} / {FLAT_FILE.name}）。",
             file=sys.stderr,
         )
         return 1
 
-    total = sum(e.lines for e in entries)
     print(
-        f"layout-budget: {len(entries)} 个目录条目 / 共 {total} 行；"
+        f"layout-budget: {len(ceilings)} 条上限 / {len(domains)} 个 app 域目录；"
         f"根级冻结 {len(frozen)} 个文件"
     )
     return 0

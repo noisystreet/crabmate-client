@@ -59,6 +59,8 @@ On release: move `[Unreleased]` entries into a new version section and tag (e.g.
 
 ### Changed
 
+- **The layout gate keeps a few size ceilings plus the app domain list, not 18 equal budgets.**
+
 - **The workspace dir fallback reads the HTTP status field, not the error text.**
 
 - **Bare URLs are cut by one shared rule, so Desktop and TUI open the same link.**
