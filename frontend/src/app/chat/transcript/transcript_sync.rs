@@ -1,6 +1,7 @@
 //! TUI transcript：每回合独立 wrap（section + 操作条）；工具为一行摘要；流式只对 live 按块 patch（闭合冻结、活跃块行内增强）。
 
 use std::collections::{HashMap, HashSet};
+use std::sync::Arc;
 
 use crate::i18n::Locale;
 use crate::markdown::plaintext_to_safe_html;
@@ -261,7 +262,7 @@ fn full_rebuild_plan(
 ) -> TuiSyncPlan {
     let live_id = live_message_id(messages, ctx.overlay);
     let committed_key = memo.committed_key;
-    let mounted_ids: Vec<String> = turns.iter().map(|(_, m)| m.id.clone()).collect();
+    let mounted_ids: Arc<Vec<String>> = Arc::new(turns.iter().map(|(_, m)| m.id.clone()).collect());
     let mut live_parse = None;
     let live_body = live_id.as_ref().and_then(|id| {
         // 仅当 live 已可挂载时缓存 body（空壳未挂载则无 live_body）
@@ -311,6 +312,19 @@ fn full_rebuild_plan(
         refresh_actions: Vec::new(),
         live: None,
         fold_ops: Vec::new(),
+    }
+}
+
+/// 本帧的已挂载 id：`same_turn_ids` 时复用上一帧那份（`Arc` 共享），否则按 `turns` 重建（#741 ④）。
+fn mounted_ids_for_frame(
+    prev: &TuiMountState,
+    turns: &[(usize, &StoredMessage)],
+    same_ids: bool,
+) -> Arc<Vec<String>> {
+    if same_ids {
+        Arc::clone(&prev.mounted_ids)
+    } else {
+        Arc::new(turns.iter().map(|(_, m)| m.id.clone()).collect())
     }
 }
 
@@ -550,6 +564,8 @@ fn actions_for_promote(
 struct NextMountStateArgs<'a> {
     turns: &'a [(usize, &'a StoredMessage)],
     messages: &'a [StoredMessage],
+    /// 已挂载 id（帧间 `Arc` 共享，见 `TuiMountState::mounted_ids`）。
+    mounted_ids: Arc<Vec<String>>,
     live_id: Option<String>,
     committed_key: u64,
     live_chunks: Option<TuiBodyChunks>,
@@ -566,6 +582,7 @@ fn next_mount_state(args: NextMountStateArgs<'_>) -> TuiMountState {
     let NextMountStateArgs {
         turns,
         messages,
+        mounted_ids,
         live_id,
         committed_key,
         live_chunks,
@@ -593,7 +610,7 @@ fn next_mount_state(args: NextMountStateArgs<'_>) -> TuiMountState {
         live_tool_has_details_flag(messages, live_id.as_deref(), ctx.locale, ctx.tool_chunks);
     TuiMountState {
         session_id: ctx.session_id.to_string(),
-        mounted_ids: turns.iter().map(|(_, m)| m.id.clone()).collect(),
+        mounted_ids,
         committed_key,
         live_id,
         live_body,
@@ -654,9 +671,21 @@ pub(crate) struct PlanTuiSyncArgs<'a> {
     pub aborted_anchors: &'a [AbortedTurnAnchor],
 }
 
-/// 规划 transcript DOM 更新。
+/// 规划 transcript DOM 更新（一帧的 DOM 计划入口；`debug_assertions` 下顺带量一次耗时，#741 观测）。
 #[must_use]
 pub(crate) fn plan_tui_sync(args: PlanTuiSyncArgs<'_>) -> TuiSyncPlan {
+    // 计时只在 debug 构建里做（release 里这两行被 cfg 掉，等于直接调内层实现）。
+    #[cfg(debug_assertions)]
+    let started_ms = crate::app::app_shell_effects::now_ms();
+    let plan = plan_tui_sync_inner(args);
+    #[cfg(debug_assertions)]
+    crate::layout_debug_counters::note_plan_tui_sync_ms(
+        crate::app::app_shell_effects::now_ms() - started_ms,
+    );
+    plan
+}
+
+fn plan_tui_sync_inner(args: PlanTuiSyncArgs<'_>) -> TuiSyncPlan {
     let PlanTuiSyncArgs {
         prev,
         messages,
@@ -711,6 +740,7 @@ pub(crate) fn plan_tui_sync(args: PlanTuiSyncArgs<'_>) -> TuiSyncPlan {
     let turns = memo.turns(messages);
     let committed_key = memo.committed_key;
     let Some(mut prev) = prev else {
+        crate::layout_debug_counters::note_full_rebuild("no_prev");
         return full_rebuild_plan(messages, &ctx, turns, memo, &[]);
     };
     // 形状不认（换会话 / 水合向前插一页 / 消息被过滤 / 顺序错乱）→ 整段重建。
@@ -718,6 +748,7 @@ pub(crate) fn plan_tui_sync(args: PlanTuiSyncArgs<'_>) -> TuiSyncPlan {
     let Some((append_sections, insert_sections)) =
         new_turn_sections(&prev, &turns, session_id, live_id.as_deref(), &ctx)
     else {
+        crate::layout_debug_counters::note_full_rebuild("shape");
         return full_rebuild_plan(messages, &ctx, turns, memo, &prev.folded);
     };
     // live body chunks 只解析一次：plan_live_patch 与 next_mount_state 共用，
@@ -758,9 +789,12 @@ pub(crate) fn plan_tui_sync(args: PlanTuiSyncArgs<'_>) -> TuiSyncPlan {
     let live_unchanged =
         structural_noop && prev.committed_key == committed_key && prev.live_id == live_id;
     let live_parse = take_live_parse(&mut prev, live_id.as_deref());
+    // 同 id 帧复用上一帧那份 `mounted_ids`（`Arc` 共享）；变了才重建（#741 ④）。
+    let mounted_ids = mounted_ids_for_frame(&prev, &turns, same_ids);
     let mut next = next_mount_state(NextMountStateArgs {
         turns: &turns,
         messages,
+        mounted_ids,
         live_id: live_id.clone(),
         committed_key,
         live_chunks,

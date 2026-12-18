@@ -132,7 +132,7 @@ fn refresh_plan_skips_unmounted_and_unchanged_messages() {
     ];
     let prev = TuiMountState {
         session_id: "s1".to_string(),
-        mounted_ids: vec!["u1".to_string(), "a1".to_string()],
+        mounted_ids: std::sync::Arc::new(vec!["u1".to_string(), "a1".to_string()]),
         body_fingerprints: vec![
             Some(message_body_fingerprint(&messages[0])),
             Some(message_body_fingerprint(&messages[1])),
@@ -330,8 +330,8 @@ fn new_section_shape_accepts_append_and_live_anchored_insert() {
     ];
     let prev2 = sync(None, &running, "s1", None, &empty).next;
     assert_eq!(
-        prev2.mounted_ids,
-        vec!["u1".to_string(), "a1".to_string(), "a2".to_string()]
+        prev2.mounted_ids.as_ref(),
+        &vec!["u1".to_string(), "a1".to_string(), "a2".to_string()]
     );
     let mut t9 = message("t9", "system", "read_file");
     t9.is_tool = true;
@@ -417,8 +417,8 @@ fn insert_frame_also_refreshes_a_changed_mounted_row() {
     let during = sync(Some(&first.next), &msgs, "s1", None, &empty);
     assert!(during.full_html.is_none());
     assert_eq!(
-        during.next.mounted_ids,
-        vec!["u1".to_string(), "a1".to_string(), "a2".to_string()]
+        during.next.mounted_ids.as_ref(),
+        &vec!["u1".to_string(), "a1".to_string(), "a2".to_string()]
     );
 
     // 同一帧里：改 a1 的正文 + 把工具行插到 live 尾泡之前。
@@ -439,5 +439,31 @@ fn insert_frame_also_refreshes_a_changed_mounted_row() {
         plan.next.body_fingerprints.iter().all(Option::is_some),
         "本帧之后每一行都已按当前内容认证：{:?}",
         plan.next.body_fingerprints
+    );
+}
+
+/// #741 ④：同 id 的相邻两帧**不重建** `mounted_ids`（`Arc` 共享），`ScanMemo::indices` 同理 ——
+/// 否则每帧要 clone N 个 `String` + 一个 `Vec<usize>`。
+#[test]
+fn same_turn_ids_frame_shares_mounted_ids_and_scan_indices() {
+    let msgs = vec![
+        message("u1", "user", "你好"),
+        message("a1", "assistant", "好的"),
+    ];
+    let empty = HashMap::new();
+
+    let first = sync(None, &msgs, "s1", None, &empty);
+    let second = sync(Some(&first.next), &msgs, "s1", None, &empty);
+    assert!(second.full_html.is_none());
+
+    assert!(
+        std::sync::Arc::ptr_eq(&first.next.mounted_ids, &second.next.mounted_ids),
+        "同 id 帧必须复用上一帧那份 mounted_ids"
+    );
+    let i1 = first.next.scan.expect("第一帧带扫描 memo").indices;
+    let i2 = second.next.scan.expect("第二帧带扫描 memo").indices;
+    assert!(
+        std::sync::Arc::ptr_eq(&i1, &i2),
+        "形状键命中时 ScanMemo::indices 必须共享同一份"
     );
 }

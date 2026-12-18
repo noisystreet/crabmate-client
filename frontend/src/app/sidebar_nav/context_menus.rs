@@ -71,7 +71,7 @@ pub(super) fn SessionContextMenuLayer(
                         }
                     >
                         {move || {
-                            let _ = chat.sessions.get();
+                            chat.sessions.with(|_| ());
                             let loc = locale.get();
                             let Some(a) = session_context_menu.get() else {
                                 return i18n::ctx_star_session(loc).to_string();
@@ -109,7 +109,7 @@ pub(super) fn SessionContextMenuLayer(
                         }
                     >
                         {move || {
-                            let _ = chat.sessions.get();
+                            chat.sessions.with(|_| ());
                             let loc = locale.get();
                             let Some(a) = session_context_menu.get() else {
                                 return i18n::ctx_pin_session(loc).to_string();

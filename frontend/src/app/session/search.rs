@@ -16,12 +16,12 @@ pub fn normalize_search_query(raw: &str) -> String {
         .to_lowercase()
 }
 
-/// 会话标题是否匹配（小写子串）。
-pub fn session_title_matches(session: &ChatSession, needle_lower: &str) -> bool {
+/// 会话标题是否匹配（小写子串）—— 只吃 title：`SessionRow` 没有整条 `ChatSession`（#741 ⑥）。
+pub fn session_title_text_matches(title: &str, needle_lower: &str) -> bool {
     if needle_lower.is_empty() {
         return true;
     }
-    session.title.to_lowercase().contains(needle_lower)
+    title.to_lowercase().contains(needle_lower)
 }
 
 /// 单条消息搜索命中（跨会话列表展示用）。
@@ -177,10 +177,10 @@ mod tests {
     #[test]
     fn session_title_filter() {
         let s = sess("a", "Hello 世界", vec![]);
-        assert!(session_title_matches(&s, ""));
-        assert!(session_title_matches(&s, "hello"));
-        assert!(session_title_matches(&s, "世界"));
-        assert!(!session_title_matches(&s, "zzz"));
+        assert!(session_title_text_matches(&s.title, ""));
+        assert!(session_title_text_matches(&s.title, "hello"));
+        assert!(session_title_text_matches(&s.title, "世界"));
+        assert!(!session_title_text_matches(&s.title, "zzz"));
     }
 
     #[test]

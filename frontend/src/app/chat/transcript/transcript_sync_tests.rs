@@ -178,7 +178,7 @@ fn empty_loading_shell_not_appended_until_overlay_has_text() {
     let empty = HashMap::new();
     let plan1 = sync(None, std::slice::from_ref(&user), "s1", None, &empty);
     assert!(plan1.full_html.is_some());
-    assert_eq!(plan1.next.mounted_ids, vec!["u1".to_string()]);
+    assert_eq!(plan1.next.mounted_ids.as_ref(), &vec!["u1".to_string()]);
 
     let mut assistant = message("a1", "assistant", "");
     assistant.state = Some(StoredMessageState::Loading);
@@ -201,7 +201,7 @@ fn empty_loading_shell_not_appended_until_overlay_has_text() {
         plan2.append_sections.is_empty(),
         "empty loading shell must not mount"
     );
-    assert_eq!(plan2.next.mounted_ids, vec!["u1".to_string()]);
+    assert_eq!(plan2.next.mounted_ids.as_ref(), &vec!["u1".to_string()]);
 
     let with_text = StreamTextOverlay {
         session_id: "s1".to_string(),

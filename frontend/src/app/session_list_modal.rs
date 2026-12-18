@@ -4,7 +4,7 @@ use leptos::prelude::*;
 
 use crate::app::focusable_menu::{FocusableModalBackdrop, FocusableModalPanel};
 use crate::app::session::modal_row::{SessionModalRow, SessionModalRowBundle};
-use crate::app::session::sort::sorted_sessions_clone;
+use crate::app::session::sort::sorted_session_rows;
 use crate::i18n;
 
 use crate::app::shell::ctx::SessionListModalSignals;
@@ -36,13 +36,14 @@ fn SessionListModalPanel(session_modal: RwSignal<bool>) -> impl IntoView {
                 </button>
             </div>
             <div class="modal-body">
-                <Show when=move || chat.sessions.get().is_empty()>
+                <Show when=move || chat.sessions.with(|list| list.is_empty())>
                     <p class="session-modal-empty" role="status">
                         {move || i18n::session_modal_empty(locale.get())}
                     </p>
                 </Show>
                 {move || {
-                    sorted_sessions_clone(&chat.sessions.get())
+                    chat.sessions
+                        .with(|list| sorted_session_rows(list))
                         .into_iter()
                         .map(|s| {
                             let id = s.id.clone();
@@ -54,7 +55,7 @@ fn SessionListModalPanel(session_modal: RwSignal<bool>) -> impl IntoView {
                                 <SessionModalRow row=SessionModalRowBundle {
                                     id: id.clone(),
                                     title: row_title,
-                                    message_count: s.messages.len(),
+                                    message_count: s.message_count,
                                     pinned,
                                     starred,
                                     active,
