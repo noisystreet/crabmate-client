@@ -59,6 +59,8 @@ On release: move `[Unreleased]` entries into a new version section and tag (e.g.
 
 ### Changed
 
+- **The workspace dir fallback reads the HTTP status field, not the error text.**
+
 - **Bare URLs are cut by one shared rule, so Desktop and TUI open the same link.**
 
 - **Both clients read built-in slash-menu insert text from one shared table.**

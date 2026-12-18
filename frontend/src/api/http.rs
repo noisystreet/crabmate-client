@@ -17,6 +17,7 @@ use super::browser::{
     api_url, auth_headers, format_fetch_transport_error, prepare_api_auth, window,
 };
 use super::connection_scope::ScopeHolder;
+use super::http_error::{ApiHttpError, ui};
 
 fn truncate_to_char_boundary(s: &str, max_bytes: usize) -> &str {
     if s.len() <= max_bytes {
@@ -113,7 +114,7 @@ pub async fn fetch_workspace(
         }
         _ => paths::WORKSPACE.to_string(),
     };
-    fetch_json_on(scope, "GET", &url, None, loc).await
+    ui(fetch_json_on(scope, "GET", &url, None, loc).await)
 }
 
 /// `GET /workspace/file?path=…`：读取工作区内文本文件（与后端 `WorkspaceFileReadResponse` 一致）。
@@ -133,7 +134,7 @@ pub async fn fetch_workspace_file(
         url.push_str("&encoding=");
         url.push_str(&urlencoding::encode(enc.trim()));
     }
-    fetch_json("GET", &url, None, loc).await
+    ui(fetch_json("GET", &url, None, loc).await)
 }
 
 /// 序列化 `POST /workspace/file` 的请求体。
@@ -202,25 +203,11 @@ struct WorkspaceDirDeletePayload {
     recursive: bool,
 }
 
-fn http_error_status_code(err: &str) -> Option<u16> {
-    let open = err.find('(')?;
-    let close = err.find(')')?;
-    err.get(open + 1..close)?.parse().ok()
-}
-
-fn is_workspace_dir_route_unavailable(err: &str) -> bool {
-    matches!(http_error_status_code(err), Some(404 | 405))
-}
-
-fn is_create_directory_field_unsupported(err: &str) -> bool {
-    http_error_status_code(err) == Some(422) && err.contains("create_directory")
-}
-
 /// 旧后端无目录 API 时：写入 `{path}/.gitkeep`（`create_dir_all` 会创建父目录）。
-async fn post_workspace_dir_via_gitkeep(path: String, loc: Locale) -> Result<(), String> {
+async fn post_workspace_dir_via_gitkeep(path: String, loc: Locale) -> Result<(), ApiHttpError> {
     let path = path.trim().trim_end_matches('/');
     if path.is_empty() {
-        return Err(i18n::api_err_dir_name_empty(loc).to_string());
+        return Err(i18n::api_err_dir_name_empty(loc).to_string().into());
     }
     let keep = format!("{path}/.gitkeep");
     match post_workspace_file_write_opts(keep, String::new(), true, false, loc).await {
@@ -228,7 +215,7 @@ async fn post_workspace_dir_via_gitkeep(path: String, loc: Locale) -> Result<(),
         Err(e) if e.contains("已存在") || e.to_ascii_lowercase().contains("already exists") => {
             Ok(())
         }
-        Err(e) => Err(e),
+        Err(e) => Err(e.into()),
     }
 }
 
@@ -236,7 +223,7 @@ async fn post_workspace_dir_via_dir_route(
     path: &str,
     parents: bool,
     loc: Locale,
-) -> Result<(), String> {
+) -> Result<(), ApiHttpError> {
     let body = serde_json::to_string(&WorkspaceDirCreatePayload {
         path: path.to_string(),
         parents,
@@ -245,7 +232,7 @@ async fn post_workspace_dir_via_dir_route(
     let r: WorkspaceDirOpResponse =
         fetch_json_with_body("POST", "/workspace/dir", &body, loc).await?;
     if let Some(e) = r.error {
-        return Err(e);
+        return Err(e.into());
     }
     Ok(())
 }
@@ -254,7 +241,7 @@ async fn post_workspace_dir_via_file_route(
     path: String,
     parents: bool,
     loc: Locale,
-) -> Result<(), String> {
+) -> Result<(), ApiHttpError> {
     let body = workspace_file_write_json(&WorkspaceFileWriteBody {
         path,
         content: String::new(),
@@ -266,25 +253,27 @@ async fn post_workspace_dir_via_file_route(
     let r: WorkspaceFileWriteResponse =
         fetch_json_with_body("POST", "/workspace/file", &body, loc).await?;
     if let Some(e) = r.error {
-        return Err(e);
+        return Err(e.into());
     }
     Ok(())
 }
 
 /// `POST /workspace/dir`：在工作区内创建目录（专用路由 → `create_directory` → `.gitkeep` 兼容）。
+///
+/// 回退链按 `status` 分流（#746：读字段，不再从文案反解），到 UI 边界只留文案。
 pub async fn post_workspace_dir(path: String, parents: bool, loc: Locale) -> Result<(), String> {
     match post_workspace_dir_via_dir_route(path.as_str(), parents, loc).await {
         Ok(()) => return Ok(()),
-        Err(e) if is_workspace_dir_route_unavailable(&e) => {}
-        Err(e) => return Err(e),
+        Err(e) if e.route_unavailable() => {}
+        Err(e) => return Err(e.into()),
     }
     match post_workspace_dir_via_file_route(path.clone(), parents, loc).await {
         Ok(()) => return Ok(()),
-        Err(e) if is_create_directory_field_unsupported(&e) => {}
-        Err(e) if is_workspace_dir_route_unavailable(&e) => {}
-        Err(e) => return Err(e),
+        Err(e) if e.create_directory_unsupported() => {}
+        Err(e) if e.route_unavailable() => {}
+        Err(e) => return Err(e.into()),
     }
-    post_workspace_dir_via_gitkeep(path, loc).await
+    ui(post_workspace_dir_via_gitkeep(path, loc).await)
 }
 
 /// `DELETE /workspace/file?path=…`：删除工作区内的文件（不支持目录）。
@@ -326,10 +315,10 @@ async fn delete_no_content(url: &str, loc: Locale) -> Result<(), String> {
 pub async fn delete_workspace_dir(path: &str, recursive: bool, loc: Locale) -> Result<(), String> {
     match delete_workspace_dir_via_delete(path, recursive, loc).await {
         Ok(()) => Ok(()),
-        Err(e) if is_workspace_dir_route_unavailable(&e) => {
-            delete_workspace_dir_via_post(path, recursive, loc).await
+        Err(e) if e.route_unavailable() => {
+            ui(delete_workspace_dir_via_post(path, recursive, loc).await)
         }
-        Err(e) => Err(e),
+        Err(e) => Err(e.into()),
     }
 }
 
@@ -337,7 +326,7 @@ async fn delete_workspace_dir_via_delete(
     path: &str,
     recursive: bool,
     loc: Locale,
-) -> Result<(), String> {
+) -> Result<(), ApiHttpError> {
     let mut url = format!(
         "/workspace/dir?path={}&confirm=true",
         urlencoding::encode(path)
@@ -347,7 +336,7 @@ async fn delete_workspace_dir_via_delete(
     }
     let r: WorkspaceDirOpResponse = fetch_json("DELETE", &url, None, loc).await?;
     if let Some(e) = r.error {
-        return Err(e);
+        return Err(e.into());
     }
     Ok(())
 }
@@ -356,7 +345,7 @@ async fn delete_workspace_dir_via_post(
     path: &str,
     recursive: bool,
     loc: Locale,
-) -> Result<(), String> {
+) -> Result<(), ApiHttpError> {
     let body = serde_json::to_string(&WorkspaceDirDeletePayload {
         path: path.to_string(),
         delete: true,
@@ -367,7 +356,7 @@ async fn delete_workspace_dir_via_post(
     let r: WorkspaceDirOpResponse =
         fetch_json_with_body("POST", "/workspace/dir", &body, loc).await?;
     if let Some(e) = r.error {
-        return Err(e);
+        return Err(e.into());
     }
     Ok(())
 }
@@ -395,7 +384,7 @@ pub async fn fetch_workspace_changelog(
         ),
         _ => "/workspace/changelog".to_string(),
     };
-    fetch_json_on(scope, "GET", &url, None, loc).await
+    ui(fetch_json_on(scope, "GET", &url, None, loc).await)
 }
 
 /// `POST /workspace`：设置当前 Web 会话工作区根。`path: None` 表示恢复服务端默认（`run_command_working_dir`）。
@@ -431,15 +420,15 @@ pub struct SkillsListData {
 }
 
 pub async fn fetch_skills(loc: Locale) -> Result<SkillsListData, String> {
-    fetch_json("GET", paths::SKILLS, None, loc).await
+    ui(fetch_json("GET", paths::SKILLS, None, loc).await)
 }
 
 pub async fn fetch_tasks(scope: &ScopeHolder, loc: Locale) -> Result<TasksData, String> {
-    fetch_json_on(scope, "GET", "/tasks", None, loc).await
+    ui(fetch_json_on(scope, "GET", "/tasks", None, loc).await)
 }
 
 pub async fn fetch_status(scope: &ScopeHolder, loc: Locale) -> Result<StatusData, String> {
-    fetch_json_on(scope, "GET", paths::STATUS_SHELL, None, loc).await
+    ui(fetch_json_on(scope, "GET", paths::STATUS_SHELL, None, loc).await)
 }
 
 /// `GET /tools/jobs/{id}`：轮询后台任务状态（`run_command` 的 `async:true`）。
@@ -450,7 +439,7 @@ pub async fn fetch_tool_job_status(
     loc: Locale,
 ) -> Result<crate::sse_dispatch::ToolJobState, String> {
     let url = format!("/tools/jobs/{tool_job_id}");
-    fetch_json_on(scope, "GET", &url, None, loc).await
+    ui(fetch_json_on(scope, "GET", &url, None, loc).await)
 }
 
 /// `GET /tools/jobs/{id}/output?cursor=`：后台任务实时输出增量轮询（`tail -f`）。
@@ -466,7 +455,7 @@ pub async fn fetch_tool_job_output(
         Some(c) => format!("/tools/jobs/{tool_job_id}/output?cursor={c}"),
         None => format!("/tools/jobs/{tool_job_id}/output"),
     };
-    fetch_json_on(scope, "GET", &url, None, loc).await
+    ui(fetch_json_on(scope, "GET", &url, None, loc).await)
 }
 
 /// `POST /tools/jobs/{id}/cancel`：取消后台任务。返回取消后状态
@@ -528,16 +517,16 @@ pub async fn post_config_reload(loc: Locale) -> Result<String, String> {
 }
 
 pub async fn fetch_github_repo_context(loc: Locale) -> Result<GithubRepoContextData, String> {
-    fetch_json("GET", "/github/repo-context", None, loc).await
+    ui(fetch_json("GET", "/github/repo-context", None, loc).await)
 }
 
 pub async fn fetch_web_ui_config(loc: Locale) -> Result<WebUiConfig, String> {
-    fetch_json("GET", "/web-ui", None, loc).await
+    ui(fetch_json("GET", "/web-ui", None, loc).await)
 }
 
 pub async fn save_tasks(data: &TasksData, loc: Locale) -> Result<TasksData, String> {
     let body = serde_json::to_string(data).map_err(|e| e.to_string())?;
-    fetch_json_with_body("POST", "/tasks", &body, loc).await
+    ui(fetch_json_with_body("POST", "/tasks", &body, loc).await)
 }
 
 // #569：按作用域发请求的四个入口单独成文件（本文件贴着 920 行门禁）。
@@ -610,14 +599,14 @@ pub(crate) fn http_status_error(status: u16, body: &str, loc: Locale) -> String 
 pub(super) async fn do_fetch_json<T: for<'de> Deserialize<'de>>(
     req: Request,
     loc: Locale,
-) -> Result<T, String> {
+) -> Result<T, ApiHttpError> {
     let resp = do_fetch(&req, loc).await?;
     let status = resp.status();
     let s = read_response_text(&resp, loc).await?;
     if !(200..300).contains(&status) {
-        return Err(http_status_error(status, &s, loc));
+        return Err(ApiHttpError::from_status(status, &s, loc));
     }
-    serde_json::from_str(&s).map_err(|e| e.to_string())
+    serde_json::from_str(&s).map_err(|e| ApiHttpError::message_only(e.to_string()))
 }
 
 #[derive(Debug, serde::Deserialize)]
@@ -744,7 +733,7 @@ pub async fn fetch_conversation_messages(
             url.push_str(&format!("&before_index={before}"));
         }
     }
-    fetch_json_on(scope, "GET", &url, None, loc).await
+    ui(fetch_json_on(scope, "GET", &url, None, loc).await)
 }
 
 fn parse_chat_branch_ok_body(body: &str, loc: Locale) -> Result<u64, ChatBranchError> {

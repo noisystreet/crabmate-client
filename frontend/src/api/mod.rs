@@ -14,6 +14,7 @@ mod github_oauth;
 pub(crate) mod github_secrets_local;
 mod http;
 mod http_conversation_state;
+mod http_error;
 mod http_permission;
 mod http_scoped;
 mod http_uploads;
