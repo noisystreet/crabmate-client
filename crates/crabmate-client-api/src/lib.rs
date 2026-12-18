@@ -7,6 +7,7 @@
 pub mod ag_ui_parser;
 pub mod approval;
 pub mod auth;
+pub mod autolink;
 pub mod chat_body;
 pub mod chat_branch;
 pub mod chat_export;
