@@ -29,7 +29,7 @@ use serde_json::Value;
 
 use crate::serve::error::TermError;
 use crate::tool_row::{
-    card_input_from_result, card_input_running, row_detail, row_signal, row_signal_from_output,
+    card_input_from_result, row_detail, row_signal, row_signal_from_output, tool_card_input_running,
 };
 
 /// 摘要行缺省工具名（`metadata.name` 缺失时）。
@@ -236,9 +236,15 @@ fn parse_with_collector(line: &str, acc: &RefCell<Collected>) -> SseDispatch {
         // 一行文案走工具卡的 compact 生成器（#731，与 Desktop 同一份）：执行中与跑完
         // 因此是同一句式。取的是**旁侧信号**（标签已经承担名字）；生成不出内容时回退
         // 到上面推导出的那行。
-        let note = row_signal(&card_input_running(&name, &summary, derived.as_deref()))
-            .or(derived)
-            .map(|s| trim_tail(&s));
+        let note = row_signal(&tool_card_input_running(
+            &name,
+            &summary,
+            derived.as_deref(),
+            None,
+            None,
+        ))
+        .or(derived)
+        .map(|s| trim_tail(&s));
         acc.borrow_mut().tool_start(tool_call_id, name, note);
     };
     let mut on_tool_args =

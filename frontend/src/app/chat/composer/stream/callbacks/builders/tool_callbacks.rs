@@ -16,9 +16,10 @@ use crate::message_format::tool_stored_text_from_result_info;
 use crate::sse_dispatch::{ToolJobState, ToolOutputChunkInfo, ToolResultInfo};
 use crate::storage::{StoredMessage, StoredMessageState};
 use crate::timeline_scan::timeline_state_tool;
+use crabmate_client_api::tool_card_input::tool_card_input_running;
 use crabmate_client_api::tool_display::{ToolDisplayInput, tool_display_line};
 use crabmate_tool_card::{
-    ToolCardInput, ToolCardLocale, compact_one_line, tool_card_compact_text, tool_card_text,
+    ToolCardLocale, compact_one_line, tool_card_compact_text, tool_card_text,
 };
 
 use super::super::super::context::ChatStreamCallbackCtx;
@@ -420,29 +421,21 @@ pub(in super::super) fn chat_stream_on_tool_call_builder(
                     String::new(),
                 )
             } else {
-                let running = ToolCardInput {
-                    name: name_trim.to_string(),
+                // `summary` 喂**推导后**的那一行。Server 大多数情况自己就能推出来
+                // （`cm_tool_registry::summary_args`；run_command 的 args 已支持
+                // array / string），但未注册工具、声明 `ToolSummaryKind::None`、或
+                // Dynamic 摘要对空参数返回 None 时，它会退化成 `tool: <name>`。
+                // `derived`（`crabmate-client-api::tool_display`）就是这层兼容：
+                // summary 不是占位就直接用它，是占位才回落到 args 语义槽。
+                // 只喂给 `core`（turn 布局）而让卡片看占位串，执行中的卡片就没有命令。
+                // 字段搬运在共享层（`tool_card_input_running`，#737 ③）—— 两端同一份。
+                let running = tool_card_input_running(
+                    name_trim,
+                    &summary,
+                    derived.as_deref(),
                     goal_id,
-                    tool_call_id: tool_call_id.clone(),
-                    result_version: 1,
-                    // `summary` 喂**推导后**的那一行。Server 大多数情况自己就能推出来
-                    // （`cm_tool_registry::summary_args`；run_command 的 args 已支持
-                    // array / string），但未注册工具、声明 `ToolSummaryKind::None`、或
-                    // Dynamic 摘要对空参数返回 None 时，它会退化成 `tool: <name>`。
-                    // `derived`（`crabmate-client-api::tool_display`）就是这层兼容：
-                    // summary 不是占位就直接用它，是占位才回落到 args 语义槽。
-                    // 只喂给 `core`（turn 布局）而让卡片看占位串，执行中的卡片就没有命令。
-                    summary: Some(derived.clone().unwrap_or_else(|| summary.clone())),
-                    output: String::new(),
-                    ok: None,
-                    exit_code: None,
-                    error_code: None,
-                    failure_category: None,
-                    structured_preview: None,
-                    tool_job_id: None,
-                    tool_job_poll_url: None,
-                    tool_job_status: None,
-                };
+                    tool_call_id.clone(),
+                );
                 (
                     compact_one_line(&tool_card_compact_text(&running, card_loc)),
                     tool_card_text(&running, card_loc),

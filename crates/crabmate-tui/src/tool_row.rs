@@ -8,64 +8,20 @@
 //! 回退仍留在调用方：生成器给不出内容（空 name / 空摘要）时用 serve 的 `summary`
 //! 或输出首行 —— 老 serve 的纯文本结果没有信封，也得有东西可画。
 
-use crabmate_client_api::sse_dispatch::ToolResultInfo;
 use crabmate_tool_card::{
     ToolCardInput, ToolCardLocale, compact_one_line, tool_card_compact_text, tool_detail_text,
     tool_signal_beside_tool, tool_signal_from_output,
 };
-
 /// 工具卡语言：TUI 界面文案固定中文（同 `keymap` 的取舍：措辞留端）。
 const CARD_LOCALE: ToolCardLocale = ToolCardLocale::ZhHans;
 
-/// SSE `tool_result` 载荷 → 工具卡展示输入（字段一一对应）。
-///
-/// 与 Desktop 的 `message_format::tool_card::tool_result_to_card_input` 同形：两处都只是
-/// 逐字段搬运，`ToolResultInfo` 与 `ToolCardInput` 本就是同一份契约的两个视图。
-pub(crate) fn card_input_from_result(info: &ToolResultInfo) -> ToolCardInput {
-    ToolCardInput {
-        name: info.name.clone(),
-        goal_id: info.goal_id.clone(),
-        tool_call_id: info.tool_call_id.clone(),
-        result_version: info.result_version,
-        summary: info.summary.clone(),
-        output: info.output.clone(),
-        ok: info.ok,
-        exit_code: info.exit_code,
-        error_code: info.error_code.clone(),
-        failure_category: info.failure_category.clone(),
-        structured_preview: info.structured_preview.clone(),
-        tool_job_id: info.tool_job_id.clone(),
-        tool_job_poll_url: info.tool_job_poll_url.clone(),
-        tool_job_status: info.tool_job_status.clone(),
-    }
-}
-
-/// 执行中（`TOOL_CALL_START`）的展示输入：`ok = None` + 空 output + **推导后**的 summary。
-///
-/// 与 Desktop 的运行态输入同形，所以「刚开始跑」与「跑完」是同一句式：展开区只多一段
-/// 结果，而不是换一套模板重画。
-pub(crate) fn card_input_running(
-    name: &str,
-    summary: &str,
-    derived: Option<&str>,
-) -> ToolCardInput {
-    ToolCardInput {
-        name: name.trim().to_string(),
-        goal_id: None,
-        tool_call_id: None,
-        result_version: 1,
-        summary: Some(derived.unwrap_or(summary).to_string()),
-        output: String::new(),
-        ok: None,
-        exit_code: None,
-        error_code: None,
-        failure_category: None,
-        structured_preview: None,
-        tool_job_id: None,
-        tool_job_poll_url: None,
-        tool_job_status: None,
-    }
-}
+// SSE `tool_result` 载荷 → 工具卡展示输入（字段一一对应），以及执行中（`TOOL_CALL_START`）那一态：
+// **搬运单源在共享层**（`crabmate_client_api::tool_card_input`，#737 ③）。Desktop 的
+// `message_format` 与本文件此前各写一份逐字段字面量，现在都取这一份（本文件只是转出旧名，
+// 调用点不动）；运行态的 `goal_id` / `tool_call_id` 只有 Desktop 拿得到，TUI 传 `None`。
+pub(crate) use crabmate_client_api::tool_card_input::{
+    tool_card_input_from_result as card_input_from_result, tool_card_input_running,
+};
 
 /// 一行文案的**旁侧信号**：`compact_one_line(tool_card_compact_text(..))` → 再用
 /// `tool_signal_beside_tool` 把「标签已经承担的名字」剥掉。
@@ -128,29 +84,35 @@ mod tests {
     /// 执行中那一行也取**旁侧信号**：名字由标签承担，信号只留命令本身。
     #[test]
     fn running_signal_uses_the_derived_summary() {
-        let input = card_input_running("run_command", "", Some("git status"));
+        let input = tool_card_input_running("run_command", "", Some("git status"), None, None);
         assert_eq!(row_signal(&input).as_deref(), Some("git status"));
     }
 
     /// 空 name / 空摘要时没有可读信号 —— 调用方据此回退到 serve 的 summary。
     #[test]
     fn blank_inputs_have_no_signal() {
-        assert_eq!(row_signal(&card_input_running("  ", "x", None)), None);
-        assert_eq!(row_signal(&card_input_running("read_file", "", None)), None);
+        assert_eq!(
+            row_signal(&tool_card_input_running("  ", "x", None, None, None)),
+            None
+        );
+        assert_eq!(
+            row_signal(&tool_card_input_running("read_file", "", None, None, None)),
+            None
+        );
     }
 
     /// 没有 serve `summary` 时：信号仍来自**共享生成器**从输出正文推导的那一份，
     /// 而不是输出首行整行 —— 否则工具行会读成 `命令执行: 命令：git status`。
     #[test]
     fn output_derived_signal_drops_the_command_field_label() {
-        let mut input = card_input_running("run_command", "", None);
+        let mut input = tool_card_input_running("run_command", "", None, None, None);
         input.output = "命令：git status\n退出码：0\n标准输出：\n  on main".to_string();
         assert_eq!(
             row_signal_from_output(&input).as_deref(),
             Some("git status")
         );
         // 输出没有可推导形状的工具：仍是 `None`，调用方照旧回退输出首行。
-        let mut plain = card_input_running("exec", "", None);
+        let mut plain = tool_card_input_running("exec", "", None, None, None);
         plain.output = "line1\nline2".to_string();
         assert_eq!(row_signal_from_output(&plain), None);
     }
@@ -159,7 +121,7 @@ mod tests {
     /// 英文 summary。
     #[test]
     fn detail_comes_from_the_shared_generator() {
-        let mut input = card_input_running("run_command", "", Some("git status"));
+        let mut input = tool_card_input_running("run_command", "", Some("git status"), None, None);
         input.summary = Some("git status".to_string());
         input.output = "命令：git status\n退出码：0\n标准输出：\n  on main".to_string();
         input.ok = Some(true);
@@ -173,7 +135,7 @@ mod tests {
     /// 逐字相同，被 `strip_leading_one_line_prefix` 整段剥掉」。
     #[test]
     fn detail_equal_to_the_row_is_dropped() {
-        let mut input = card_input_running("run_command", "", Some("git status"));
+        let mut input = tool_card_input_running("run_command", "", Some("git status"), None, None);
         input.summary = Some("git status".to_string());
         input.ok = Some(true);
         assert_eq!(
@@ -182,7 +144,7 @@ mod tests {
             "只有 `$ git status` 一行，剥完就空"
         );
 
-        let mut read = card_input_running("read_file", "", Some("a.rs"));
+        let mut read = tool_card_input_running("read_file", "", Some("a.rs"), None, None);
         read.summary = Some("read file: a.rs".to_string());
         read.ok = Some(true);
         let detail = row_detail(&read, "a.rs").expect("不传行文案时详情非空");
