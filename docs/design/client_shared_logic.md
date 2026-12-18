@@ -251,6 +251,13 @@ match**，新增变体编译器会拦），TUI 菜单从 `Head::ALL` 派生。�
 
 **S5e（已落地）：列表行渲染。** `/skills` 的排版（抬头 / `  /id — 描述` / 空描述不留破折号 / 截断尾行 / 24 条上限）原先是两端各一份，并且已经漂了：Web 把空描述印成 `  /id — `（悬着分隔符），截断尾行则只有 TUI 有。现收进 `crabmate_client_api::slash_render`（`SkillRow` + `skill_lines` → `Vec<String>`）：输出 `Vec` 而非拼好的 `String`，TUI 的 `push_lines` 与 Web 的 `join("\n")` 各取所需，观感差异不受影响；`24` 这个上限也从两处字面量变成共享常量。**空态不进共享层** —— 两端对「为什么空」的解释不同（Web 带 serve 的 `skills_dir`，TUI 带 cache 里记下的错误串）。
 
+**`#737` 低优先（已落地）：插入文本 `builtin_insert(head, surface)`。** 两端各写一个穷尽 `match head` 给
+`MenuItem.insert`（27 个 head 逐个比对过，**三处已分叉**：`/settings` 的尾随空格 —— Desktop 吃 `<section>` 参数、
+TUI 的设置面板不吃；`/config reload` 与 `/agent list` —— TUI 把（唯一 / 只读的）子命令填死，Desktop 只填正名）。
+现收进 `slash_menu::builtin_insert(head, Surface)`：差异摆在同一处（两次相邻 arm），端内 `builtin_item` 只剩**说明
+文案**的 match（文案本来就留端）。三处差异**保持原样** —— 是补全体验的取舍，不是口径分叉。两条守卫用例：每个 head 的
+insert 首词必须是 `Head::as_str()`、三处差异逐条钉住（顺带钉 `Surface::Repl` 跟 Desktop，它没有补全菜单）。
+
 ### 4.7 Health 探测子集（已落地）
 
 | 端 | 行为 |
@@ -762,6 +769,7 @@ TUI 的 `tool_row.rs`（`pub(crate) use` 转出旧名 `card_input_from_result`�
 | **#737 ①** ✅ | `autolink`：裸 http(s) 地址边界判定下沉（`next_http_url` / `http_url_end_at` / `scheme_len_at`），两端删本地扫描 | 19 条共享用例；grep 只剩共享一处；`client-api` 475 / `frontend` 1011 / `tui` 1520 全绿 |
 | **#737 ②** ✅（P0） | 过程段折叠的段划分对照表（§4.24）；P1 只抽**阈值**（`message_card::MIN_PROCESS_RUN`）与**形状判定**（删 Desktop 两个本地镜像方法） | 段切分谓词 / 段键 / 折叠机制**判决不抽**（理由见 §4.24）；两端单测全绿 |
 | **#737 ③** ✅ | `tool_card_input`：`ToolResultInfo → ToolCardInput` 的逐字段搬运下沉（`tool_card_input_from_result` / `tool_card_input_running`），删两端副本与 `message_format/tool_card` 子模块；依赖方向 **`client-api → tool-card`**（记进 `AGENTS.md` 边界段） | 4 条共享用例（逐字段 / 缺省 / 运行态两例）；`card_input_running` 变体一并合并；两端单测全绿 |
+| **#737 低优先** ✅ | `slash_menu::builtin_insert(head, Surface)`：内置命令的菜单插入文本单源（三处两端口径差异显式化：`/settings` 尾随空格、`/config reload`、`/agent list`）；端内 `builtin_item` 只剩文案 match | 2 条守卫用例（每个 head 的首词 = 正名 / 三处差异逐条）；两端既有菜单用例全绿 |
 
 **建议开工顺序**：S0 → S1–S4 → S5a / S5 health → S5 slash / paths / messages（均已完成）→ **S6a → S6b → S6c → S6d**（均已完成；S6e 亦已落地，见 §4.22）→ **S7a**（已完成）→ **S8 / S9 / S10**（均已完成）→ **S7b**（已完成，见 §4.22）→ **S15**（`turn_lifecycle` 归约，已完成，见 §4.19）。
 

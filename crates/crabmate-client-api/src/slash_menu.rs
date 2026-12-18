@@ -122,6 +122,63 @@ pub fn assemble(
     out
 }
 
+use crate::slash_caps::Surface;
+use crate::slash_heads::Head;
+
+/// 内置命令的**菜单插入文本**：接受候选后写进输入框的那串（尾随空格 = 后面还有参数位）。
+///
+/// 两端此前各写一个穷尽 `match head`（`#737` 低优先项）。27 个 head 逐个比对过，**三处已经分叉** ——
+/// 现在并排在这一个函数里（日后再加差异，就得在这里写清为什么）：
+///
+/// - `/settings`：Desktop 吃 `<section>` 参数（`SettingsSection::from_slug`）→ 留尾随空格；
+///   TUI 的设置面板不吃参数 → 不留。
+/// - `/config`、`/agent`：两端都认这些子命令，TUI 直接把（唯一 / 只读的）子命令填死
+///   （`/config reload`、`/agent list`），Desktop 只填正名让用户敲。
+///
+/// 三处都**保留各自现状**：那是补全体验的取舍，不是口径分叉，改任一端要单独拍板。
+/// `Surface::Repl` 没有补全菜单（无消费者），取值跟 Desktop。
+#[must_use]
+pub fn builtin_insert(head: Head, surface: Surface) -> &'static str {
+    match head {
+        Head::Quit => "/quit",
+        Head::Help => "/help",
+        Head::Model => "/model ",
+        Head::Mode => "/mode ",
+        Head::Role => "/role ",
+        Head::Perm => "/perm ",
+        Head::Status => "/status",
+        Head::Settings => match surface {
+            Surface::Tui => "/settings",
+            Surface::Desktop | Surface::Repl => "/settings ",
+        },
+        Head::Workspace => "/workspace ",
+        Head::Resume => "/resume",
+        Head::Older => "/older",
+        Head::Find => "/find ",
+        Head::Fold => "/fold ",
+        Head::Detail => "/detail ",
+        Head::Background => "/background ",
+        Head::Copy => "/copy ",
+        Head::Ctl => "/ctl",
+        Head::Lane => "/lane ",
+        Head::Editor => "/editor ",
+        Head::Chat => "/chat",
+        Head::Conv => "/conv ",
+        Head::Version => "/version",
+        Head::Skills => "/skills",
+        Head::Context => "/context",
+        Head::Config => match surface {
+            Surface::Tui => "/config reload",
+            Surface::Desktop | Surface::Repl => "/config",
+        },
+        Head::Agent => match surface {
+            Surface::Tui => "/agent list",
+            Surface::Desktop | Surface::Repl => "/agent ",
+        },
+        Head::Export => "/export ",
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -205,6 +262,48 @@ mod tests {
 
         let none = assemble("zzz", vec![builtin("help")], vec![skill("alpha")]);
         assert!(none.is_empty());
+    }
+
+    /// 插入文本的第一个词必须是 head 的正名（`/xxx …`）—— 逐端复制 insert 时最容易写错的
+    /// 就是这个；顺带钉住「每个 head 都能给出插入文本」。
+    #[test]
+    fn every_head_insert_starts_with_its_own_name() {
+        for head in Head::ALL {
+            for surface in [Surface::Desktop, Surface::Tui] {
+                let ins = builtin_insert(*head, surface);
+                assert!(ins.starts_with('/'), "{head:?}/{surface:?}: {ins}");
+                let name = ins[1..].split_whitespace().next().unwrap_or("");
+                assert_eq!(name, head.as_str(), "{head:?}/{surface:?}: {ins}");
+            }
+        }
+    }
+
+    /// 三处**刻意**的两端差异（写在函数文档里）：`/settings` 的尾随空格（Desktop 吃
+    /// `<section>` 参数）、`/config reload` 与 `/agent list`（TUI 把子命令填死）。
+    #[test]
+    fn the_three_deliberate_per_surface_differences() {
+        assert_eq!(
+            builtin_insert(Head::Settings, Surface::Desktop),
+            "/settings "
+        );
+        assert_eq!(builtin_insert(Head::Settings, Surface::Tui), "/settings");
+        assert_eq!(builtin_insert(Head::Config, Surface::Desktop), "/config");
+        assert_eq!(builtin_insert(Head::Config, Surface::Tui), "/config reload");
+        assert_eq!(builtin_insert(Head::Agent, Surface::Desktop), "/agent ");
+        assert_eq!(builtin_insert(Head::Agent, Surface::Tui), "/agent list");
+        // 其余 head 两端逐字相同（抽查几个带尾随空格的）。
+        for head in [Head::Workspace, Head::Model, Head::Fold, Head::Export] {
+            assert_eq!(
+                builtin_insert(head, Surface::Desktop),
+                builtin_insert(head, Surface::Tui),
+                "{head:?}"
+            );
+        }
+        // Repl 没有补全菜单，取值跟 Desktop。
+        assert_eq!(
+            builtin_insert(Head::Settings, Surface::Repl),
+            builtin_insert(Head::Settings, Surface::Desktop)
+        );
     }
 
     #[test]

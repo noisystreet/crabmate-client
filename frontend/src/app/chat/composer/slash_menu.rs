@@ -2,10 +2,10 @@
 
 use crabmate_client_api::slash_caps::{Surface, supported};
 use crabmate_client_api::slash_heads::Head;
-use crabmate_client_api::slash_menu::assemble;
 pub(in crate::app::chat) use crabmate_client_api::slash_menu::{
     MenuItem as SlashMenuItem, MenuKind as SlashItemKind,
 };
+use crabmate_client_api::slash_menu::{assemble, builtin_insert};
 use leptos::html::Textarea;
 use leptos::prelude::*;
 
@@ -57,24 +57,21 @@ fn web_builtin_slash_items(locale: Locale) -> Vec<SlashMenuItem> {
 /// 而这个 `match` 是**穷尽**的：新增 `Head` 变体时编译器会要求在这里说明
 /// 「进不进 Desktop 菜单」。
 fn builtin_item(head: Head, locale: Locale) -> Option<SlashMenuItem> {
-    let (insert, desc) = match head {
-        Head::Help => ("/help", i18n::composer_slash_builtin_help(locale)),
-        Head::Status => ("/status", i18n::composer_slash_builtin_status(locale)),
-        Head::Settings => ("/settings ", i18n::composer_slash_builtin_settings(locale)),
-        Head::Model => ("/model ", i18n::composer_slash_builtin_model(locale)),
-        Head::Mode => ("/mode ", i18n::composer_slash_builtin_mode(locale)),
-        Head::Role => ("/role ", i18n::composer_slash_builtin_role(locale)),
-        Head::Perm => ("/perm ", i18n::composer_slash_builtin_perm(locale)),
-        Head::Workspace => (
-            "/workspace ",
-            i18n::composer_slash_builtin_workspace(locale),
-        ),
-        Head::Version => ("/version", i18n::composer_slash_builtin_version(locale)),
-        Head::Skills => ("/skills", i18n::composer_slash_builtin_skills(locale)),
-        Head::Context => ("/context", i18n::composer_slash_builtin_context(locale)),
-        Head::Config => ("/config", i18n::composer_slash_builtin_config(locale)),
-        Head::Agent => ("/agent ", i18n::composer_slash_builtin_agent(locale)),
-        Head::Export => ("/export ", i18n::composer_slash_builtin_export(locale)),
+    let desc = match head {
+        Head::Help => i18n::composer_slash_builtin_help(locale),
+        Head::Status => i18n::composer_slash_builtin_status(locale),
+        Head::Settings => i18n::composer_slash_builtin_settings(locale),
+        Head::Model => i18n::composer_slash_builtin_model(locale),
+        Head::Mode => i18n::composer_slash_builtin_mode(locale),
+        Head::Role => i18n::composer_slash_builtin_role(locale),
+        Head::Perm => i18n::composer_slash_builtin_perm(locale),
+        Head::Workspace => i18n::composer_slash_builtin_workspace(locale),
+        Head::Version => i18n::composer_slash_builtin_version(locale),
+        Head::Skills => i18n::composer_slash_builtin_skills(locale),
+        Head::Context => i18n::composer_slash_builtin_context(locale),
+        Head::Config => i18n::composer_slash_builtin_config(locale),
+        Head::Agent => i18n::composer_slash_builtin_agent(locale),
+        Head::Export => i18n::composer_slash_builtin_export(locale),
         // 其余 head 在 Web 没有 handler（`slash_caps::DESKTOP` 不收）—— 列进菜单就是
         // 「选了也没用」。`supported()` 已经过滤，这里给 `None` 只为让 match 穷尽；
         // 两处不一致时 `menu_covers_every_desktop_head` 会指出是哪一条。
@@ -92,7 +89,11 @@ fn builtin_item(head: Head, locale: Locale) -> Option<SlashMenuItem> {
         | Head::Chat
         | Head::Conv => return None,
     };
-    Some(SlashMenuItem::builtin(head.as_str(), insert, desc))
+    Some(SlashMenuItem::builtin(
+        head.as_str(),
+        builtin_insert(head, Surface::Desktop),
+        desc,
+    ))
 }
 
 fn build_filtered_menu(
