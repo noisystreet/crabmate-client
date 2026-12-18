@@ -61,6 +61,8 @@ On release: move `[Unreleased]` entries into a new version section and tag (e.g.
 
 - **Bare URLs are cut by one shared rule, so Desktop and TUI open the same link.**
 
+- **Both clients read built-in slash-menu insert text from one shared table.**
+
 - **Both clients build tool-card input from one shared mapping of the SSE result.**
 
 - **Both clients take the thinking-mode wire rule from the shared chat-body layer.**

@@ -20,6 +20,7 @@ use ratatui::widgets::{Clear, Paragraph};
 use serde::Deserialize;
 use unicode_width::UnicodeWidthStr;
 
+use crabmate_client_api::slash_caps::Surface;
 use crabmate_client_api::slash_heads::Head;
 
 use super::LaneApp;
@@ -72,6 +73,8 @@ impl SkillsCache {
 
 /// 候选项与来源都来自共享层（与 Web 同一份结构），端内只决定「列哪些命令、写什么文案」。
 pub use crabmate_client_api::slash_menu::MenuItem as SlashItem;
+/// 内置命令的**插入文本**也来自共享层（`#737` 低优先）：两端此前各写一份穷尽 match，三处已分叉。
+use crabmate_client_api::slash_menu::builtin_insert;
 
 /// 草稿处于 `/` 前缀态时返回 `/` 之后的前缀（与 Web 同一判定）。
 pub use crabmate_client_api::slash_menu::slash_prefix;
@@ -87,66 +90,44 @@ pub fn builtin_items() -> Vec<SlashItem> {
 }
 
 fn builtin_item(head: Head) -> SlashItem {
-    let (insert, desc) = match head {
-        Head::Help => ("/help", "命令与快捷键说明"),
-        Head::Status => ("/status", "刷新 serve 模型 / 端点 / 会话模式"),
-        Head::Settings => ("/settings", "设置面板（等同 F2）"),
-        Head::Model => ("/model ", "模型 override（off 清除）"),
-        Head::Mode => ("/mode ", "会话模式 ask / plan / act（off 清除）"),
-        Head::Role => ("/role ", "Agent role override（off 清除）"),
-        Head::Perm => (
-            "/perm ",
-            "权限等级（off 清除；也可点状态行的 perm 段；上限仍由服务端 min 链决定）",
-        ),
-        Head::Find => ("/find ", "搜索并高亮记录（off 清除）"),
-        Head::Background => (
-            "/background ",
-            "全屏背景（kitty 走像素，其余用每格底色；off 关闭，图会压暗）",
-        ),
-        Head::Workspace => (
-            "/workspace ",
-            "查看 / 切换 serve 工作区根（~/ 展开、off 恢复默认，/cd 别名）",
-        ),
-        Head::Conv => ("/conv ", "会话列表 / 切换 / 新建 / 导出"),
-        Head::Version => (
-            "/version",
-            "本次运行的 crabmate-tui 版本（本地，不请求 serve）",
-        ),
-        Head::Skills => ("/skills", "列出 serve 侧 skill（读 / 菜单同一份缓存）"),
-        Head::Context => ("/context", "上下文用量明细（与状态行 ctx 段同口径）"),
-        Head::Config => ("/config reload", "让 serve 重读磁盘配置"),
-        Head::Agent => ("/agent list", "列出可用 agent role（用 /role <id> 设置）"),
-        Head::Export => ("/export ", "导出当前会话（等同 /conv export）"),
-        Head::Resume => ("/resume", "续传被中断的回合（serve 侧 job 仍在跑时）"),
-        Head::Older => ("/older", "加载更早的消息（分页向前，等同 /history）"),
-        Head::Fold => (
-            "/fold ",
-            "执行过程的展开态（空参=最近一条，n 从底部数，all 全展开，close 全折回；/unfold 同义）",
-        ),
-        Head::Detail => (
-            "/detail ",
-            "展开某次工具调用的输出全文（可滚动；缺省最近一条，n 从底部数；只覆盖本进程跑过的工具）",
-        ),
-        Head::Lane => (
-            "/lane ",
-            "运行期加一条连接（attach <name> 连已就绪实例 / new <name> [workspace] 新建并等就绪）",
-        ),
-        Head::Copy => (
-            "/copy ",
-            "复制到剪贴板（默认最近一条助手回复，user 你自己的上一条，path 当前文件的相对路径；/yank、Ctrl+Y 同义）",
-        ),
-        Head::Ctl => (
-            "/ctl",
-            "查 crabmatectl 控制面实例（本地 unix socket，只读）",
-        ),
-        Head::Editor => (
-            "/editor ",
-            "只读文件视图（可选 --md / --src 与相对路径；/view 同义，/chat 切回聊天）",
-        ),
-        Head::Chat => ("/chat", "从编辑器视图切回聊天"),
-        Head::Quit => ("/quit", "退出（/exit、/q 同义）"),
+    let desc = match head {
+        Head::Help => "命令与快捷键说明",
+        Head::Status => "刷新 serve 模型 / 端点 / 会话模式",
+        Head::Settings => "设置面板（等同 F2）",
+        Head::Model => "模型 override（off 清除）",
+        Head::Mode => "会话模式 ask / plan / act（off 清除）",
+        Head::Role => "Agent role override（off 清除）",
+        Head::Perm => "权限等级（off 清除；也可点状态行的 perm 段；上限仍由服务端 min 链决定）",
+        Head::Find => "搜索并高亮记录（off 清除）",
+        Head::Background => "全屏背景（kitty 走像素，其余用每格底色；off 关闭，图会压暗）",
+        Head::Workspace => "查看 / 切换 serve 工作区根（~/ 展开、off 恢复默认，/cd 别名）",
+        Head::Conv => "会话列表 / 切换 / 新建 / 导出",
+        Head::Version => "本次运行的 crabmate-tui 版本（本地，不请求 serve）",
+        Head::Skills => "列出 serve 侧 skill（读 / 菜单同一份缓存）",
+        Head::Context => "上下文用量明细（与状态行 ctx 段同口径）",
+        Head::Config => "让 serve 重读磁盘配置",
+        Head::Agent => "列出可用 agent role（用 /role <id> 设置）",
+        Head::Export => "导出当前会话（等同 /conv export）",
+        Head::Resume => "续传被中断的回合（serve 侧 job 仍在跑时）",
+        Head::Older => "加载更早的消息（分页向前，等同 /history）",
+        Head::Fold => {
+            "执行过程的展开态（空参=最近一条，n 从底部数，all 全展开，close 全折回；/unfold 同义）"
+        }
+        Head::Detail => {
+            "展开某次工具调用的输出全文（可滚动；缺省最近一条，n 从底部数；只覆盖本进程跑过的工具）"
+        }
+        Head::Lane => {
+            "运行期加一条连接（attach <name> 连已就绪实例 / new <name> [workspace] 新建并等就绪）"
+        }
+        Head::Copy => {
+            "复制到剪贴板（默认最近一条助手回复，user 你自己的上一条，path 当前文件的相对路径；/yank、Ctrl+Y 同义）"
+        }
+        Head::Ctl => "查 crabmatectl 控制面实例（本地 unix socket，只读）",
+        Head::Editor => "只读文件视图（可选 --md / --src 与相对路径；/view 同义，/chat 切回聊天）",
+        Head::Chat => "从编辑器视图切回聊天",
+        Head::Quit => "退出（/exit、/q 同义）",
     };
-    SlashItem::builtin(head.as_str(), insert, desc)
+    SlashItem::builtin(head.as_str(), builtin_insert(head, Surface::Tui), desc)
 }
 
 /// 按前缀过滤：内建命令在前，skill 在后（按 id 排序并截断）。
