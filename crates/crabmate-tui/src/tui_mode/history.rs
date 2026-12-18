@@ -20,7 +20,7 @@ use unicode_width::UnicodeWidthChar;
 use super::state::{HistoryPage, HistoryRequest, LineKind};
 use super::tool_summary::tool_end_text;
 use super::{LaneApp, WorkerJob};
-use crate::tool_row::{card_input_running, row_detail, row_signal, row_signal_from_output};
+use crate::tool_row::{row_detail, row_signal, row_signal_from_output, tool_card_input_running};
 
 /// 历史工具行正文只留首行的前若干**显示列宽**。
 ///
@@ -497,7 +497,7 @@ fn tool_history_row(name: &str, body: &str) -> (String, Option<bool>, Option<Str
     // 纯文本结果（老 serve，没有信封）：只能从正文推。仍先问共享生成器从输出正文推导的
     // 信号（`命令：git status` → `git status`）—— 直接印正文首行会与标签叠成
     // `命令执行: 命令：git status`。
-    let mut plain = card_input_running(name, "", None);
+    let mut plain = tool_card_input_running(name, "", None, None, None);
     plain.output = body.to_string();
     let note = note_signal(&plain)
         .map(|s| head_excerpt(&s))

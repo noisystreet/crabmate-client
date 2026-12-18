@@ -634,6 +634,7 @@ name = "crabmate-client-api"
 version = "0.9.1-alpha.0"
 dependencies = [
  "crabmate",
+ "crabmate-tool-card",
  "serde",
  "serde_json",
 ]

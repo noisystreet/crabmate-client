@@ -5,7 +5,7 @@ pub use crabmate_tool_card::{ToolStoredText, tool_stored_text};
 use crate::i18n::Locale;
 use crate::sse_dispatch::ToolResultInfo;
 
-use super::tool_card::tool_result_to_card_input;
+use crabmate_client_api::tool_card_input::tool_card_input_from_result;
 
 /// 由 SSE [`ToolResultInfo`] 生成与持久化一致的展示字段。
 #[must_use]
@@ -14,5 +14,5 @@ pub fn tool_stored_text_from_result_info(info: &ToolResultInfo, loc: Locale) -> 
         Locale::ZhHans => crabmate_tool_card::ToolCardLocale::ZhHans,
         Locale::En => crabmate_tool_card::ToolCardLocale::En,
     };
-    tool_stored_text(&tool_result_to_card_input(info), card_loc)
+    tool_stored_text(&tool_card_input_from_result(info), card_loc)
 }

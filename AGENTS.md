@@ -61,8 +61,12 @@
 - Playwright E2E CI checkouts Server `serve` at git rev **`f486b05d35298ceafa01ebdfe7f7daddde715307`** (= Server `v0.10.0`, the commit crates.io
   `crabmate 0.10.0` was published from — see `docs/design/contract_pin.md`)
 - `crabmate-connect` is in-repo path only (`crates/crabmate-connect`); default features have **no** Tauri. Desktop/Android enable `features = ["tauri"]`
-- `crabmate-client-api` is in-repo path only (`crates/crabmate-client-api`); no Tauri / `web-sys` / `reqwest` / `tokio`
-- `crabmate-tool-card` is in-repo path only (`crates/crabmate-tool-card`); do not git-pin Server `crabmate-tool-card`
+- `crabmate-client-api` is in-repo path only (`crates/crabmate-client-api`); no Tauri / `web-sys` / `reqwest` / `tokio`.
+  Its **one allowed cross-crate edge** is `crabmate-client-api` → `crabmate-tool-card` (in-repo path): `tool_card_input` maps
+  `sse_dispatch::ToolResultInfo` → `ToolCardInput` so both ends stop hand-copying the fields (#737 ③). The direction is
+  deliberate — `crabmate-tool-card` stays `serde_json`-only and must never gain the contract crate, so the reverse edge is not allowed
+- `crabmate-tool-card` is in-repo path only (`crates/crabmate-tool-card`); do not git-pin Server `crabmate-tool-card`;
+  its deps stay `serde_json`-only (see the edge above)
 - Boundary rules above are **mechanically enforced** by `scripts/check-boundaries.sh` (pre-commit hook + `scripts/check.sh`): client-api dependency purity, `crabmate-connect` default features stay Tauri-free, a single contract-pin shape (crates.io semver or git rev, byte-identical across all manifests), and version consistency across all Rust packages plus the shells' `tauri.conf.json` top-level `version`
 - Complexity **gates**: `lizard` CCN>10 fails globally (zero rule, no per-module caps); function params ≤ 9 (`fn-param-ratchet`); function nloc ≤ 200 and Rust file ≤ 920 lines (`fn-nloc-ratchet`) — enforced by pre-commit + `scripts/check.sh`
 - Layout **budget** (`#597`): a *domain* has a size ceiling too — every directory in `scripts/layout_budget.txt` must have `.rs` lines **equal**

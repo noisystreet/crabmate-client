@@ -4,6 +4,7 @@
 > **消息卡片内容口径 `message_card`（#727 P0+P1）已落地**（工具结局词表 / 过程段读数，见 §4.21）；**P3 详情同源（#733）已落地**（`tool_detail_text` 出口 + diff 段着色 + 回放 `/detail`）  
 > **裸 URL 边界判定 `autolink`（#737 ①）已落地**：Desktop 的 pulldown 事件改写 / 流式行内渲染与 TUI 的 md 行内字符流接同一份扫描（见 §4.23）  
 > **过程段折叠（#737 ②）P0 对照表已落**（§4.24；P1 只抽阈值与形状）；**思考模式 S7b（#737 ⑤）已定权威口径**（契约三态，共享 `llm_thinking_mode_for_chat_body`）  
+> **工具卡输入搬运（#737 ③）已落地**：`crabmate_client_api::tool_card_input`（方向 `client-api → tool-card`，见 §4.25）  
 > **范围**：`frontend`（WASM）、`crabmate-connect`（Desktop/Android 壳）、`crabmate-tui`（远程终端）之间的重复逻辑（原 `crabmate-tui-core` 已并入 `crabmate-tui` `src/serve/`，见 §2 注记）  
 > **关联**：[remote_cli_tui.md](./remote_cli_tui.md)、[tauri_gui_mvp_design.md](./tauri_gui_mvp_design.md)、[contract_pin.md](./contract_pin.md)、产品面对照 [client_capability_matrix.md](./client_capability_matrix.md)；Server [`client_shell_split.md`](https://github.com/noisystreet/CrabMate/blob/main/docs/design/client_shell_split.md)
 
@@ -162,6 +163,7 @@ frontend/                # wasm fetch 适配器 + UI；S1–S4 已用 client-api
 | `sse_dispatch`（S6b） | AG-UI 控制面 DTO + `SseControlSink` 钩子组签名 + `SseDispatch` 三态（钩子实现留端） |
 | `ag_ui_parser`（S6c） | AG-UI 单行 JSON → 控制面分发（`parse_ag_ui_line`；仅 `serde_json` + `cm_sse_protocol`） |
 | `tool_display`（S8） | 工具调用 → 单行展示推导（非占位 summary 优先、语义槽、截断残片打捞）；实时 SSE / TUI 回放 / Web 水合三路径共用 |
+| `tool_card_input`（#737 ③） | `sse_dispatch::ToolResultInfo` → `ToolCardInput` 的**逐字段搬运**（`tool_card_input_from_result` / `tool_card_input_running`）；依赖方向 **`client-api → tool-card`**，见 §4.25 |
 | `workspace_rel`（S9） | 工作区相对路径片段运算（`child_rel` / `parent_rel`；两端原本逐字等价） |
 | `client_llm_presets`（S10） | LLM 网关预设表（7 条 `id`+`url`）+ URL→id / 下标 / 显示名投影；`server` 必在首项、`custom` 必在末项为不变量 |
 | `context_axis`（S11） | 上下文用量口径：`ContextAxis`（`used` / `fixed` / `raw_cap` / `baseline_estimate`）、固定开销拆分、`ContextUsedWatermark`（滚动水位 + 压缩回落）、紧凑 token 文本、告警阈值 |
@@ -690,6 +692,31 @@ TUI `crates/crabmate-tui/src/tui_mode/state/fold/mod.rs`（555 行；就地打 `
 段键只有 Desktop 需要；折叠机制一个是「每帧重算的计划」、一个是「就地打标记」。
 
 
+### 4.25 工具卡输入搬运（`tool_card_input`，#737 ③ 已落地）
+
+两类本来就共享（`sse_dispatch::ToolResultInfo`、`crabmate_tool_card::ToolCardInput`），中间那段**逐字段搬运**
+两端各写一份：Desktop 的 `message_format/tool_card/mod.rs`（`tool_result_to_card_input`）与
+`app/chat/composer/stream/callbacks/builders/tool_callbacks.rs` 里那个 14 字段的 `ToolCardInput { … }` 字面量
+（执行中态）；TUI 的 `tool_row.rs`（`card_input_from_result` / `card_input_running`）。字段增删时靠两处字面量
+各自编译报错 —— 风险低，但仍是「改一边会悄悄不一致」的面。
+
+**依赖方向（拍板）**：**`crabmate-client-api → crabmate-tool-card`**（本仓 path）。理由：展示 crate 保持
+`serde_json`-only（**不拖契约 crate**），而 `ToolResultInfo` 属共享 DTO 层，所以由共享层去够展示 crate；
+反向（`tool-card → client-api`）会把 `crabmate` 契约拖进展示 crate。这条边记在 `AGENTS.md` 的边界段。
+
+| 函数 | 规则 |
+|------|------|
+| `tool_card_input_from_result(&ToolResultInfo)` | 14 个字段一一对应搬运；缺省字段原样落 `None` / 空串 / `0`（不猜默认） |
+| `tool_card_input_running(name, summary, derived, goal_id, tool_call_id)` | 执行中：名字 trim、`result_version = 1`、`ok = None`、空 output、`summary = derived` 或 serve 的 `summary` |
+
+`goal_id` / `tool_call_id` 只有 Desktop 拿得到（TUI 的 `TOOL_CALL_START` 帧不带）→ TUI 传 `None`。
+
+**消费方**：Desktop 的 `message_format/stored_message.rs`（持久化展示字段）与 `tool_callbacks.rs`（执行中卡片）；
+TUI 的 `tool_row.rs`（`pub(crate) use` 转出旧名 `card_input_from_result`，调用点不动；`chat_classify` / `history`
+改用共享名 `tool_card_input_running`）。`message_format/tool_card` 子模块随之删除。
+
+**没抽的部分**：文案与渲染（`tool_card_compact_text` / `tool_detail_text` 本就在 tool-card 里，#731 / #733）。
+
 ## 5. 明确不共享
 
 | 类别 | 原因 | 代表 |
@@ -734,6 +761,7 @@ TUI `crates/crabmate-tui/src/tui_mode/state/fold/mod.rs`（555 行；就地打 `
 | **S15** ✅ | `turn_lifecycle`：单轮流式生命周期归约 + 四个 busy 谓词下沉（Web 接入、TUI 只留接入点）；`make_stream_turn_busy_memo` 归一两处手写 memo | 8 个测试随迁通过；client-api 289 → 297；frontend `wasm32` clippy；`check-boundaries.sh` ok |
 | **#737 ①** ✅ | `autolink`：裸 http(s) 地址边界判定下沉（`next_http_url` / `http_url_end_at` / `scheme_len_at`），两端删本地扫描 | 19 条共享用例；grep 只剩共享一处；`client-api` 475 / `frontend` 1011 / `tui` 1520 全绿 |
 | **#737 ②** ✅（P0） | 过程段折叠的段划分对照表（§4.24）；P1 只抽**阈值**（`message_card::MIN_PROCESS_RUN`）与**形状判定**（删 Desktop 两个本地镜像方法） | 段切分谓词 / 段键 / 折叠机制**判决不抽**（理由见 §4.24）；两端单测全绿 |
+| **#737 ③** ✅ | `tool_card_input`：`ToolResultInfo → ToolCardInput` 的逐字段搬运下沉（`tool_card_input_from_result` / `tool_card_input_running`），删两端副本与 `message_format/tool_card` 子模块；依赖方向 **`client-api → tool-card`**（记进 `AGENTS.md` 边界段） | 4 条共享用例（逐字段 / 缺省 / 运行态两例）；`card_input_running` 变体一并合并；两端单测全绿 |
 
 **建议开工顺序**：S0 → S1–S4 → S5a / S5 health → S5 slash / paths / messages（均已完成）→ **S6a → S6b → S6c → S6d**（均已完成；S6e 亦已落地，见 §4.22）→ **S7a**（已完成）→ **S8 / S9 / S10**（均已完成）→ **S7b**（已完成，见 §4.22）→ **S15**（`turn_lifecycle` 归约，已完成，见 §4.19）。
 

@@ -1,15 +1,16 @@
 //! 消息与工具摘要的展示用字符串处理（含 `agent_reply_plan` 围栏与流式缓冲语义）。
 //!
 //! - [`plain`]：与角色无关的行级整理
-//! - [`tool_card`]：工具结果卡片单行摘要
 //! - [`display`]：助手/用户/系统正文管道（内分 `plan_fence` / `thinking_strip` / `message_ex`）
+//!
+//! 工具卡展示输入（`ToolResultInfo → ToolCardInput`）的搬运在共享层
+//! `crabmate_client_api::tool_card_input`（#737 ③），本模块不再有 `tool_card` 子模块。
 
 mod display;
 pub(crate) mod file_ref_display;
 mod plain;
 mod skill_slash_display;
 mod stored_message;
-mod tool_card;
 mod tool_envelope;
 
 pub(crate) use skill_slash_display::parse_user_skill_slash;
