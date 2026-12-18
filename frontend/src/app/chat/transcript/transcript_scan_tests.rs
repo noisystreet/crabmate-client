@@ -467,3 +467,40 @@ fn same_turn_ids_frame_shares_mounted_ids_and_scan_indices() {
         "形状键命中时 ScanMemo::indices 必须共享同一份"
     );
 }
+
+/// #741 ②：整段重建帧（形状被拒）里，开关没变、内容也没变的段**复用**上一帧渲染出的 HTML
+/// （`Arc::ptr_eq`）—— 换会话 / 水合前插一页不必把整段历史重跑一遍 Markdown。
+#[test]
+fn full_rebuild_frame_reuses_cached_section_html() {
+    let msgs = vec![
+        message("u1", "user", "你好"),
+        message("a1", "assistant", "第一段"),
+        message("u2", "user", "再来"),
+        message("a2", "assistant", "第二段"),
+    ];
+    let empty = HashMap::new();
+    let first = sync(None, &msgs, "s1", None, &empty);
+    assert!(first.full_html.is_some());
+
+    // 末尾少一条 → 已挂载回退 → 形状被拒 → 整段重建；渲染开关没变 → 前三段该复用缓存。
+    let second = sync(Some(&first.next), &msgs[..3], "s1", None, &empty);
+    assert!(second.full_html.is_some(), "已挂载回退要整段重建");
+    let before = first
+        .next
+        .section_html_cache
+        .html_of("u1")
+        .expect("首帧应留下 u1 的缓存条目");
+    let after = second
+        .next
+        .section_html_cache
+        .html_of("u1")
+        .expect("重建帧也该留下 u1 的条目");
+    assert!(
+        std::sync::Arc::ptr_eq(before, after),
+        "内容与开关都没变 → 该复用上一帧渲染出的那一段 HTML"
+    );
+    assert!(
+        second.next.section_html_cache.html_of("a2").is_none(),
+        "这一轮已经不存在的 id 不该继续占着缓存"
+    );
+}

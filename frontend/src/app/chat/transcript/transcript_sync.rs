@@ -24,7 +24,11 @@ pub(crate) use super::mount_state::{
 };
 use super::mount_state::{
     ScanMemo, all_body_fingerprints, carried_body_fingerprints, certified_fingerprints,
-    message_body_fingerprint, mountable_turns, plan_new_sections_shape, scan_shape_key, scan_turns,
+    message_body_fingerprint, mountable_turns, mounted_ids_for_frame, plan_new_sections_shape,
+    scan_shape_key, scan_turns,
+};
+use super::section_html_cache::{
+    SectionHtmlCache, is_overlay_target, render_switches_key, section_cache_key,
 };
 
 /// 工具名 / 卡片名写在过程行内；不重复角色标签（对齐气泡）。
@@ -185,6 +189,7 @@ fn build_tui_transcript_html(
     messages: &[StoredMessage],
     ctx: &TuiRenderCtx<'_>,
     frozen: &[FoldStamp],
+    html_cache: &mut SectionHtmlCache,
 ) -> String {
     let turns = mountable_turns(
         messages,
@@ -193,6 +198,8 @@ fn build_tui_transcript_html(
         ctx.show_turn_context_inject,
     );
     if turns.is_empty() {
+        // 空 transcript 也是一次「这一轮没有回合」的结论：旧条目留着就是内存尾巴。
+        html_cache.retain_ids(std::iter::empty());
         return empty_transcript_html(ctx.locale);
     }
     let live_id = live_message_id(messages, ctx.overlay);
@@ -216,14 +223,33 @@ fn build_tui_transcript_html(
             html.push_str(summary_html);
         }
         let is_live = live_id.as_deref() == Some(message.id.as_str());
-        html.push_str(&turn_section_html(TurnSectionArgs {
-            message,
-            msg_idx,
-            is_live,
-            folded: folded_ids.contains(&message.id),
-            ctx,
-        }));
+        let folded = folded_ids.contains(&message.id);
+        // live / overlay 目标：每帧都在变，不进缓存（#741 ②，判定见 `is_overlay_target`）。
+        if is_live || is_overlay_target(message, ctx) {
+            html.push_str(&turn_section_html(TurnSectionArgs {
+                message,
+                msg_idx,
+                is_live,
+                folded,
+                ctx,
+            }));
+            continue;
+        }
+        // 非 live：内容指纹 + 变形键都对得上就直接复用上一帧的 HTML（省掉这次 Markdown 解析）。
+        let key = section_cache_key(message, msg_idx, folded, ctx);
+        let rendered = html_cache.get_or_render(&message.id, key, || {
+            turn_section_html(TurnSectionArgs {
+                message,
+                msg_idx,
+                is_live,
+                folded,
+                ctx,
+            })
+        });
+        html.push_str(&rendered);
     }
+    // 早先快照（别的会话 / 已删消息）的条目留着就是占着 HTML 内存 → 只留这一轮的。
+    html_cache.retain_ids(turns.iter().map(|(_, m)| m.id.as_str()));
     html
 }
 
@@ -259,6 +285,7 @@ fn full_rebuild_plan(
     turns: Vec<(usize, &StoredMessage)>,
     memo: ScanMemo,
     frozen: &[FoldStamp],
+    mut html_cache: SectionHtmlCache,
 ) -> TuiSyncPlan {
     let live_id = live_message_id(messages, ctx.overlay);
     let committed_key = memo.committed_key;
@@ -290,6 +317,8 @@ fn full_rebuild_plan(
     } else {
         stamps
     };
+    // #741 ②：逐回合 HTML 走跨帧缓存（非 live 且指纹没变的不重解析）。
+    let full_html = build_tui_transcript_html(messages, ctx, frozen, &mut html_cache);
     TuiSyncPlan {
         next: TuiMountState {
             session_id: ctx.session_id.to_string(),
@@ -303,8 +332,9 @@ fn full_rebuild_plan(
             // 全量重建把每个挂载回合的 body 都按当前内容重写了一遍 → 逐条认证。
             body_fingerprints: all_body_fingerprints(&turns),
             scan: Some(memo),
+            section_html_cache: Arc::new(html_cache),
         },
-        full_html: Some(build_tui_transcript_html(messages, ctx, frozen)),
+        full_html: Some(full_html),
         promote_id: None,
         append_sections: Vec::new(),
         insert_sections: Vec::new(),
@@ -312,19 +342,6 @@ fn full_rebuild_plan(
         refresh_actions: Vec::new(),
         live: None,
         fold_ops: Vec::new(),
-    }
-}
-
-/// 本帧的已挂载 id：`same_turn_ids` 时复用上一帧那份（`Arc` 共享），否则按 `turns` 重建（#741 ④）。
-fn mounted_ids_for_frame(
-    prev: &TuiMountState,
-    turns: &[(usize, &StoredMessage)],
-    same_ids: bool,
-) -> Arc<Vec<String>> {
-    if same_ids {
-        Arc::clone(&prev.mounted_ids)
-    } else {
-        Arc::new(turns.iter().map(|(_, m)| m.id.clone()).collect())
     }
 }
 
@@ -566,6 +583,8 @@ struct NextMountStateArgs<'a> {
     messages: &'a [StoredMessage],
     /// 已挂载 id（帧间 `Arc` 共享，见 `TuiMountState::mounted_ids`）。
     mounted_ids: Arc<Vec<String>>,
+    /// 全量重建的 section-HTML 缓存（#741 ②）；普通帧只 `Arc::clone` 上一帧那张。
+    section_html_cache: Arc<SectionHtmlCache>,
     live_id: Option<String>,
     committed_key: u64,
     live_chunks: Option<TuiBodyChunks>,
@@ -583,6 +602,7 @@ fn next_mount_state(args: NextMountStateArgs<'_>) -> TuiMountState {
         turns,
         messages,
         mounted_ids,
+        section_html_cache,
         live_id,
         committed_key,
         live_chunks,
@@ -611,6 +631,7 @@ fn next_mount_state(args: NextMountStateArgs<'_>) -> TuiMountState {
     TuiMountState {
         session_id: ctx.session_id.to_string(),
         mounted_ids,
+        section_html_cache,
         committed_key,
         live_id,
         live_body,
@@ -741,7 +762,15 @@ fn plan_tui_sync_inner(args: PlanTuiSyncArgs<'_>) -> TuiSyncPlan {
     let committed_key = memo.committed_key;
     let Some(mut prev) = prev else {
         crate::layout_debug_counters::note_full_rebuild("no_prev");
-        return full_rebuild_plan(messages, &ctx, turns, memo, &[]);
+        let switches = render_switches_key(&ctx);
+        return full_rebuild_plan(
+            messages,
+            &ctx,
+            turns,
+            memo,
+            &[],
+            SectionHtmlCache::empty(switches),
+        );
     };
     // 形状不认（换会话 / 水合向前插一页 / 消息被过滤 / 顺序错乱）→ 整段重建。
     // #741 ① 把「轮内插工具行」从这条里拿走了：那种形状现在只插那一节。
@@ -749,7 +778,10 @@ fn plan_tui_sync_inner(args: PlanTuiSyncArgs<'_>) -> TuiSyncPlan {
         new_turn_sections(&prev, &turns, session_id, live_id.as_deref(), &ctx)
     else {
         crate::layout_debug_counters::note_full_rebuild("shape");
-        return full_rebuild_plan(messages, &ctx, turns, memo, &prev.folded);
+        // #741 ②：同一组渲染开关就继承上一帧的 section-HTML 缓存（否则空表 = 全部重渲染）。
+        let switches = render_switches_key(&ctx);
+        let html_cache = SectionHtmlCache::seeded(&prev.section_html_cache, switches);
+        return full_rebuild_plan(messages, &ctx, turns, memo, &prev.folded, html_cache);
     };
     // live body chunks 只解析一次：plan_live_patch 与 next_mount_state 共用，
     // 流式每 token 省去一次对同一 live 消息的重复 markdown/块解析。
@@ -795,6 +827,7 @@ fn plan_tui_sync_inner(args: PlanTuiSyncArgs<'_>) -> TuiSyncPlan {
         turns: &turns,
         messages,
         mounted_ids,
+        section_html_cache: Arc::clone(&prev.section_html_cache),
         live_id: live_id.clone(),
         committed_key,
         live_chunks,

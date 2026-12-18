@@ -534,6 +534,9 @@ struct TranscriptViewState<'a> {
 fn folded_only_prev(mount_state: RwSignal<Option<TuiMountState>>) -> Option<TuiMountState> {
     mount_state.get_untracked().map(|s| TuiMountState {
         folded: s.folded,
+        // #741 ②：section-HTML 缓存不是形状的一部分，带上它强制重建才能命中
+        // （`Arc` 克隆，零拷贝；`default()` 的 switches=0 会让 `seeded` 永远给空表）。
+        section_html_cache: s.section_html_cache,
         ..TuiMountState::default()
     })
 }

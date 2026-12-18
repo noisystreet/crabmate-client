@@ -525,6 +525,8 @@ fn build_html_opts(
         },
         // 这一组用例只渲染单条消息（没有折叠段戳可沿用）。
         &[],
+        // 空缓存：这一组只关心「渲染成什么 HTML」，不走缓存命中。
+        &mut SectionHtmlCache::empty(0),
     )
 }
 

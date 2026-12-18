@@ -24,6 +24,7 @@ mod find_reveal;
 mod fold_sync;
 pub(super) mod line_markdown;
 mod mount_state;
+mod section_html_cache;
 pub(super) mod stream_dom_sync;
 pub(super) mod stream_view;
 mod thinking_block;
