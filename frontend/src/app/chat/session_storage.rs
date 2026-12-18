@@ -141,7 +141,8 @@ pub fn wire_persist_chat_sessions(
         if !initialized.get() {
             return;
         }
-        let _ = sessions.get();
+        // 只建立依赖、不要值：`get()` 会克隆整份会话表（全部消息正文），`.with` 不克隆（#741 ③）。
+        sessions.with(|_| ());
         let _ = active_id.get();
         let _ = stream_overlay_revision.get();
         let ctr = debounce_tick.get_value();

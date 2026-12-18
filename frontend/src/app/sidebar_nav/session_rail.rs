@@ -4,12 +4,11 @@ use crate::a11y::{aria_current_true_or_false, context_menu_keydown_anchor};
 use crate::app::session::ops::{SessionContextAnchor, switch_active_session_after_composer_flush};
 use crate::app::session::search::{
     MESSAGE_SEARCH_MAX_HITS, MessageSearchHit, collect_message_search_hits, normalize_search_query,
-    session_title_matches,
+    session_title_text_matches,
 };
-use crate::app::session::sort::sorted_sessions_clone;
+use crate::app::session::sort::{SessionRow, sorted_session_rows};
 use crate::chat_session_state::ChatSessionSignals;
 use crate::i18n;
-use crate::storage::ChatSession;
 
 /// 侧栏会话列表滚动区内共享信号（缩短 [`nav_rail_session_scroll_inner`] 形参列表）。
 #[derive(Clone, Copy)]
@@ -77,10 +76,13 @@ pub(super) fn nav_rail_session_scroll_inner(s: NavRailSessionScrollSignals) -> i
         } else {
             String::new()
         };
-        let v: Vec<ChatSession> = sorted_sessions_clone(&sessions.get())
-            .into_iter()
-            .filter(|s| session_title_matches(s, &needle))
-            .collect();
+        // 只取展示行（id / title / 计数 / 时间 / 两个布尔）：以前 `sessions.get()` +
+        // `sorted_sessions_clone` 克隆的是带全部消息正文的 `Vec<ChatSession>`（#741 ⑥）。
+        let v: Vec<SessionRow> = sessions.with(|list| {
+            let mut rows = sorted_session_rows(list);
+            rows.retain(|row| session_title_text_matches(&row.title, &needle));
+            rows
+        });
         let hits = if msg_needle.is_empty() {
             Vec::new()
         } else {
@@ -273,7 +275,7 @@ fn nav_session_row_inner(
     }
 }
 
-fn nav_session_row_button(s: ChatSession, nav: NavRailHitRowNavSignals) -> impl IntoView {
+fn nav_session_row_button(s: SessionRow, nav: NavRailHitRowNavSignals) -> impl IntoView {
     use std::rc::Rc;
 
     use super::session_row_press::{build_session_row_press_handlers, session_row_item_class};
@@ -297,7 +299,7 @@ fn nav_session_row_button(s: ChatSession, nav: NavRailHitRowNavSignals) -> impl 
     let session_id_aria = s.id.clone();
     let title = s.title.clone();
     let title_aria = title.clone();
-    let n = s.messages.len();
+    let n = s.message_count;
     let is_pinned = s.pinned;
     let is_starred = s.starred;
 

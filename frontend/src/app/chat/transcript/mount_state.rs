@@ -12,6 +12,7 @@ use std::collections::HashMap;
 use std::collections::HashSet;
 use std::collections::hash_map::DefaultHasher;
 use std::hash::{Hash, Hasher};
+use std::sync::Arc;
 
 use super::body_parse_cache::TuiBodyParseCache;
 use super::fold_sync::{FoldOp, FoldStamp};
@@ -25,7 +26,9 @@ use crate::visible_messages::tui_should_render_message;
 pub(crate) struct TuiMountState {
     pub session_id: String,
     /// 已挂载回合 id（顺序与 DOM 一致）。
-    pub mounted_ids: Vec<String>,
+    ///
+    /// `Arc` 共享：帧之间 id 没变就直接复用上一帧这份（否则每帧 clone N 个 `String`，#741 ④）。
+    pub mounted_ids: Arc<Vec<String>>,
     pub committed_key: u64,
     pub live_id: Option<String>,
     pub live_body: Option<TuiBodyChunks>,
@@ -101,7 +104,8 @@ pub(crate) struct ScanMemo {
     /// [`scan_shape_key`] 的结果。
     pub key: u64,
     /// 可挂载回合的原始下标（`mounted_ids` 与 `mounted_turns` 的来源）。
-    pub indices: Vec<usize>,
+    /// `Arc` 共享：形状键命中时整份 `ScanMemo` 的 clone 只多一个引用计数（#741 ④）。
+    pub indices: Arc<Vec<usize>>,
     /// 非 live 消息的提交指纹（`committed_fingerprint` 的结果）。
     pub committed_key: u64,
 }
@@ -279,23 +283,34 @@ pub(crate) fn all_body_fingerprints(turns: &[(usize, &StoredMessage)]) -> Vec<Op
 /// 「本帧被 `new_turn_sections` 渲染（追加到末尾 或 插进中间）」。
 ///
 /// #712：帧与帧之间不再「全列认账」—— 只有指纹对得上的回合才继承上一帧的认证。
+///
+/// #741 ④：实现按这条子序列**顺次扫**（不建 HashMap / HashSet）。代价是前提一旦被破坏会
+/// **静默错配**（`j` 不前进 → 后面的回合拿到错位的上一帧指纹），不是「按 id 查不到就当新行」；
+/// 要改调用顺序，先看 [`plan_new_sections_shape`] 的保证还在不在。
 pub(crate) fn carried_body_fingerprints(
     prev: &TuiMountState,
     turns: &[(usize, &StoredMessage)],
 ) -> Vec<Option<u64>> {
-    let certified = certified_fingerprints(prev);
-    let mounted: HashSet<&str> = prev.mounted_ids.iter().map(String::as_str).collect();
-    turns
-        .iter()
-        .map(|(_, m)| {
-            let fp = message_body_fingerprint(m);
-            match certified.get(m.id.as_str()) {
-                Some(prev_fp) if *prev_fp == fp => Some(fp),
-                None if !mounted.contains(m.id.as_str()) => Some(fp),
+    // `prev.mounted_ids` 是 `turns` 的子序列（形状判定 `plan_new_sections_shape` 已保证）：
+    // 顺次走一遍即可 —— 不必每帧建 HashMap（id → 指纹）+ HashSet（已挂载 id）再逐条查（#741 ④）。
+    let mut out: Vec<Option<u64>> = Vec::with_capacity(turns.len());
+    let mut j = 0usize;
+    for (_, m) in turns {
+        let fp = message_body_fingerprint(m);
+        if j < prev.mounted_ids.len() && prev.mounted_ids[j] == m.id {
+            // 上一帧挂载过：只有指纹对得上才继承认证。
+            let prev_fp = prev.body_fingerprints.get(j).copied().flatten();
+            out.push(match prev_fp {
+                Some(prev_fp) if prev_fp == fp => Some(fp),
                 _ => None,
-            }
-        })
-        .collect()
+            });
+            j += 1;
+        } else {
+            // 不在上一帧的已挂载集合里 → 本帧新增的 section（就是按当前内容渲染的）→ 认证。
+            out.push(Some(fp));
+        }
+    }
+    out
 }
 
 /// 帧扫描（#712）：形状键命中上一帧缓存就复用，不再逐消息跑 `tui_should_render_message`
@@ -323,7 +338,7 @@ pub(crate) fn scan_turns(
     ScanMemo {
         key,
         committed_key: committed_fingerprint(&turns, live_id),
-        indices: turns.iter().map(|(idx, _)| *idx).collect(),
+        indices: Arc::new(turns.iter().map(|(idx, _)| *idx).collect()),
     }
 }
 
