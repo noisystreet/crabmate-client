@@ -1,6 +1,6 @@
 //! 流式活跃行：只渲染**已成对**的行内标记，半截保持转义字面量。
 
-use super::autolink::http_url_end_at;
+use super::autolink::{http_url_end_at, scheme_len_at};
 
 fn push_escaped_char(out: &mut String, c: char) {
     match c {
@@ -141,9 +141,9 @@ fn is_safe_stream_href(url: &str) -> bool {
     if url.is_empty() || url.contains(|c: char| c.is_whitespace() || matches!(c, '"' | '<' | '>')) {
         return false;
     }
-    let b = url.as_bytes();
-    (b.len() > 8 && b[..8].eq_ignore_ascii_case(b"https://"))
-        || (b.len() > 7 && b[..7].eq_ignore_ascii_case(b"http://"))
+    // scheme 之后还得有地址本体：`https://` 自身不是地址。scheme 判定单源在共享层
+    // （#737 ①），这里不再自己比一遍 `https://` / `http://` 前缀。
+    scheme_len_at(url, 0).is_some_and(|len| url.len() > len)
 }
 
 fn push_md_link(out: &mut String, label: &str, url: &str) {

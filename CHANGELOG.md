@@ -59,6 +59,8 @@ On release: move `[Unreleased]` entries into a new version section and tag (e.g.
 
 ### Changed
 
+- **Bare URLs are cut by one shared rule, so Desktop and TUI open the same link.**
+
 - **TUI tool rows lead with the human-readable tool name, as Desktop does.**
 
 - **TUI tool rows now take tool-card's compact text; a stray separator after a title is dropped.**

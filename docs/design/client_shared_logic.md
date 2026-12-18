@@ -2,6 +2,7 @@
 
 > **状态**：S1–S4 **已落地**；hash 交接键名、S5 health JSON 子集、**斜杠名字表**、**端点路径常量（`paths`）**、**通用 HTTP 错误文案（`messages`）** 均已落地；**S6（SSE / AG-UI 纯解析下沉）S6a–S6e 已落地**（S6a `prompt_tokens`、S6b `sse_dispatch`、S6c `ag_ui_parser`、S6d TUI 分类器适配器、S6e 帧切分，见 §4.11 / §6）；**S7a（chat body 可选块取值规则）已落地**（见 §4.12 / §6）；**S11（上下文用量口径）已落地**（见 §4.15）；**S12（权限等级词表）已落地**（仅词表与路径构造，见 §4.9 / §4.16）；**跨端键位表 `keymap`（#649）已落地**（意图 / 分组 / 端 / 键位，见 §3 与 §12）  
 > **消息卡片内容口径 `message_card`（#727 P0+P1）已落地**（工具结局词表 / 过程段读数，见 §4.21）；**P3 详情同源（#733）已落地**（`tool_detail_text` 出口 + diff 段着色 + 回放 `/detail`）  
+> **裸 URL 边界判定 `autolink`（#737 ①）已落地**：Desktop 的 pulldown 事件改写 / 流式行内渲染与 TUI 的 md 行内字符流接同一份扫描（见 §4.23）  
 > **范围**：`frontend`（WASM）、`crabmate-connect`（Desktop/Android 壳）、`crabmate-tui`（远程终端）之间的重复逻辑（原 `crabmate-tui-core` 已并入 `crabmate-tui` `src/serve/`，见 §2 注记）  
 > **关联**：[remote_cli_tui.md](./remote_cli_tui.md)、[tauri_gui_mvp_design.md](./tauri_gui_mvp_design.md)、[contract_pin.md](./contract_pin.md)、产品面对照 [client_capability_matrix.md](./client_capability_matrix.md)；Server [`client_shell_split.md`](https://github.com/noisystreet/CrabMate/blob/main/docs/design/client_shell_split.md)
 
@@ -165,6 +166,7 @@ frontend/                # wasm fetch 适配器 + UI；S1–S4 已用 client-api
 | `context_axis`（S11） | 上下文用量口径：`ContextAxis`（`used` / `fixed` / `raw_cap` / `baseline_estimate`）、固定开销拆分、`ContextUsedWatermark`（滚动水位 + 压缩回落）、紧凑 token 文本、告警阈值 |
 | `permission`（S12） | 五档权限等级线格式词表（`LEVELS`）、默认档（`DEFAULT_LEVEL`）、钳制展示顺序（`CLAMP_ORDER`）与 `normalize_level` 归一；**不含**任何等级比较 / 钳制规则（判定在 serve） |
 | `keymap`（#649） | 跨端快捷键的**键位契约**：`Intent`（动作）/ `Scope`（在哪儿按，含「列表焦点」）/ `Surface`（哪些端）/ `Chord`（归一化键位，精确匹配修饰键）与 `BINDINGS` 表、`lookup` / `bindings_for`；**不含**事件类型（crossterm / `web-sys`）与措辞（各端自备 i18n），见 §12 |
+| `autolink`（#737 ①） | 裸 `http(s)://` 地址的**字节区间**（`next_http_url` / `http_url_end_at` / `scheme_len_at`）：链前门、host 首字符、黑名单停用符（含全角）、括号深度配平、尾随标点按配平剥；**不含**事件改写与渲染（Desktop pulldown 事件层 / TUI `PartChars` 留端），见 §4.23 |
 
 ---
 
@@ -605,6 +607,47 @@ TUI 工具行的标签与说明之间用 `: `（`✓ 读取文件: a.rs`），�
 注：§4.16 的表格原先把两端都记成「没接」，与同节状态段及代码（`permission_chip.rs` 的 `normalize_level` / `perm_display_with`、
 `tui_mode/worker_jobs.rs` 的 `PermissionView`）矛盾；已按实测改写。
 
+### 4.23 裸 URL 边界判定（`autolink`，#737 ① 已落地）
+
+Desktop（`frontend/src/markdown/autolink.rs`）与 TUI（`crates/crabmate-tui/src/tui_mode/md/links.rs`）各写一份
+「在正文里找 http(s) 地址 + 剥尾随标点」。**同一段回答里的同一个链接**，两端判出的区间不同、且都不报错 ——
+一端点得开、一端点不开。P0 先把差异并排对出来，P1 把扫描下沉到 `crabmate-client-api::autolink`。
+
+**分层判决**：**边界判定共享、事件层与渲染留端**。共享层只给字节区间（`next_http_url` / `http_url_end_at` /
+`scheme_len_at`）；Desktop 留 pulldown 事件改写（`rewrite_events` → `Tag::Link { link_type: Autolink }`）与
+流式行内渲染，TUI 留 `PartChars` / `LinkSeg` / `wrap_styled_rows` / `remap_links`（终端专属）。
+
+**统一前 vs 统一后**：
+
+| 维度 | 统一前 Desktop | 统一前 TUI | 统一后（本次口径） |
+|------|----------------|------------|--------------------|
+| 链前边界 | 前一字符须非 ASCII 字母数字且非 `_` | 无此门 | 取 Desktop：`xhttps://x` 不算地址 |
+| host 首字符 | 须字母数字 / `[` / 非 ASCII 停用符 | 无检查 | 取 Desktop：`https://(a)` 之类按普通文本 |
+| 地址体 | **白名单**（ASCII punct 表里没有 `{` `}`） | **黑名单**（停用符表，放行 `{` `}`） | 取 TUI：`…/{id}` 是完整地址 |
+| 括号 | 只按**计数**剥尾部 | 扫描时**深度配平** | 取 TUI：`…/a)b` 截到 `a` |
+| `]` / `}` 尾部 | 不配平才剥 | 无条件剥 | 取 Desktop：`…/a[1]` 保留完整 |
+| 全角停用符 | 11 个（`…` `—` `（` 会吃进地址） | 23 个（并集） | 取 TUI 全集 |
+| `'` | 收进地址体 | 停用符 | 取 TUI：`foo('https://x')` 的地址不带引号 |
+
+**口径（本次拍板）**：逐行取更严的一侧，**两端都不再保留例外** —— 所以**两端的行为都有变化**：
+
+- TUI：`…/a[1]`、`…/{id}` 不再被剁（尾部 `]` / `}` 改按配平剥）；`xhttps://…` 不再算地址（补链前门）；
+  补 host 首字符门（`https://(a)` 之类按普通文本）；`'` 原本就是停用符，无变化。
+- Desktop：`'` 不再进地址（原白名单里有）；`{` `}` 现在留在地址里；全角停用符 11 → 23 个
+  （新增 `（` `【` `「` `『` `《` `》` `〈` `〉` `…` `—` `～` `·` 共 12 个现在截断地址）；地址**中间**配不平的 `)` 现在截断（原先只剥尾部）。
+
+**文件**：`crates/crabmate-client-api/src/autolink.rs`（+20 条用例）。消费者：`frontend/src/markdown/autolink.rs`
+（`pub(super) use` 转发）、`frontend/src/markdown/stream_inline.rs`（href 的 scheme 校验改吃 `scheme_len_at`）、
+`crates/crabmate-tui/src/tui_mode/md/links.rs`（`find_url` 只剩转调）。
+
+**验收（按字面能跑）**：
+
+```bash
+grep -rn "fn url_end\|fn scan_url_end\|fn is_url_stop\|fn trim_trailing_punct\|fn scheme_len_at\|fn next_http_url" frontend/src crates
+```
+
+只剩 `crates/crabmate-client-api/src/autolink.rs` 一处。
+
 ## 5. 明确不共享
 
 | 类别 | 原因 | 代表 |
@@ -647,7 +690,7 @@ TUI 工具行的标签与说明之间用 `: `（`✓ 读取文件: a.rs`），�
 | **S13** ✅ | `session_mode`：`SESSION_MODES` + `is_known_mode` 下沉；Web 七处内联 `matches!` 与 TUI 两处（常量 + CLI 校验）改共享 | client-api 新增 2 单测；frontend 762 / tui 1165 全绿；字面量零残留 |
 | **S14** ✅ | `slash_render`：`SkillRow` + `skill_lines` 下沉（`/skills` 抬头 / 条目 / 空描述 / 截断尾行 / 条数上限） | 5 个单测；TUI `cmd_skills` 与 Web `handle_skills` 同源；空态文案仍留端 |
 | **S15** ✅ | `turn_lifecycle`：单轮流式生命周期归约 + 四个 busy 谓词下沉（Web 接入、TUI 只留接入点）；`make_stream_turn_busy_memo` 归一两处手写 memo | 8 个测试随迁通过；client-api 289 → 297；frontend `wasm32` clippy；`check-boundaries.sh` ok |
-
+| **#737 ①** ✅ | `autolink`：裸 http(s) 地址边界判定下沉（`next_http_url` / `http_url_end_at` / `scheme_len_at`），两端删本地扫描 | 19 条共享用例；grep 只剩共享一处；`client-api` 475 / `frontend` 1011 / `tui` 1520 全绿 |
 **建议开工顺序**：S0 → S1–S4 → S5a / S5 health → S5 slash / paths / messages（均已完成）→ **S6a → S6b → S6c → S6d**（均已完成；S6e 亦已落地，见 §4.22）→ **S7a**（已完成）→ **S8 / S9 / S10**（均已完成）→ S7b（需先拍板）→ **S15**（`turn_lifecycle` 归约，已完成，见 §4.19）。
 
 每步独立小 PR，均**不新增 crate**、不动 `scripts/rust-pkg-dirs.txt`；每步以 `make check`（含 frontend `wasm32` clippy）+ `make test` 收口。
