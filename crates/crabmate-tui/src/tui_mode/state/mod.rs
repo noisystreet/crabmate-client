@@ -240,6 +240,8 @@ pub struct LogLine {
     /// 用户用 `/fold` 显式展开过（issue #369）：后续自动折叠不再碰它。
     /// 没有这一位，展开的内容会在下一轮结束时被重新折回去 —— 用户意图被静默覆盖。
     sticky_visible: bool,
+    /// 中途答案（工具之前流出的助手正文，= Desktop 的 `turn-commentary-*` 行）：折叠时按过程行处理。
+    commentary: bool,
     /// 过程摘要行（`LineKind::Process`）的成员是否处于展开态：`false` = 折叠（`▸ `），
     /// `true` = 展开（`▾ `）。只对这一种行有意义；其它行恒为 `false`。
     ///
@@ -261,6 +263,7 @@ impl LogLine {
             collapsed,
             // 非工具行没有状态可言；工具行由 `tool_start` 换成 `Running`。
             tool_state: ToolOutcome::Unknown,
+            commentary: false,
             hidden: false,
             sticky_visible: false,
             run_open: false,
@@ -341,6 +344,16 @@ impl LogLine {
             self.text = text.to_string();
             self.touch();
         }
+    }
+
+    #[must_use]
+    pub(crate) fn is_commentary(&self) -> bool {
+        self.commentary
+    }
+    /// 标成中途答案（只由 `tools::mark_commentary_before_tools` 调；版本跟着换，body 缓存才不给旧行）。
+    fn mark_commentary(&mut self) {
+        self.commentary = true;
+        self.touch();
     }
 
     /// 折叠态变化（没变就不动版本，免得白白让缓存重建）。

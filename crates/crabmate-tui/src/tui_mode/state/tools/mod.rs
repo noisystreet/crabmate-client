@@ -42,7 +42,23 @@ impl UiState {
         if !tool_call_id.is_empty() {
             self.tool_pending.insert(tool_call_id.to_string(), idx);
         }
+        self.mark_commentary_before_tools();
         self.search_on_line_added();
+    }
+
+    /// 工具行一出现，就把**本轮**在它之前流出的助手正文标成「中途答案」。
+    ///
+    /// 与 Desktop 的 `turn-commentary-*` 行同义（`is_process_row` 也把它算过程行）：模型在
+    /// 工具之前说的那段话属于执行过程，折叠时与思考 / 工具一起收进摘要；工具之后的正文才是
+    /// 终答。本轮边界 = 最后一条 `User` 行（同 Desktop 的 `current_turn_start`）。
+    fn mark_commentary_before_tools(&mut self) {
+        for line in self.lines.iter_mut().rev() {
+            match line.kind() {
+                LineKind::User => break,
+                LineKind::Assistant => line.mark_commentary(),
+                _ => {}
+            }
+        }
     }
 
     /// 工具结果：更新对应摘要行（note 与工具名重复时省略前缀，如 `✓ read file: hello.cpp`）；
@@ -82,6 +98,7 @@ impl UiState {
                     false,
                     ToolOutcome::from_ok(ok),
                 ));
+                self.mark_commentary_before_tools();
                 self.search_on_line_added();
                 self.lines.len() - 1
             }

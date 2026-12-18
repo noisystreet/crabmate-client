@@ -33,10 +33,11 @@ const MIN_RUN: usize = MIN_PROCESS_RUN;
 
 /// 是否是「执行过程」行（可被折叠）。
 ///
-/// 只认这两种：`Assistant` 是答案、`System` 是错误与中断提示，折掉就等于丢结果；
-/// `User` 与 `Process` 自然不在内。
-fn is_process(kind: LineKind) -> bool {
-    matches!(kind, LineKind::Thinking | LineKind::Tool)
+/// 三种：`Thinking` / `Tool`，以及**中途答案**（`LogLine::is_commentary`：工具之前流出的助手
+/// 正文）—— 与 Desktop `is_process_row` 同口径（think 行 / commentary 行 / 工具行都算过程行）。
+/// `Assistant` 的终答与 `System` 行永不折叠（`User` 与 `Process` 自然不在内）：折掉就是丢结果。
+fn is_process(line: &LogLine) -> bool {
+    matches!(line.kind(), LineKind::Thinking | LineKind::Tool) || line.is_commentary()
 }
 
 /// 折叠插入摘要行之后，一个**旧**逻辑行下标落到哪里。
@@ -211,7 +212,7 @@ impl UiState {
         let start = idx + 1;
         let mut end = start;
         while let Some(line) = self.lines.get(end) {
-            let member = is_process(line.kind()) && (line.is_hidden() || line.is_sticky());
+            let member = is_process(line) && (line.is_hidden() || line.is_sticky());
             if !member {
                 break;
             }
@@ -446,9 +447,9 @@ impl UiState {
 
     /// 一段执行过程的收尾词 —— **按段内事实**判，而不是按整轮状态一刀切。
     ///
-    /// 一轮里可能有几段（模型的中途答案会把过程行断开），而取消只打断最后那一段。
-    /// 以前把整轮的 `cancelled` 贴到每一段上，于是「工具全 ✓、答案也给了」的段也
-    /// 写着「已取消」—— 展开一看全是绿的，摘要却在说取消。
+    /// 一轮现在通常只有一段（中途答案已算过程行、不再把段断开，与 Desktop 的
+    /// `turn-commentary-*` 对齐），但仍按段内事实判：`any_running` 只在该段里还有在跑的
+    /// 工具时成立，整轮的 `cancelled` 因此不会被贴到「工具全 ✓」的段上。
     ///
     /// **判定本身在共享层**（`crabmate_client_api::message_card::process_run_tail`，
     /// issue #727）：Desktop 的过程段摘要吃同一份规则。这里只做两件事 —— 把 TUI 拿得到的
@@ -504,7 +505,7 @@ impl UiState {
     fn is_open_process(&self, i: usize) -> bool {
         self.lines
             .get(i)
-            .is_some_and(|l| is_process(l.kind()) && !l.is_hidden() && !l.is_sticky())
+            .is_some_and(|l| is_process(l) && !l.is_hidden() && !l.is_sticky())
     }
 
     /// 一段的摘要文本（前缀 `▸ ` 由 `prefix::kind_prefix` 给，这里不重复）。

@@ -669,7 +669,7 @@ TUI `crates/crabmate-tui/src/tui_mode/state/fold/mod.rs`（555 行；就地打 `
 
 | 维度 | Desktop（`transcript_fold.rs`） | TUI（`state/fold/`） | 判决 |
 |------|--------------------------------|----------------------|------|
-| 段切分谓词 | `is_process_row(&StoredMessage)`：`is_tool` 优先 → true；`role ∈ {user, system}` → false；否则 id 前缀 `turn-think-` / `turn-commentary-` 或 `state == CommentaryBeforeTools` | `is_process(kind: LineKind)`：`Thinking` / `Tool` | **不抽**（输入端是两种数据模型） |
+| 段切分谓词 | `is_process_row(&StoredMessage)`：`is_tool` 优先 → true；`role ∈ {user, system}` → false；否则 id 前缀 `turn-think-` / `turn-commentary-` 或 `state == CommentaryBeforeTools` | `is_process(&LogLine)`：`Thinking` / `Tool` / **中途答案**（`LogLine::is_commentary`：工具行一出现就把本轮在它之前的 `Assistant` 行标上） | **不抽**（输入端是两种数据模型）；2026-12-18 把 TUI 的中途答案也认成过程行（下注） |
 | 阈值 | `MIN_RUN = 2` | `MIN_RUN = 2` | **已抽**：`message_card::MIN_PROCESS_RUN`（P1） |
 | 段键 | `{first_id}#{occurrence}`（`fold_run_key`），`occurrence` 按**全部**过程段计数（模型会跨回合复用 `tool_call_id`） | 无段键：段是行下标区间，展开态靠成员行的 `sticky` 位 | **不抽**（TUI 没有 DOM，不需要稳定键） |
 | 折不折的例外 | 段长 < 2，或**段内还有 Loading 行** → 整段不折 | 段长 < 2；已折过（`hidden`）、用户展开过（`sticky`）的行不算 | 见下「刻意差异」 |
@@ -679,6 +679,13 @@ TUI `crates/crabmate-tui/src/tui_mode/state/fold/mod.rs`（555 行；就地打 `
 | 收尾词 | `process_run_tail(&SegmentFacts)` | 同一份 | 已共享（#727） |
 | 读数形状 | `ProcessRunSummary::shape()`（= `ProcessRunShape::of`） | `ProcessRunShape::of(steps, tools)` | **已抽**（P1，见下） |
 | 用户展开过的段 | `expanded: HashSet<段键>`；命中的段仍留在计划里但 `folded = false`；刷新后工具行 id 被改写 → 键变 → 展开态失效（#691 非目标） | `sticky_visible`（成员）+ `run_open`（摘要行）；`/fold` toggle；切会话 / 回放失效 | 语义一致、载体不同 → 不抽 |
+
+> **2026-12-18 对齐（#741 后的补）**：TUI 的「哪一行算过程行」补上了**中途答案** ——
+> `state/tools::mark_commentary_before_tools` 在工具行出现时把本轮在它之前的 `Assistant` 行标成
+> `commentary`，`fold::is_process` 认它，与 Desktop `is_process_row` 的 commentary 支
+> （`turn-commentary-*` / `CommentaryBeforeTools`）同口径。此前 TUI 只认 `Thinking` / `Tool`：
+> 中途答案会把一段过程行**切成两段**（还可能留下长度 1 的孤儿 think 不折），与 Desktop 的
+> 「一轮一段」不一致。段切分谓词本身仍**不抽**（输入端是两种数据模型）。
 
 **刻意差异（不是欠账）**：**「段内还有 Loading 整段不折」只有 Desktop 有**。TUI 有 `fold_after_turn` 这个
 明确触发点，运行中的段不会被看到；Desktop 没有「轮」的数据结构，只能用「段内没有 Loading 行」近似，
