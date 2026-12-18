@@ -5,6 +5,7 @@
 > **裸 URL 边界判定 `autolink`（#737 ①）已落地**：Desktop 的 pulldown 事件改写 / 流式行内渲染与 TUI 的 md 行内字符流接同一份扫描（见 §4.23）  
 > **过程段折叠（#737 ②）P0 对照表已落**（§4.24；P1 只抽阈值与形状）；**思考模式 S7b（#737 ⑤）已定权威口径**（契约三态，共享 `llm_thinking_mode_for_chat_body`）  
 > **工具卡输入搬运（#737 ③）已落地**：`crabmate_client_api::tool_card_input`（方向 `client-api → tool-card`，见 §4.25）  
+> **请求错误带结构化 status（`ApiHttpError`，#746）已落地**：`http_error_status_code` 括号反解删除，dir/file 回退链读字段（前端内部，未共享，见 §4.26）  
 > **范围**：`frontend`（WASM）、`crabmate-connect`（Desktop/Android 壳）、`crabmate-tui`（远程终端）之间的重复逻辑（原 `crabmate-tui-core` 已并入 `crabmate-tui` `src/serve/`，见 §2 注记）  
 > **关联**：[remote_cli_tui.md](./remote_cli_tui.md)、[tauri_gui_mvp_design.md](./tauri_gui_mvp_design.md)、[contract_pin.md](./contract_pin.md)、产品面对照 [client_capability_matrix.md](./client_capability_matrix.md)；Server [`client_shell_split.md`](https://github.com/noisystreet/CrabMate/blob/main/docs/design/client_shell_split.md)
 
@@ -286,7 +287,7 @@ insert 首词必须是 `Head::as_str()`、三处差异逐条钉住（顺带钉 `
 
 共享：`messages::http_error_text`（body `error` → `message`，trim 后非空才采用）+ `messages::http_error_message`（→ `HTTP {status}` 兜底）。消费方：frontend `http.rs`（`http_error_detail_from_body`）、`http_workspace_clone.rs`、`http_workspace_projects.rs`、`session_store.rs`（原 message 优先统一为 error 优先）。
 
-留端（display 层差异）：code + `request_id` 拼装与 240 字符截断（frontend `http.rs`）、clone 的 `{code}: … (HTTP {status})` 包装、i18n 前缀与 401/403 特判文案（connect `probe.rs`、frontend `user_data.rs`）、tui `serve/error.rs` 的类型化 `thiserror` Display。`http_error_status_code` 的括号反解状态码模式暂保留（消除需错误携带结构化 status，改动面大，另行处理）。
+留端（display 层差异）：code + `request_id` 拼装与 240 字符截断（frontend `http.rs`）、clone 的 `{code}: … (HTTP {status})` 包装、i18n 前缀与 401/403 特判文案（connect `probe.rs`、frontend `user_data.rs`）、tui `serve/error.rs` 的类型化 `thiserror` Display。`http_error_status_code` 的括号反解已删除（#746：错误改携带结构化 status，见 §4.26）。
 
 ### 4.11 SSE / AG-UI 纯解析（S6，S6a / S6b / S6c / S6d / S6e 已落地）
 
@@ -613,7 +614,7 @@ TUI 工具行的标签与说明之间用 `: `（`✓ 读取文件: a.rs`），�
 | §4.2 GitHub token 头名 | `auth::HEADER_GITHUB_TOKEN` + `github_token_header_value`（`lib.rs` re-export） | frontend：`api/browser.rs` 的 `auth_headers` 拼头，token 走壳钥匙串槽 `github` | TUI 整仓零引用；`crabmate-connect` 的 `probe.rs` 只带 Bearer | 常量已单源；TUI 接线属功能新增，未排期 |
 | S6e SSE 帧切分 | `sse_frame`：`next_sse_block` / `next_sse_block_raw` / `flush_sse_tail` / `process_sse_buffer_step` / `SseFrameKind` / `SseBufferProgress` / `SseBlock` | frontend：`api/chat_stream/sse_frame.rs` 转发全部；TUI：`serve/chat_stream.rs` 用 `next_sse_block` / `flush_sse_tail` / `SseBlock` | 无欠账；只有 `SseFrameKind` / `SseBufferProgress` 没有 TUI 消费者（TUI 只切块，不按帧类型分派） | 已落地；§6 那行原写「可选，缓做」，已按现状改 ✅ |
 | S7b `llm_thinking_mode` | `chat_body::llm_thinking_mode_for_chat_body`（#737 ⑤） | frontend：`api/client_llm_storage.rs` 的 `client_llm_json_for_chat_body` 改吃共享规则（mem 已归一为 `on` / `off`，故恒有值） | TUI：`serve/chat_stream.rs` 的 `client_llm_json` 改吃同一规则（`server` / 空 / 未知 → 省略键） | **已定权威口径**：契约三态（`on` / `off` 显式、`server` 与省略 = 跟随服务端）；剩余「Desktop 不提供第三态」是 UI 能力差异 |
-| S7c 错误里的结构化 status | 无：`http_error_status_code` 仍是 `frontend/src/api/http.rs` 的私有 fn | —（只有 frontend 一处） | 未下沉 | 可选、低优先；前提是错误先携带结构化 status，不是文档活 |
+| S7c 错误里的结构化 status | `api/http_error.rs` 的 `ApiHttpError`（#746）：`status` 留在错误值里，`route_unavailable()` / `create_directory_unsupported()` 读字段 | frontend：`api/http.rs` 的 dir/file 回退链（读 `status` 字段）；`http_scoped` 四个入口吐 `ApiHttpError` | 无（`http_error_status_code` 已删） | **已落地，但不共享**：4 个消费点全在 `http.rs`，TUI 零对应代码 —— 下沉 `client-api` 只是挪位置（§4.26） |
 
 注：§4.16 的表格原先把两端都记成「没接」，与同节状态段及代码（`permission_chip.rs` 的 `normalize_level` / `perm_display_with`、
 `tui_mode/worker_jobs.rs` 的 `PermissionView`）矛盾；已按实测改写。
@@ -724,6 +725,28 @@ TUI 的 `tool_row.rs`（`pub(crate) use` 转出旧名 `card_input_from_result`�
 
 **没抽的部分**：文案与渲染（`tool_card_compact_text` / `tool_detail_text` 本就在 tool-card 里，#731 / #733）。
 
+### 4.26 请求错误携带结构化 HTTP status（`ApiHttpError`，#746 已落地）
+
+`frontend/src/api/http.rs` 的 `http_error_status_code(err: &str)` 从回显文案里 `(` … `)` 反解状态码 ——
+文案是给人看的（i18n 组装、detail 自己还可能带括号），反解只是「status 被丢掉了」的后遗症。
+`/workspace/dir` 与 `/workspace/file` 那条回退链（404/405 → `create_directory` → `.gitkeep`）靠它分流。
+
+**判决：不是共享欠账。** 4 个消费点全在 `http.rs` 内部，TUI 侧零对应代码（没有 workspace dir 创建路径）——
+下沉 `crabmate-client-api` 只是挪位置，不满足 #737 的准入标准（「抽完能删掉一份」）。
+
+| 项 | 落点 |
+|----|------|
+| 错误值 | `api/http_error.rs` 的 `ApiHttpError { status: Option<u16>, message }`；`None` = 传输层失败 / JSON 解析失败 / 200 带业务 `error` 字段 |
+| 分流谓词 | `route_unavailable()`（`Some(404 \| 405)`）、`create_directory_unsupported()`（`422` + 文案含 `create_directory` —— 字段名只能读文案，422 的 detail 是 serve 自由文本） |
+| 到 UI 边界 | `From<ApiHttpError> for String` 取 `message`：公开签名仍 `Result<_, String>`，文案逐字符不变 |
+| 取 status 的入口 | `http_scoped` 四个既有入口（`fetch_json*`）与 `do_fetch_json` 直接吐 `ApiHttpError`：`?` 落到 `Result<_, String>` 时经 `From` 取文案，尾部表达式用 `ui(...)`（`api/http_error.rs`）—— **没有新增零参 `ACTIVE` 读者**（`active_scope` 预算仍 2：新增一个零参入口就是 ratchet 违规，所以改的是既有入口的返回类型） |
+
+4 条 host 用例钉住：`500` 的响应不因文案里有括号数字被当成别的状态（旧反解真正会错的是**业务 `error`
+串**——200 带 `error`、没有状态码前缀——里自带的括号数字：`目录已存在 (405)` 会被 parse 成 405 → 静默换路）；
+404/405 之外不算路由不可用；
+「422 但文案没提字段」与「文案提了字段但状态码不是 422」都不算旧后端不认 `create_directory`；
+`String::from` 取到的就是渲染后的文案。
+
 ## 5. 明确不共享
 
 | 类别 | 原因 | 代表 |
@@ -760,7 +783,7 @@ TUI 的 `tool_row.rs`（`pub(crate) use` 转出旧名 `card_input_from_result`�
 | **S6e** ✅ | `sse_frame` 帧切分（`SseFrameKind` / `SseBufferProgress` / `process_sse_buffer_step` / `flush_sse_tail` / `next_sse_block`）下沉；frontend `api/chat_stream/sse_frame.rs` 转发全部、TUI `serve/chat_stream.rs` 用 `next_sse_block` / `flush_sse_tail` | 两端都已委托共享层；`SseFrameKind` / `SseBufferProgress` 仍只有 frontend 消费（TUI 只切块，不按帧类型分派）（§4.22） |
 | **S7a** ✅ | `chat_body` 可选块取值规则下沉：`insert_trimmed_str` / `temperature_for_chat_body` / `readonly_tool_ttl_cache_secs_for_chat_body` / `llm_context_tokens_for_chat_body`；frontend 与 tui 改委托并删本地重复实现（TUI 私有 `insert_trimmed` 删除） | 两端语义统一为 trim-on-write（frontend 原写原值 → 写 trim 值，持久化边界已 trim 故出站不变）；两端既有相关单测全通过（frontend 679 / tui 217 / 契约 86）；`wasm32` clippy；`lizard` CCN ≤10；`check-boundaries.sh` ok |
 | **S7b** ✅ | 权威口径 = **契约三态**（Server `parse_client_llm_override`：`on` / `off` 显式、`server` 与省略 = 跟随服务端、其它值 400）；共享 `chat_body::llm_thinking_mode_for_chat_body`，两端 `client_llm_json*` 改吃它（#737 ⑤） | client-api 1 条新用例（`on` / `off` 发；`server` / 空 / `ON` / `None` 省略）；frontend 1 条 pin 住「Desktop 两态恒有值」；tui / frontend 全绿 |
-| **S7c**（可选） | C3：错误携带结构化 HTTP status，消除 `http_error_status_code` 括号反解（见 §4.10） | 改动面中，收益低中 |
+| **S7c** ✅ | 错误携带结构化 HTTP status（`ApiHttpError`，#746）：删 `http_error_status_code` 括号反解，回退链读 `status` 字段；**不下沉 client-api**（前端内部，见 §4.26） | 4 条 host 用例（字段而非文案 / 404·405 / 422+字段名 / `String::from` 文案）；frontend 1016 全绿 |
 | **S9** ✅ | `workspace_rel`：`child_rel` / `parent_rel` 下沉；frontend `workspace_tree` 与 tui `tui_mode/workspace_tree` 改 `pub use` 转发（调用点零改动） | client-api 150 单测（含 5 个新增）；tui `workspace_tree` 既有断言通过；`wasm32` clippy；`check-boundaries.sh` ok |
 | **S10** ✅ | `client_llm_presets`：`PRESETS` + `select_id_for_url` / `index_for_url` / `display_id_for_url` 下沉；frontend `api_base_select_value_for_draft` 与 tui `API_BASE_PRESETS` / `gateway_pick_of` / `api_base_display` 改共享 | 两端表合一（删 TUI 第三处内联匹配与 Web 无消费的 `suggested_model`）；client-api 156 单测（含 11 个新增）；tui 623 全绿；`wasm32` clippy；`check-boundaries.sh` ok |
 | **S13** ✅ | `session_mode`：`SESSION_MODES` + `is_known_mode` 下沉；Web 七处内联 `matches!` 与 TUI 两处（常量 + CLI 校验）改共享 | client-api 新增 2 单测；frontend 762 / tui 1165 全绿；字面量零残留 |

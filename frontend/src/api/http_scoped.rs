@@ -21,22 +21,43 @@ use crate::i18n::Locale;
 use super::browser::{api_url_on, auth_headers_for, prepare_api_auth_on};
 use super::connection_scope::{self, ScopeHolder};
 use super::http::do_fetch_json;
+use super::http_error::ApiHttpError;
+
+/// 建 `Request` 并交给 [`do_fetch_json`]：四个入口共用；`body: Some(..)` 才带 JSON 头与体。
+/// 错误原样带出 HTTP status（#746）：`?` 落到 `Result<_, String>` 时由
+/// `From<ApiHttpError> for String` 取文案，文案逐字符不变。
+async fn send_json<T: for<'de> Deserialize<'de>>(
+    scope: &ScopeHolder,
+    method: &str,
+    url: &str,
+    body: Option<&str>,
+    loc: Locale,
+) -> Result<T, ApiHttpError> {
+    let init = RequestInit::new();
+    init.set_method(method);
+    prepare_api_auth_on(scope, &init).await;
+    if let Some(body) = body {
+        let h = auth_headers_for(scope);
+        let _ = h.set("Content-Type", "application/json");
+        init.set_headers(&h);
+        init.set_body(&wasm_bindgen::JsValue::from_str(body));
+    }
+    let url = api_url_on(scope, url);
+    let req = Request::new_with_str_and_init(&url, &init)
+        .map_err(|e| ApiHttpError::message_only(format!("request: {:?}", e)))?;
+    do_fetch_json(req, loc).await
+}
 
 /// 带**显式作用域**的 JSON 请求（#569）：每条 lane 自己的请求都走这条。
+/// `_body` 沿用旧签名（现有调用点一律传 `None`）；要带体请用 [`fetch_json_with_body_on`]。
 pub(crate) async fn fetch_json_on<T: for<'de> Deserialize<'de>>(
     scope: &ScopeHolder,
     method: &str,
     url: &str,
     _body: Option<&str>,
     loc: Locale,
-) -> Result<T, String> {
-    let init = RequestInit::new();
-    init.set_method(method);
-    prepare_api_auth_on(scope, &init).await;
-    let url = api_url_on(scope, url);
-    let req =
-        Request::new_with_str_and_init(&url, &init).map_err(|e| format!("request: {:?}", e))?;
-    do_fetch_json(req, loc).await
+) -> Result<T, ApiHttpError> {
+    send_json(scope, method, url, None, loc).await
 }
 
 /// 前台口径的 JSON 请求（用户操作触发的路径）；跨 lane 的请用 [`fetch_json_on`]。
@@ -45,7 +66,7 @@ pub(crate) async fn fetch_json<T: for<'de> Deserialize<'de>>(
     url: &str,
     body: Option<&str>,
     loc: Locale,
-) -> Result<T, String> {
+) -> Result<T, ApiHttpError> {
     fetch_json_on(&connection_scope::active_holder(), method, url, body, loc).await
 }
 
@@ -56,18 +77,8 @@ pub(crate) async fn fetch_json_with_body_on<T: for<'de> Deserialize<'de>>(
     url: &str,
     body: &str,
     loc: Locale,
-) -> Result<T, String> {
-    let init = RequestInit::new();
-    init.set_method(method);
-    prepare_api_auth_on(scope, &init).await;
-    let h = auth_headers_for(scope);
-    let _ = h.set("Content-Type", "application/json");
-    init.set_headers(&h);
-    init.set_body(&wasm_bindgen::JsValue::from_str(body));
-    let url = api_url_on(scope, url);
-    let req =
-        Request::new_with_str_and_init(&url, &init).map_err(|e| format!("request: {:?}", e))?;
-    do_fetch_json(req, loc).await
+) -> Result<T, ApiHttpError> {
+    send_json(scope, method, url, Some(body), loc).await
 }
 
 /// 前台口径的 JSON POST/PUT；跨 lane 的请用 [`fetch_json_with_body_on`]。
@@ -76,6 +87,6 @@ pub(crate) async fn fetch_json_with_body<T: for<'de> Deserialize<'de>>(
     url: &str,
     body: &str,
     loc: Locale,
-) -> Result<T, String> {
+) -> Result<T, ApiHttpError> {
     fetch_json_with_body_on(&connection_scope::active_holder(), method, url, body, loc).await
 }

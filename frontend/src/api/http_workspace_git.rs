@@ -10,11 +10,12 @@ use crabmate_client_api::paths;
 use crate::i18n::Locale;
 
 use super::http::fetch_json;
+use super::http_error::ui;
 
 /// 拉取工作区 git 状态；`refresh = true` 跳过服务端缓存读（手动刷新手势）。
 pub async fn fetch_workspace_git(
     refresh: bool,
     loc: Locale,
 ) -> Result<WorkspaceGitStatusResponse, String> {
-    fetch_json("GET", &paths::workspace_git(refresh), None, loc).await
+    ui(fetch_json("GET", &paths::workspace_git(refresh), None, loc).await)
 }

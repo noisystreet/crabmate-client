@@ -11,6 +11,7 @@ use crate::i18n::Locale;
 
 use super::browser::{api_url, auth_headers, prepare_api_auth, window};
 use super::http::{fetch_json, fetch_json_with_body};
+use super::http_error::ui;
 
 #[derive(Serialize)]
 struct WorkspaceSetBody {
@@ -50,7 +51,7 @@ pub struct WorkspaceProjectPostResponse {
 pub async fn fetch_workspace_projects(
     loc: Locale,
 ) -> Result<WorkspaceProjectsListResponse, String> {
-    fetch_json("GET", paths::WORKSPACE_PROJECTS, None, loc).await
+    ui(fetch_json("GET", paths::WORKSPACE_PROJECTS, None, loc).await)
 }
 
 /// `POST /workspace/projects`：创建（可选）并切换到命名项目工作区。
@@ -64,7 +65,7 @@ pub async fn post_workspace_project(
         create,
     })
     .map_err(|e| e.to_string())?;
-    fetch_json_with_body("POST", paths::WORKSPACE_PROJECTS, &body, loc).await
+    ui(fetch_json_with_body("POST", paths::WORKSPACE_PROJECTS, &body, loc).await)
 }
 
 /// `POST /workspace` 原始响应：`(resp.ok(), status, body text)`。
