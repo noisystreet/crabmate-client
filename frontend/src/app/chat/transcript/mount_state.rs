@@ -17,6 +17,7 @@ use std::sync::Arc;
 use super::body_parse_cache::TuiBodyParseCache;
 use super::fold_sync::{FoldOp, FoldStamp};
 use super::line_markdown::{TuiBodyChunks, TuiBodyPatch};
+use super::section_html_cache::SectionHtmlCache;
 use crate::storage::{StoredMessage, StoredMessageState};
 use crate::stream_text_overlay::StreamTextOverlay;
 use crate::visible_messages::tui_should_render_message;
@@ -46,6 +47,8 @@ pub(crate) struct TuiMountState {
     pub body_fingerprints: Vec<Option<u64>>,
     /// 帧扫描（`mountable_turns` + `committed_fingerprint`）的缓存（#712）。
     pub scan: Option<ScanMemo>,
+    /// 全量重建时 section-HTML 的跨帧缓存（#741 ②）。`Arc` 共享：普通帧只克隆指针。
+    pub section_html_cache: Arc<SectionHtmlCache>,
 }
 
 /// 一次 Effect 的 DOM 计划（可组合：先 promote / 插入 / 追加，再 live / refresh patch）。
@@ -311,6 +314,19 @@ pub(crate) fn carried_body_fingerprints(
         }
     }
     out
+}
+
+/// 本帧的已挂载 id：`same_turn_ids` 时复用上一帧那份（`Arc` 共享），否则按 `turns` 重建（#741 ④）。
+pub(crate) fn mounted_ids_for_frame(
+    prev: &TuiMountState,
+    turns: &[(usize, &StoredMessage)],
+    same_ids: bool,
+) -> Arc<Vec<String>> {
+    if same_ids {
+        Arc::clone(&prev.mounted_ids)
+    } else {
+        Arc::new(turns.iter().map(|(_, m)| m.id.clone()).collect())
+    }
 }
 
 /// 帧扫描（#712）：形状键命中上一帧缓存就复用，不再逐消息跑 `tui_should_render_message`

@@ -63,6 +63,8 @@ On release: move `[Unreleased]` entries into a new version section and tag (e.g.
 
 - **Long chats copy less per frame: shared allocations, lighter sidebar rows, a rebuild counter.**
 
+- **Full transcript rebuilds reuse the HTML of unchanged turns.**
+
 - **The workspace dir fallback reads the HTTP status field, not the error text.**
 
 - **Bare URLs are cut by one shared rule, so Desktop and TUI open the same link.**
