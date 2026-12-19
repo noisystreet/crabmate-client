@@ -126,8 +126,9 @@ jobs:
             desktop-tauri/src-tauri
             crates/crabmate-connect
 
-      - name: Install tauri-cli
-        run: cargo install tauri-cli --version "^2" --locked
+      # 上游 release 的预编译 cargo-tauri（口径与 ci.yml 一致），版本钉在脚本里。
+      - name: Install tauri-cli (prebuilt binary)
+        run: bash scripts/install-tauri-cli.sh
 
       - uses: actions/download-artifact@v8
         with:

@@ -152,8 +152,10 @@ jobs:
             desktop-tauri/src-tauri
             crates/crabmate-connect
 
-      - name: Install tauri-cli
-        run: cargo install tauri-cli --version "^2" --locked
+      # 上游 release 的预编译 cargo-tauri：`cargo install` 那版要编 4m48s（占本 job 一半以上），
+      # cache-bin 关着让编出来的 bin 跨 run 复用不上。版本钉在 scripts/install-tauri-cli.sh。
+      - name: Install tauri-cli (prebuilt binary)
+        run: bash scripts/install-tauri-cli.sh
 
       # 打包门禁不跑 trunk：显式跳过 UI 同步，仅用壳 stub
       - name: cargo tauri build (deb via Makefile)
