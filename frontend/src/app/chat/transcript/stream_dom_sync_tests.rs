@@ -28,6 +28,7 @@ fn with_live(patch: TuiBodyPatch) -> TuiSyncPlan {
         message_id: "m1".to_string(),
         patch,
         markdown_render: true,
+        loading: true,
     });
     plan
 }
@@ -98,6 +99,7 @@ fn image_scan_covers_rebuilds_and_new_closed_blocks() {
                 message_id: "m1".to_string(),
                 patch: replace_all_patch(),
                 markdown_render: true,
+                loading: false,
             }],
             ..bare_plan()
         },

@@ -90,6 +90,39 @@ pub(crate) struct LiveBodyPlan {
     pub patch: TuiBodyPatch,
     /// Incremental 应用时读取（与 [`TuiBodyChunks::markdown_render`] 同源，不放在 patch 里重复）。
     pub markdown_render: bool,
+    /// 这条消息此刻**仍是 `Loading`** 吗（→ `<section>` 上的 `is-loading` 呼吸灯该不该留）。
+    ///
+    /// body 补丁只换 `.chat-tui-body` 的内容，**不碰** section 的 class；此前只有 promote
+    /// 那一击会摘 `is-loading`。于是「Loading 时挂上、随后只走 refresh」的那一行 —— 工具结果
+    /// 落定就走这条 —— class 会永远留在 DOM 上：已经完成的工具行还在呼吸，和后面的思考气泡
+    /// 一起亮。
+    pub loading: bool,
+}
+
+/// 只填 `message_id` / `markdown_render` / `patch` 三个入参的 [`LiveBodyPlan`] 构造。
+///
+/// 与 [`LiveBodyPlan::loading`] 一起放在这里（而不是留 `transcript_sync`）：那个文件顶到
+/// 920 行硬帽，而这两样都是「计划长什么样」的纯值构造。
+pub(crate) fn live_body_plan(
+    message_id: &str,
+    markdown_render: bool,
+    patch: TuiBodyPatch,
+    loading: bool,
+) -> LiveBodyPlan {
+    LiveBodyPlan {
+        message_id: message_id.to_string(),
+        patch,
+        markdown_render,
+        loading,
+    }
+}
+
+/// 上一帧的 live 行、这一帧不再是 live → 它是本帧的 promote 目标（要摘 live / loading 标记）。
+pub(crate) fn promote_id_from(prev: &TuiMountState, live_id: Option<&str>) -> Option<String> {
+    prev.live_id
+        .as_ref()
+        .filter(|prev_live| live_id != Some(prev_live.as_str()))
+        .cloned()
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]

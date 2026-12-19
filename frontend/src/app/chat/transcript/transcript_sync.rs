@@ -5,6 +5,7 @@ use std::sync::Arc;
 
 use crate::i18n::Locale;
 use crate::markdown::plaintext_to_safe_html;
+use crate::message_loading::stored_message_is_loading;
 use crate::sse_dispatch::ToolJobState;
 use crate::storage::{StoredMessage, StoredMessageState};
 use crate::stream_text_overlay::StreamTextOverlay;
@@ -24,8 +25,8 @@ pub(crate) use super::mount_state::{
 };
 use super::mount_state::{
     ScanMemo, all_body_fingerprints, carried_body_fingerprints, certified_fingerprints,
-    message_body_fingerprint, mountable_turns, mounted_ids_for_frame, plan_new_sections_shape,
-    scan_shape_key, scan_turns,
+    live_body_plan, message_body_fingerprint, mountable_turns, mounted_ids_for_frame,
+    plan_new_sections_shape, promote_id_from, scan_shape_key, scan_turns,
 };
 use super::section_html_cache::{
     SectionHtmlCache, is_overlay_target, render_switches_key, section_cache_key,
@@ -426,21 +427,6 @@ fn new_turn_sections(
     Some((append, inserts))
 }
 
-fn promote_id_from(prev: &TuiMountState, live_id: Option<&str>) -> Option<String> {
-    prev.live_id
-        .as_ref()
-        .filter(|prev_live| live_id != Some(prev_live.as_str()))
-        .cloned()
-}
-
-fn live_body_plan(message_id: &str, markdown_render: bool, patch: TuiBodyPatch) -> LiveBodyPlan {
-    LiveBodyPlan {
-        message_id: message_id.to_string(),
-        patch,
-        markdown_render,
-    }
-}
-
 fn plan_live_tool_patch(
     prev: &TuiMountState,
     message: &StoredMessage,
@@ -451,6 +437,7 @@ fn plan_live_tool_patch(
     let live = tool_live_overlay(message, ctx.tool_chunks);
     let fields = tool_row_live_fields(message, ctx.locale, live, ctx.tool_open_file_path(message));
     let prev_has = prev.live_tool_has_details.unwrap_or(false);
+    let loading = stored_message_is_loading(message);
     // 结构未变：只改 status / one-line 文案，避免 ReplaceAll 抖高。
     let md = next_chunks.markdown_render;
     if prev_has == fields.wants_details() {
@@ -463,6 +450,7 @@ fn plan_live_tool_patch(
                 one_line: fields.one_line,
                 detail: fields.detail,
             },
+            loading,
         );
     }
     live_body_plan(
@@ -471,6 +459,7 @@ fn plan_live_tool_patch(
         TuiBodyPatch::ReplaceAll {
             chunks: next_chunks.clone(),
         },
+        loading,
     )
 }
 
@@ -478,6 +467,7 @@ fn plan_live_text_patch(
     prev: &TuiMountState,
     id: &str,
     next_chunks: &TuiBodyChunks,
+    loading: bool,
 ) -> LiveBodyPlan {
     let prev_chunks = prev
         .live_body
@@ -485,7 +475,7 @@ fn plan_live_text_patch(
         .filter(|_| prev.live_id.as_deref() == Some(id));
     let md = next_chunks.markdown_render;
     let patch = plan_tui_body_patch(prev_chunks, next_chunks);
-    live_body_plan(id, md, patch)
+    live_body_plan(id, md, patch, loading)
 }
 
 fn plan_promote_body_patch(
@@ -503,7 +493,12 @@ fn plan_promote_body_patch(
         .filter(|_| prev.live_id.as_deref() == Some(promote_id));
     let md = chunks.markdown_render;
     let patch = plan_tui_body_patch(prev_chunks, &chunks);
-    Some(live_body_plan(promote_id, md, patch))
+    Some(live_body_plan(
+        promote_id,
+        md,
+        patch,
+        stored_message_is_loading(message),
+    ))
 }
 
 fn plan_live_patch(
@@ -525,7 +520,12 @@ fn plan_live_patch(
         if message.is_tool && prev.live_id.as_deref() == Some(id) {
             return Some(plan_live_tool_patch(prev, message, id, next_chunks, ctx));
         }
-        return Some(plan_live_text_patch(prev, id, next_chunks));
+        return Some(plan_live_text_patch(
+            prev,
+            id,
+            next_chunks,
+            stored_message_is_loading(message),
+        ));
     }
     plan_promote_body_patch(prev, messages, promote_id?, ctx)
 }
@@ -555,26 +555,14 @@ fn plan_refresh_bodies(
         .map(|message| {
             let chunks = message_body_chunks(message, ctx);
             let md = chunks.markdown_render;
-            live_body_plan(&message.id, md, TuiBodyPatch::ReplaceAll { chunks })
+            live_body_plan(
+                &message.id,
+                md,
+                TuiBodyPatch::ReplaceAll { chunks },
+                stored_message_is_loading(message),
+            )
         })
         .collect()
-}
-
-fn plan_refresh_actions(
-    _messages: &[StoredMessage],
-    _live_id: Option<&str>,
-    _locale: Locale,
-) -> Vec<TurnActionsPlan> {
-    // 操作已迁至右键/长按菜单，不再刷新下方操作条 DOM。
-    Vec::new()
-}
-
-fn actions_for_promote(
-    _messages: &[StoredMessage],
-    _promote_id: Option<&str>,
-    _locale: Locale,
-) -> Vec<TurnActionsPlan> {
-    Vec::new()
 }
 
 /// [`next_mount_state`] 入参袋（避免形参超 frontend clippy 上限）。
@@ -863,8 +851,8 @@ fn plan_tui_sync_inner(args: PlanTuiSyncArgs<'_>) -> TuiSyncPlan {
             promote_id.as_deref(),
             &ctx,
         );
-        let mut refresh_actions = plan_refresh_actions(messages, live_id.as_deref(), locale);
-        refresh_actions.extend(actions_for_promote(messages, promote_id.as_deref(), locale));
+        // 操作已迁至右键/长按菜单，不再刷新下方操作条 DOM。
+        let refresh_actions: Vec<TurnActionsPlan> = Vec::new();
         return TuiSyncPlan {
             next,
             full_html: None,
@@ -878,7 +866,8 @@ fn plan_tui_sync_inner(args: PlanTuiSyncArgs<'_>) -> TuiSyncPlan {
         };
     }
 
-    let refresh_actions = actions_for_promote(messages, promote_id.as_deref(), locale);
+    // 操作已迁至右键/长按菜单，不再刷新下方操作条 DOM。
+    let refresh_actions: Vec<TurnActionsPlan> = Vec::new();
     // #741 ①：最后一支（插入 / 追加帧）补一次 refresh —— 这一帧可能同时带着**已挂载行**
     // 的内容变化（同一帧合并了多个信号，例如 `on_tool_call_declared` 既插工具行、又
     // `detach_final_answer_projection` 改旧行）。旧码在插入形状下走整段重建，顺带把它们

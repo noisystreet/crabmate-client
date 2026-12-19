@@ -339,6 +339,30 @@ fn clear_live_markers_of_promoted(transcript: &web_sys::HtmlElement, promote_id:
     }
 }
 
+/// 按消息此刻的 `Loading` 状态同步 wrap 里每个 `<section>` 的 `is-loading`（呼吸灯）。
+///
+/// `is-loading` 挂在 `<section>` 上，而 body 补丁只换 `.chat-tui-body` 的内容；此前只有
+/// promote 那一击会摘它。于是「Loading 时挂上、随后只走 refresh」的那一行 —— 工具结果落定
+/// 就走这条 —— class 永远留在 DOM 上：**已经完成的工具行还在呼吸**，和后面的思考气泡一起亮。
+fn sync_section_loading_class(wrap: &web_sys::HtmlElement, loading: bool) {
+    let Ok(sections) = wrap.query_selector_all("section.chat-tui-turn") else {
+        return;
+    };
+    for i in 0..sections.length() {
+        let Some(node) = sections.get(i) else {
+            continue;
+        };
+        let Ok(section) = node.dyn_into::<web_sys::Element>() else {
+            continue;
+        };
+        if loading {
+            let _ = section.class_list().add_1("is-loading");
+        } else {
+            let _ = section.class_list().remove_1("is-loading");
+        }
+    }
+}
+
 /// 中间插入（#741 ①）：锚点是已挂载的 wrap，新段插在它**之前**。同锚点多段时按列表
 /// 顺序逐段 `beforebegin`，后插的自然落在先插的后面 —— 与 `turns` 的顺序一致。
 fn apply_insert_sections(transcript: &web_sys::HtmlElement, sections: &[NewSection]) -> bool {
@@ -392,6 +416,7 @@ fn apply_tui_body_and_action_patches(
         if !apply_body_patch(&wrap, live.patch, live.markdown_render) {
             return false;
         }
+        sync_section_loading_class(&wrap, live.loading);
     }
 
     for refresh in refresh_bodies {
@@ -401,6 +426,7 @@ fn apply_tui_body_and_action_patches(
         if !apply_body_patch(&wrap, refresh.patch, refresh.markdown_render) {
             return false;
         }
+        sync_section_loading_class(&wrap, refresh.loading);
     }
 
     for actions in refresh_actions {
