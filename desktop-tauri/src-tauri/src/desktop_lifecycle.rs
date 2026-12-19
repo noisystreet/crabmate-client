@@ -38,9 +38,9 @@ pub(crate) fn setup_tray(app: &App) {
                 .store(true, Ordering::Relaxed);
         }
         Err(error) => {
-            eprintln!(
+            crate::desktop_log::error(&format!(
                 "[crabmate-desktop] system tray unavailable; minimize will use the taskbar: {error}"
-            );
+            ));
         }
     }
 }
@@ -81,23 +81,31 @@ fn toggle_main_window<R: Runtime>(app: &AppHandle<R>) {
     match main.is_visible() {
         Ok(true) => {
             if let Err(error) = main.hide() {
-                eprintln!("[crabmate-desktop] failed to hide main window: {error}");
+                crate::desktop_log::error(&format!(
+                    "[crabmate-desktop] failed to hide main window: {error}"
+                ));
             }
         }
         Ok(false) => show_and_focus(&main),
-        Err(error) => eprintln!("[crabmate-desktop] failed to read main visibility: {error}"),
+        Err(error) => crate::desktop_log::error(&format!(
+            "[crabmate-desktop] failed to read main visibility: {error}"
+        )),
     }
 }
 
 pub(crate) fn show_and_focus<R: Runtime>(window: &tauri::WebviewWindow<R>) {
     if let Err(error) = window.show() {
-        eprintln!("[crabmate-desktop] failed to show window: {error}");
+        crate::desktop_log::error(&format!(
+            "[crabmate-desktop] failed to show window: {error}"
+        ));
         return;
     }
     // 窗口可能已销毁：唤起失败无补救动作。
     let _ = window.unminimize();
     if let Err(error) = window.set_focus() {
-        eprintln!("[crabmate-desktop] failed to focus window: {error}");
+        crate::desktop_log::error(&format!(
+            "[crabmate-desktop] failed to focus window: {error}"
+        ));
     }
 }
 

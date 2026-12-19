@@ -17,6 +17,10 @@
 
 主窗首屏 page load 完成（或约 20s 超时兜底）后再显示。启动失败（如跳过连接页但未设 URL）以对话框提示。
 
+## 日志
+
+壳的 `eprintln!` 同时追加到一份文件：**`$XDG_STATE_HOME/crabmate/desktop.log`**（未设 `XDG_STATE_HOME` 时为 `~/.local/state/crabmate/desktop.log`；**`CM_DESKTOP_LOG_FILE`** 可覆盖整条路径），单文件到 1 MiB 轮转成 `desktop.log.1`。**panic 也写进去**（`panic::set_hook`；默认 hook 仍打 stderr，探针的 panic 判定口径不变）。从图标启动时 stderr 没有去处，这份文件就是用户能粘贴给维护者的那一份。详见 [`docs/design/desktop_shell_debugging.md`](../docs/design/desktop_shell_debugging.md) §7。
+
 ## 托盘与单实例
 
 - 托盘右键菜单提供「显示/隐藏」「退出」；Windows/macOS 还可用左键切换。Linux 以菜单为准。

@@ -10,7 +10,7 @@
 |---|---|---|
 | Playwright + 假壳（`e2e/specs/mock-*.spec.ts`） | DOM / 网络 / console，秒级、可断言 | **引擎是 Chromium**：owner 生命周期、微任务时序、`display:contents` 等真 WebKit 行为都不在覆盖内 |
 | 真壳 + xvfb + 自检探针（§2） | 真 WebKitGTK + 真 Tauri IPC + 真 serve | 要自己造观测通道；不能当常规回归 |
-| 已安装的 `.deb`（从图标/gnome-shell 启动） | 最接近用户路径 | **日志读不到**：`/proc/<pid>/fd/2` 是 gnome-shell 的 socket，没有 devtools |
+| 已安装的 `.deb`（从图标/gnome-shell 启动） | 最接近用户路径 | **stderr 读不到**：`/proc/<pid>/fd/2` 是 gnome-shell 的 socket，没有 devtools；壳自己的日志去读 `desktop.log`（§7） |
 
 判断「要不要上 §2」的标准：**Chromium 复现不了、但用户在桌面上说不对**。本次两条根因都属这一类。
 
@@ -194,3 +194,16 @@ WebKit 的数据目录缓存了旧 `index.html`。→ 每轮 `rm -rf` 并给新�
 - 探针代码与临时 `initialization_script` **不要提交**；验完 `bash desktop-tauri/scripts/prepare-sidecar.sh` 还原 dist。
 - `CM_DESKTOP_SKIP_CONNECT` 是调试/E2E 入口，不要让它出现在产品路径上。
 - 用户正在跑的那个实例不要杀；用独立运行时目录并行跑你自己的。
+
+## 7. 用户现场：`desktop.log`
+
+壳的 `eprintln!` 同时追加到一份文件（#689 P3）：`$XDG_STATE_HOME/crabmate/desktop.log`（未设时
+`~/.local/state/crabmate/desktop.log`，`CM_DESKTOP_LOG_FILE` 可覆盖整条路径），单文件到 1 MiB 轮转成 `desktop.log.1`。
+**panic 也写进去**（`panic::set_hook`；默认 hook 仍打 stderr，探针的 panic / `CONSOLE-ERR` 口径不变）。
+
+- 从图标启动时 `/proc/<pid>/fd/2` 指不到任何东西 —— 这份文件就是用户能粘贴出来的那一份；
+- 它**不替代** §2 的探针：wasm32 的 panic 是 trap（§1），那一条只出现在浏览器 console 里，壳的 hook 抓不到；
+- 写不了（只读家目录等）就静默放弃，壳不会因为写日志失败而挂。
+- 只收**本 crate** 的 `eprintln!`：`crabmate-connect` 等库自己的 stderr 输出（例如
+  `[crabmate-connect] keyring read skipped`）仍只在 stderr —— 别把这份文件当成完整日志。
+- `CM_DESKTOP_LOG_FILE=0` 关掉文件日志（与其它 `CM_DESKTOP_*` 开关同一口径）。

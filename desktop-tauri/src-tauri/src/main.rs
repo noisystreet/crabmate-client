@@ -6,6 +6,7 @@
 mod desktop_connections;
 mod desktop_ctl;
 mod desktop_lifecycle;
+mod desktop_log;
 mod desktop_main_window;
 mod os_theme;
 
@@ -313,6 +314,9 @@ fn open_main_window(app: &tauri::AppHandle) -> Result<(), String> {
 }
 
 fn main() {
+    // 先装 panic hook 与日志文件：后面任何一个 `eprintln!` 都要能落进
+    // `desktop.log`（从 `.desktop` 启动时 stderr 没有去处）。
+    desktop_log::init();
     let builder = tauri::Builder::default()
         .plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| {
             desktop_lifecycle::focus_existing_instance(app);
@@ -399,7 +403,7 @@ fn main() {
             ));
 
             if let Err(e) = open_main_window(app.handle()) {
-                eprintln!("[crabmate-desktop] startup failed: {e}");
+                desktop_log::error(&format!("[crabmate-desktop] startup failed: {e}"));
                 if !skip_connect_page() {
                     app.dialog()
                         .message(format!(

@@ -143,7 +143,7 @@ pub(crate) async fn ctl_list_instances() -> Vec<CtlInstance> {
     tauri::async_runtime::spawn_blocking(move || match list_at(&path) {
         Ok(items) => items,
         Err(detail) => {
-            eprintln!("[ctl] list 失败（{path:?}）：{detail}");
+            crate::desktop_log::error(&format!("[ctl] list 失败（{path:?}）：{detail}"));
             Vec::new()
         }
     })

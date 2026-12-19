@@ -1,7 +1,7 @@
 {
   "$schema": "../gen/schemas/desktop-schema.json",
   "identifier": "default",
-  "description": "所有应用窗口：核心 API、Victauri 调试、对话框、系统浏览器与审批通知。windows 用通配是因为连接窗口的 label 运行期才分配（如 prod-2），无法在编译期枚举；这些窗口同样只加载包内 UI。remote 仅回环：远程 serve 无桌面 IPC（外链走 window.open 回退）。",
+  "description": "所有应用窗口：核心 API、Victauri 调试、对话框与窗口几何。windows 用通配是因为连接窗口的 label 运行期才分配（如 prod-2），无法在编译期枚举；这些窗口同样只加载包内 UI。remote 仅回环：远程 serve 无桌面 IPC（外链走 window.open 回退）。外链（window.open / 导航守卫）与审批通知都由本 crate 的 Rust 代码调 opener() / notification()，不经 WebView IPC，所以这里授不到它们也够用 —— 于是不授 opener:* / notification:*（withGlobalTauri 打开时前端 JS 也因此调不到这两族，#689 P3）。",
   "windows": ["*"],
   "remote": {
     "urls": [
@@ -12,8 +12,6 @@
   "permissions": [
     "core:default",
     "dialog:default",
-    "opener:default",
-    "window-state:default",
-    "notification:default"
+    "window-state:default"
   ]
 }

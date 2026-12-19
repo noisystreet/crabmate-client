@@ -87,6 +87,24 @@ pub fn settings_mcp_import_apply(l: Locale) -> &'static str {
     }
 }
 
+/// 「应用导入」会**绕过「保存全部」**直接写服务端配置（`POST /user-data/mcp-servers/import`）：
+/// 页面上没有撤销入口，所以先确认。
+pub fn settings_mcp_import_confirm(l: Locale) -> &'static str {
+    match l {
+        Locale::ZhHans => "导入会立即写入服务端的 MCP 配置（不等同于「保存」），继续？",
+        Locale::En => {
+            "Importing writes the serve's MCP config immediately (not the same as Save). Continue?"
+        }
+    }
+}
+
+pub fn settings_mcp_import_confirm_ok(l: Locale) -> &'static str {
+    match l {
+        Locale::ZhHans => "导入",
+        Locale::En => "Import",
+    }
+}
+
 pub fn settings_mcp_import_merged_on_save(l: Locale) -> String {
     match l {
         Locale::ZhHans => "已合并粘贴的 MCP JSON，正在保存…",

@@ -2,8 +2,8 @@
 //!
 //! 桌面壳**不**拉起 `crabmate serve`；用户须自行启动后端或连接远程。
 
-use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Condvar, Mutex, MutexGuard};
 use std::time::Duration;
 
 use tauri::webview::{Color, PageLoadEvent};
@@ -101,7 +101,9 @@ pub(crate) fn create_main_window_from_url(
         && let Err(e) =
             crabmate_connect::write_connect_bearer_for_conn(MAIN_WINDOW_LABEL, &fp, &bearer)
     {
-        eprintln!("[crabmate-desktop] e2e keyring write skipped: {e}");
+        crate::desktop_log::error(&format!(
+            "[crabmate-desktop] e2e keyring write skipped: {e}"
+        ));
     }
     // 包内资产的 Origin 随平台不同（Linux / macOS 是 `tauri://localhost`），所以这里
     // 不能手写 http 形式：那样导航到的是一个没有协议处理器的 host。
@@ -176,7 +178,9 @@ fn apply_connect_page_geometry(window: &WebviewWindow) {
 
 fn maximize_main_ui(window: &WebviewWindow) -> bool {
     if let Err(e) = window.maximize() {
-        eprintln!("[crabmate-desktop] maximize after connect failed: {e}");
+        crate::desktop_log::error(&format!(
+            "[crabmate-desktop] maximize after connect failed: {e}"
+        ));
         return false;
     }
     // 未映射时 is_maximized 常为 false；调用方应在 show() 之后再检查。
@@ -288,14 +292,14 @@ fn handle_main_page_load(
     window: &WebviewWindow,
     event: PageLoadEvent,
     page_url: &Url,
-    revealed: &AtomicBool,
+    revealed: &RevealGate,
 ) {
     let connect = is_connect_page_url(page_url);
     match event {
         // 离开连接页后尽早 maximize，不必等 serve WASM Finished。
         PageLoadEvent::Started if !connect => {
             let _ = window.set_resizable(true);
-            if revealed.load(Ordering::SeqCst) {
+            if revealed.is_revealed() {
                 apply_main_ui_geometry(window);
             } else {
                 reveal_main_window_once(window, revealed);
@@ -306,7 +310,7 @@ fn handle_main_page_load(
             reveal_main_window_once(window, revealed);
         }
         PageLoadEvent::Finished if !connect => {
-            if revealed.load(Ordering::SeqCst) {
+            if revealed.is_revealed() {
                 apply_main_ui_geometry(window);
             } else {
                 let _ = window.set_resizable(true);
@@ -340,18 +344,79 @@ fn apply_mode_after_build(window: &WebviewWindow, mode: MainWindowMode) {
     }
 }
 
-fn spawn_reveal_fallback(app_handle: &tauri::AppHandle, revealed: Arc<AtomicBool>) {
+/// reveal 兜底线程的等待上限：页面一直没报 load 完成就自己把窗口显出来。
+const REVEAL_FALLBACK_WAIT: Duration = Duration::from_secs(20);
+
+/// 「主窗已 reveal」信号：页面加载完成时置位，**并立刻唤醒**兜底线程（#689 P1）。
+///
+/// 兜底线程原先是无条件 `sleep(20s)`：页面百毫秒内就显示出来了，它还要睡满 20 秒，
+/// 多窗口下每建一个窗口就多躺一个这样的线程。现在只剩「页面根本没 load」那条路径
+/// 才真的等到超时，正常路径上线程立刻退出。
+struct RevealGate {
+    revealed: AtomicBool,
+    mutex: Mutex<()>,
+    cv: Condvar,
+}
+
+impl RevealGate {
+    fn new() -> Self {
+        Self {
+            revealed: AtomicBool::new(false),
+            mutex: Mutex::new(()),
+            cv: Condvar::new(),
+        }
+    }
+
+    fn is_revealed(&self) -> bool {
+        self.revealed.load(Ordering::SeqCst)
+    }
+
+    /// 首次置位并唤醒兜底线程；只有一个调用者能拿到 `true`（`swap` 的旧值）。
+    fn mark_once(&self) -> bool {
+        if self.revealed.swap(true, Ordering::SeqCst) {
+            return false;
+        }
+        let _guard = self.lock();
+        self.cv.notify_all();
+        true
+    }
+
+    /// 等 `timeout` 或等别人 `mark_once`；返回「是否已 reveal」。
+    ///
+    /// 「已经 reveal」的判定必须在持锁之后再看一遍：`mark_once` 先置位、后 notify，
+    /// 中间不会有「置位了却没人来唤醒」的空档；反过来在锁外先看一眼就会漏掉这次唤醒。
+    fn wait_for_reveal(&self, timeout: Duration) -> bool {
+        let guard = self.lock();
+        if self.is_revealed() {
+            return true;
+        }
+        let _ = self.cv.wait_timeout(guard, timeout);
+        self.is_revealed()
+    }
+
+    /// 持锁方只做 `notify_all` / `wait_timeout`，panic 不会留下半更新状态 —— 毒化按就绪处理。
+    fn lock(&self) -> MutexGuard<'_, ()> {
+        self.mutex.lock().unwrap_or_else(|e| e.into_inner())
+    }
+}
+
+fn spawn_reveal_fallback(app_handle: &tauri::AppHandle, revealed: Arc<RevealGate>) {
     let app_fallback = app_handle.clone();
-    std::thread::spawn(move || {
-        std::thread::sleep(Duration::from_secs(20));
-        let revealed = Arc::clone(&revealed);
-        let app = app_fallback.clone();
-        let _ = app_fallback.run_on_main_thread(move || {
-            if let Some(main) = app.get_webview_window(MAIN_WINDOW_LABEL) {
-                reveal_main_window_once(&main, &revealed);
+    let _ = std::thread::Builder::new()
+        .name(String::from("cm-reveal-fallback"))
+        .spawn(move || {
+            // 页面自己 reveal 了就立刻退出（`mark_once` 会唤醒这里）。
+            if revealed.wait_for_reveal(REVEAL_FALLBACK_WAIT) {
+                return;
             }
+            let gate = Arc::clone(&revealed);
+            let app = app_fallback.clone();
+            let _ = app_fallback.run_on_main_thread(move || {
+                if let Some(main) = app.get_webview_window(MAIN_WINDOW_LABEL) {
+                    reveal_main_window_once(&main, &gate);
+                }
+            });
         });
-    });
 }
 
 /// 把本窗口的连接标识注入页面，供前端把 `localStorage` 键按连接分域（#457 W0-2）。
@@ -385,7 +450,7 @@ fn finish_create_main_window(
 ) -> Result<WebviewWindow, String> {
     let app_handle_clone = app_handle.clone();
     let nav_label = label.to_string();
-    let revealed = Arc::new(AtomicBool::new(false));
+    let revealed = Arc::new(RevealGate::new());
     let revealed_on_load = Arc::clone(&revealed);
     let connect_geo = matches!(mode, MainWindowMode::ConnectPage)
         .then(|| primary_work_area(app_handle))
@@ -519,8 +584,8 @@ pub(crate) fn create_pending_connection_window(
     Ok(())
 }
 
-fn reveal_main_window_once(window: &WebviewWindow, revealed: &AtomicBool) {
-    if revealed.swap(true, Ordering::SeqCst) {
+fn reveal_main_window_once(window: &WebviewWindow, revealed: &RevealGate) {
+    if !revealed.mark_once() {
         return;
     }
     let on_connect = window.url().ok().as_ref().is_some_and(is_connect_page_url);
@@ -528,7 +593,9 @@ fn reveal_main_window_once(window: &WebviewWindow, revealed: &AtomicBool) {
         apply_connect_page_geometry(window);
     }
     if let Err(e) = window.show() {
-        eprintln!("[crabmate-desktop] failed to show main window: {e}");
+        crate::desktop_log::error(&format!(
+            "[crabmate-desktop] failed to show main window: {e}"
+        ));
     }
     // 映射后再钉几何 / 最大化：部分合成器忽略未映射时的定位与尺寸。
     if on_connect {
@@ -537,6 +604,74 @@ fn reveal_main_window_once(window: &WebviewWindow, revealed: &AtomicBool) {
         apply_main_ui_geometry(window);
     }
     if let Err(e) = window.set_focus() {
-        eprintln!("[crabmate-desktop] failed to focus main window: {e}");
+        crate::desktop_log::error(&format!(
+            "[crabmate-desktop] failed to focus main window: {e}"
+        ));
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn reveal_gate_marks_only_once() {
+        let gate = RevealGate::new();
+        assert!(!gate.is_revealed());
+        assert!(gate.mark_once());
+        assert!(gate.is_revealed());
+        assert!(!gate.mark_once());
+    }
+
+    #[test]
+    fn reveal_gate_wait_times_out_before_mark() {
+        let gate = RevealGate::new();
+        assert!(!gate.wait_for_reveal(Duration::from_millis(5)));
+    }
+
+    /// 已置位的门：再等立刻返回 —— 兜底线程撞上「页面已自己 reveal」时不等到超时。
+    #[test]
+    fn reveal_gate_wait_returns_at_once_when_already_marked() {
+        let gate = RevealGate::new();
+        assert!(gate.mark_once());
+        let started = std::time::Instant::now();
+        assert!(gate.wait_for_reveal(Duration::from_secs(20)));
+        assert!(started.elapsed() < Duration::from_secs(1));
+    }
+
+    /// 这条才是 Condvar 要保的行为：**别的线程** `mark_once` 能把等着的 `wait_for_reveal` 叫醒。
+    /// 超时给的是 5 s —— 没被叫醒就只能等满再返回 false，测试会明显失败而不是悄悄过。
+    #[test]
+    fn reveal_gate_wait_wakes_when_another_thread_marks() {
+        let gate = Arc::new(RevealGate::new());
+        let marker = Arc::clone(&gate);
+        let waker = std::thread::spawn(move || {
+            std::thread::sleep(Duration::from_millis(20));
+            assert!(marker.mark_once());
+        });
+        let started = std::time::Instant::now();
+        assert!(gate.wait_for_reveal(Duration::from_secs(5)));
+        assert!(started.elapsed() < Duration::from_secs(1));
+        assert!(waker.join().is_ok());
+    }
+
+    /// 导航守卫的判定是安全面（跨源是不是甩给外部浏览器）：纯函数，可直接单测。
+    #[test]
+    fn same_origin_http_decision_only_judges_http_pages() {
+        let cur = Url::parse("http://127.0.0.1:8080/").expect("url");
+        let same = Url::parse("http://127.0.0.1:8080/chat").expect("url");
+        let other = Url::parse("https://example.com/").expect("url");
+        assert_eq!(same_origin_http_decision(&cur, &same), Some(true));
+        assert_eq!(same_origin_http_decision(&cur, &other), Some(false));
+        let asset = Url::parse("tauri://localhost/index.html").expect("url");
+        assert_eq!(same_origin_http_decision(&asset, &other), None);
+    }
+
+    #[test]
+    fn tauri_localhost_host_matches_only_that_host() {
+        let ok = Url::parse("http://tauri.localhost/index.html").expect("url");
+        let lookalike = Url::parse("http://tauri.localhost.evil.test/").expect("url");
+        assert!(is_tauri_localhost_host(&ok));
+        assert!(!is_tauri_localhost_host(&lookalike));
     }
 }
