@@ -32,7 +32,6 @@ use leptos::task::spawn_local;
 
 use crate::api::{SendChatStreamParams, send_chat_stream};
 use crate::app::chat::turn_lifecycle::TurnLifecycleEvent;
-use crate::app::shell::runtime_context::try_chat_shell_ctx;
 use crate::chat_session_state::ChatSessionSignals;
 use crate::i18n::Locale;
 
@@ -47,6 +46,13 @@ pub(super) struct ComposerStreamHandles {
     pub agent_role_user_override: RwSignal<bool>,
     pub selected_session_mode: RwSignal<String>,
     pub session_mode_user_override: RwSignal<bool>,
+    /// 权限等级意图（与设置页 / 底栏 chip 写的是**同一个**信号）。
+    ///
+    /// **走实参，不走 `try_chat_shell_ctx()`**：本函数在接线期执行，而
+    /// `provide_context(ChatShellLeptosContext)` 在 `app_body` 里、比它晚 —— ctx 那时恒为
+    /// `None`，意图于是从来进不了 `/chat/stream` 请求体（首轮会话尤其明显：没有已绑定会话，
+    /// `POST /conversation/state` 那条写路径也走不了，选过的档压根没到服务端）。
+    pub selected_permission_level: RwSignal<Option<String>>,
     pub shell: ComposerStreamShell,
 }
 
@@ -63,12 +69,9 @@ pub(super) fn make_attach_chat_stream(h: ComposerStreamHandles) -> AttachChatStr
         agent_role_user_override,
         selected_session_mode,
         session_mode_user_override,
+        selected_permission_level,
         shell,
     } = h;
-
-    // 权限等级意图：从壳层 ctx 取**同一个信号**（设置页选择器也写它），并保留信号本身——
-    // 发送时才读值，这样「设置页刚改档、立刻发消息」用的是新档，而不是装配回调时的快照。
-    let selected_permission_level = try_chat_shell_ctx().map(|c| c.selected_permission_level);
 
     Arc::new({
         let shell_outer = shell.clone();
@@ -92,7 +95,8 @@ pub(super) fn make_attach_chat_stream(h: ComposerStreamHandles) -> AttachChatStr
             };
             session_mode_user_override.set(false);
             // 意图原样透传：归一发生在选择器落地那一刻，这里不再「修正」用户的选择。
-            let permission_level = selected_permission_level.and_then(|s| s.get_untracked());
+            // 发送时才读值，所以「刚改档、立刻发消息」用的是新档。
+            let permission_level = selected_permission_level.get_untracked();
             let cbs = callbacks::build_chat_stream_callbacks(Rc::clone(&prepared.stream_ctx));
 
             let gen_snapshot = prepared.attach_generation;
@@ -151,3 +155,36 @@ pub(super) fn make_attach_chat_stream(h: ComposerStreamHandles) -> AttachChatStr
 pub(crate) use shell_abort::{
     abort_in_flight_stream, mark_user_cancelled, spawn_post_chat_stream_cancel,
 };
+
+#[cfg(test)]
+mod permission_intent_source_tests {
+    /// 权限意图必须是**实参传进来的信号**，不能去读壳层 ctx。
+    ///
+    /// 回归锁：`make_attach_chat_stream` 在接线期执行，而 `provide_context(ChatShellLeptosContext)`
+    /// 在 `app_body` 里、比它晚 —— ctx 那时恒为 `None`，`permission_level` 于是从来没进过
+    /// `/chat/stream` 请求体。首轮会话尤其明显：还没有已绑定会话，`POST /conversation/state`
+    /// 那条写路径也走不了，选过的档压根没到服务端（服务端按默认档 `approved` 跑，审批照弹）。
+    /// `visibilitychange` 那条续传路径同理 —— 回调跑的时候没有响应式 owner。
+    ///
+    /// 用 `concat!` 拼被禁的名字：本文件自己 `include_str!` 进来看，别让断言文本自证命中。
+    #[test]
+    fn the_send_and_resume_paths_read_the_intent_signal_not_the_context() {
+        let banned = concat!("try_chat_shell", "_ctx");
+        for src in [include_str!("mod.rs"), include_str!("foreground_resume.rs")] {
+            // 注释里可以解释「为什么不走 ctx」；要查的是**代码**里还有没有那次调用。
+            let code: String = src
+                .lines()
+                .filter(|l| !l.trim_start().starts_with("//"))
+                .collect::<Vec<_>>()
+                .join("\n");
+            assert!(
+                !code.contains(banned),
+                "发送 / 续传路径不得经壳层 ctx 取权限意图（接线期与可见性回调里 ctx 恒 None）"
+            );
+            assert!(
+                src.contains("selected_permission_level"),
+                "权限意图要作为实参信号传进来"
+            );
+        }
+    }
+}

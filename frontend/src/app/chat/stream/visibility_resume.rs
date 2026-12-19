@@ -59,6 +59,7 @@ fn apply_foreground_stream_action(
     locale: RwSignal<Locale>,
     selected_agent_role: RwSignal<Option<String>>,
     selected_session_mode: RwSignal<String>,
+    selected_permission_level: RwSignal<Option<String>>,
     action: ForegroundStreamAction,
 ) {
     match action {
@@ -75,6 +76,7 @@ fn apply_foreground_stream_action(
                 locale,
                 selected_agent_role,
                 selected_session_mode,
+                selected_permission_level,
                 job_id,
                 after_seq,
                 session_id,
@@ -90,6 +92,7 @@ pub(crate) fn wire_stream_visibility_resume(
     locale: RwSignal<Locale>,
     selected_agent_role: RwSignal<Option<String>>,
     selected_session_mode: RwSignal<String>,
+    selected_permission_level: RwSignal<Option<String>>,
     stream_shell: ComposerStreamShell,
 ) {
     let listener_registered = StoredValue::new(false);
@@ -147,6 +150,7 @@ pub(crate) fn wire_stream_visibility_resume(
                 locale,
                 selected_agent_role,
                 selected_session_mode,
+                selected_permission_level,
                 action,
             );
         });

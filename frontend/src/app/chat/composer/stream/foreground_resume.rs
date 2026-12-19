@@ -9,7 +9,6 @@ use leptos::task::spawn_local;
 use crate::api::{SendChatStreamParams, send_chat_stream};
 use crate::app::chat::hydrate::session::bump_session_hydrate_nonce;
 use crate::app::chat::turn_lifecycle::TurnLifecycleEvent;
-use crate::app::shell::runtime_context::try_chat_shell_ctx;
 use crate::chat_session_state::ChatSessionSignals;
 use crate::i18n::Locale;
 
@@ -25,6 +24,9 @@ pub(crate) struct ForegroundStreamResumeArgs {
     pub locale: RwSignal<Locale>,
     pub selected_agent_role: RwSignal<Option<String>>,
     pub selected_session_mode: RwSignal<String>,
+    /// 权限等级意图：与正常发送路径同一个来源（实参，**不**走 `try_chat_shell_ctx()` ——
+    /// 这个回调挂在 `visibilitychange` 上，跑的时候没有响应式 owner，ctx 恒为 `None`）。
+    pub selected_permission_level: RwSignal<Option<String>>,
     pub job_id: u64,
     pub after_seq: u64,
     pub session_id: String,
@@ -57,6 +59,7 @@ pub(crate) fn spawn_foreground_stream_resume(args: ForegroundStreamResumeArgs) {
         locale,
         selected_agent_role,
         selected_session_mode,
+        selected_permission_level,
         job_id,
         after_seq,
         session_id,
@@ -76,10 +79,8 @@ pub(crate) fn spawn_foreground_stream_resume(args: ForegroundStreamResumeArgs) {
                 .with_untracked(|s| s.stream_conversation_id())
         });
     let agent_role = selected_agent_role.get_untracked();
-    // 权限等级意图：与正常发送路径读**同一个**信号（壳层 ctx），否则续传会把旧档带回去；
-    // 单测等无 ctx 场景退化为「不带该字段」＝沿用会话持久值，不猜。
-    let permission_level =
-        try_chat_shell_ctx().and_then(|c| c.selected_permission_level.get_untracked());
+    // 权限等级意图：与正常发送路径读**同一个**信号（实参传进来的），否则续传会把旧档带回去。
+    let permission_level = selected_permission_level.get_untracked();
     let session_mode = {
         let m = selected_session_mode
             .get_untracked()

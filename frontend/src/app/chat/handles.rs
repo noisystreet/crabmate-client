@@ -282,6 +282,8 @@ pub struct WireComposerStreamsSessionSlice {
     pub agent_role_user_override: RwSignal<bool>,
     pub selected_session_mode: RwSignal<String>,
     pub session_mode_user_override: RwSignal<bool>,
+    /// 权限等级意图：发送 / 续传都从这里读（**不**经 `try_chat_shell_ctx()`）。
+    pub selected_permission_level: RwSignal<Option<String>>,
     pub apply_assistant_display_filters: RwSignal<bool>,
 }
 

@@ -92,6 +92,7 @@ pub(crate) fn wire_chat_composer_streams(args: WireComposerStreamsArgs) -> ChatC
         agent_role_user_override,
         selected_session_mode,
         session_mode_user_override,
+        selected_permission_level,
         apply_assistant_display_filters,
     } = session;
     let WireComposerStreamsStreamSlice {
@@ -121,6 +122,7 @@ pub(crate) fn wire_chat_composer_streams(args: WireComposerStreamsArgs) -> ChatC
         agent_role_user_override,
         selected_session_mode,
         session_mode_user_override,
+        selected_permission_level,
         shell: stream_shell_for_attach,
     });
 
@@ -208,6 +210,7 @@ pub(crate) fn wire_chat_composer_streams(args: WireComposerStreamsArgs) -> ChatC
         locale,
         selected_agent_role,
         selected_session_mode,
+        selected_permission_level,
         stream_shell.clone(),
     );
 

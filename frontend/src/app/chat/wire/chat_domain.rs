@@ -110,6 +110,7 @@ pub(crate) fn wire_chat_domain_effects(
             agent_role_user_override: d.agent_role_user_override,
             selected_session_mode: d.selected_session_mode,
             session_mode_user_override: d.session_mode_user_override,
+            selected_permission_level: d.selected_permission_level,
             apply_assistant_display_filters: d.apply_assistant_display_filters,
         },
         stream: WireComposerStreamsStreamSlice {
