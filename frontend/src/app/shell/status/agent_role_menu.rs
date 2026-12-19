@@ -160,7 +160,7 @@ fn StatusAgentRoleMenuPortal(props: AgentRoleMenuPortalProps) -> impl IntoView {
         <Portal>
             <button
                 type="button"
-                class="status-agent-role-backdrop status-agent-role-backdrop--portal"
+                class="status-chip-menu-backdrop status-chip-menu-backdrop--portal"
                 tabindex="-1"
                 aria-hidden="true"
                 on:click=move |ev: web_sys::MouseEvent| {
@@ -169,14 +169,14 @@ fn StatusAgentRoleMenuPortal(props: AgentRoleMenuPortalProps) -> impl IntoView {
                 }
             />
             <crate::app::focusable_menu::FocusableRoleMenu
-                class="status-agent-role-menu status-agent-role-menu--fixed status-agent-role-menu--portal"
+                class="status-chip-menu status-chip-menu--fixed status-chip-menu--portal"
                 menu_style=menu_style
                 aria_label=aria_label
                 on_escape=Callback::new(move |_| close_role_menu(menu_open, menu_fixed_style))
             >
                 <button
                     type="button"
-                    class="status-agent-role-menu-item"
+                    class="status-chip-menu-item"
                     role="menuitemradio"
                     prop:aria-checked=move || selected_agent_role.get().is_none().to_string()
                     class:active=move || selected_agent_role.get().is_none()
@@ -218,7 +218,7 @@ fn StatusAgentRoleMenuPortal(props: AgentRoleMenuPortalProps) -> impl IntoView {
                             view! {
                                 <button
                                     type="button"
-                                    class="status-agent-role-menu-item"
+                                    class="status-chip-menu-item"
                                     role="menuitemradio"
                                     prop:aria-checked=move || {
                                         (selected_agent_role.get().as_deref()
@@ -280,11 +280,11 @@ pub fn StatusAgentRoleMenu(props: AgentRoleMenuProps) -> impl IntoView {
     });
 
     view! {
-        <div class="status-agent-role-wrap">
+        <div class="status-chip-menu-wrap">
             <button
                 type="button"
-                class="status-agent-select status-agent-role-trigger"
-                class:status-agent-role-trigger-open=move || menu_open.get()
+                class="status-chip-trigger"
+                class:status-chip-trigger-open=move || menu_open.get()
                 data-testid="status-agent-role-trigger"
                 node_ref=trigger_ref
                 prop:title=move || i18n::status_role_title_attr(locale.get())
@@ -294,10 +294,10 @@ pub fn StatusAgentRoleMenu(props: AgentRoleMenuProps) -> impl IntoView {
                     toggle_role_menu_on_click(ev, menu_open, menu_fixed_style, trigger_ref);
                 }
             >
-                <span class="status-agent-role-trigger-label">{move || {
+                <span class="status-chip-trigger-label">{move || {
                     role_trigger_label(st, locale.get(), selected_agent_role.get())
                 }}</span>
-                {icon_chevron_down("status-agent-role-chevron")}
+                {icon_chevron_down("status-chip-trigger-chevron")}
             </button>
             <Show when=move || menu_open.get()>
                 <StatusAgentRoleMenuPortal props=AgentRoleMenuPortalProps {

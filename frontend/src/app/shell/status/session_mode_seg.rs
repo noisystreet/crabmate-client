@@ -164,7 +164,7 @@ fn StatusSessionModeMenuPortal(props: SessionModeMenuPortalProps) -> impl IntoVi
         <Portal>
             <button
                 type="button"
-                class="status-mode-backdrop status-mode-backdrop--portal"
+                class="status-chip-menu-backdrop status-chip-menu-backdrop--portal"
                 tabindex="-1"
                 aria-hidden="true"
                 on:click=move |ev: web_sys::MouseEvent| {
@@ -173,7 +173,7 @@ fn StatusSessionModeMenuPortal(props: SessionModeMenuPortalProps) -> impl IntoVi
                 }
             />
             <crate::app::focusable_menu::FocusableRoleMenu
-                class="status-mode-menu status-mode-menu--fixed status-mode-menu--portal"
+                class="status-chip-menu status-chip-menu--fixed status-chip-menu--portal"
                 menu_style=menu_style
                 aria_label=aria_label
                 on_escape=Callback::new(move |_| close_mode_menu(menu_open, menu_fixed_style))
@@ -188,7 +188,7 @@ fn StatusSessionModeMenuPortal(props: SessionModeMenuPortalProps) -> impl IntoVi
                         view! {
                             <button
                                 type="button"
-                                class="status-mode-menu-item"
+                                class="status-chip-menu-item"
                                 role="menuitemradio"
                                 prop:aria-checked=move || {
                                     (selected_session_mode.get() == id_checked).to_string()
@@ -244,11 +244,11 @@ pub fn StatusSessionModeSeg(props: SessionModeSegProps) -> impl IntoView {
     });
 
     view! {
-        <div class="status-mode-wrap">
+        <div class="status-chip-menu-wrap">
             <button
                 type="button"
-                class="status-mode-trigger"
-                class:status-mode-trigger-open=move || menu_open.get()
+                class="status-chip-trigger"
+                class:status-chip-trigger-open=move || menu_open.get()
                 data-testid="status-mode-trigger"
                 node_ref=trigger_ref
                 prop:title=move || i18n::status_mode_label(locale.get())
@@ -258,10 +258,10 @@ pub fn StatusSessionModeSeg(props: SessionModeSegProps) -> impl IntoView {
                     toggle_mode_menu_on_click(ev, menu_open, menu_fixed_style, trigger_ref);
                 }
             >
-                <span class="status-mode-trigger-label">{move || {
+                <span class="status-chip-trigger-label">{move || {
                     mode_trigger_label(locale.get(), selected_session_mode.get().as_str())
                 }}</span>
-                {icon_chevron_down("status-mode-chevron")}
+                {icon_chevron_down("status-chip-trigger-chevron")}
             </button>
             <Show when=move || menu_open.get()>
                 <StatusSessionModeMenuPortal props=SessionModeMenuPortalProps {

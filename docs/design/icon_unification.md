@@ -78,6 +78,10 @@ fn svg_common() -> (&'static str, &'static str, &'static str, &'static str, &'st
 
 唯一消费点：[status.css](../../frontend/styles/status.css)。**每新增一个主题就要复制一份。**
 
+> **2026-12 已删除**：角色 chip 改用 `icon_chevron_down("status-chip-trigger-chevron")`（状态栈三颗下拉 chip
+> 统一走 `.status-chip-trigger` / `.status-chip-menu`），`--status-agent-select-bg-image` 连同 6 份 data-URI
+> 一并移除 —— 机制 2 归零，只剩上面那段历史。
+
 > 排除项：`base.css:63` 的 data-URI 是 `feTurbulence` 噪点纹理（256×256），不是图标，不纳入本方案。`frontend/vendor/ide-codemirror.js` 内的 1 处属第三方 vendor，不在契约与改造范围内。
 
 ### 机制 3：文本字形图标

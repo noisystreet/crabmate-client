@@ -30,6 +30,7 @@ use crate::api::{PermissionFetch, fetch_permission, post_conversation_state};
 use crate::app::shell::runtime_context::try_chat_shell_ctx;
 use crate::chat_session_state::ChatSessionSignals;
 use crate::i18n::{self, Locale};
+use crate::icon::icon_chevron_down;
 
 #[derive(Clone, Copy)]
 struct PermissionMenuProps {
@@ -404,7 +405,7 @@ fn StatusPermissionMenu(props: PermissionMenuProps) -> impl IntoView {
         <Portal>
             <button
                 type="button"
-                class="status-mode-backdrop status-mode-backdrop--portal"
+                class="status-chip-menu-backdrop status-chip-menu-backdrop--portal"
                 tabindex="-1"
                 aria-hidden="true"
                 on:click=move |ev: web_sys::MouseEvent| {
@@ -413,7 +414,7 @@ fn StatusPermissionMenu(props: PermissionMenuProps) -> impl IntoView {
                 }
             />
             <crate::app::focusable_menu::FocusableRoleMenu
-                class="status-mode-menu status-mode-menu--fixed status-mode-menu--portal"
+                class="status-chip-menu status-chip-menu--fixed status-chip-menu--portal"
                 menu_style=menu_style
                 aria_label=aria_label
                 on_escape=Callback::new(move |_| close_menu(menu_open, menu_fixed_style))
@@ -430,7 +431,7 @@ fn StatusPermissionMenu(props: PermissionMenuProps) -> impl IntoView {
                             view! {
                                 <button
                                     type="button"
-                                    class="status-mode-menu-item"
+                                    class="status-chip-menu-item"
                                     role="menuitemradio"
                                     prop:aria-checked=move || {
                                         (level_select.selected.get().as_deref()
@@ -514,8 +515,8 @@ pub fn StatusPermissionChip(locale: RwSignal<Locale>) -> impl IntoView {
                 <span class="status-chip-label">"perm"</span>
                 <button
                     type="button"
-                    class="status-mode-trigger"
-                    class:status-mode-trigger-open=move || menu_open.get()
+                    class="status-chip-trigger"
+                    class:status-chip-trigger-open=move || menu_open.get()
                     data-testid="status-perm-trigger"
                     node_ref=trigger_ref
                     prop:aria-expanded=move || menu_open.get()
@@ -535,6 +536,7 @@ pub fn StatusPermissionChip(locale: RwSignal<Locale>) -> impl IntoView {
                     }
                 >
                     <span class="status-chip-value">{move || text.get()}</span>
+                    {icon_chevron_down("status-chip-trigger-chevron")}
                 </button>
             </span>
             <Show when=move || menu_open.get()>

@@ -97,21 +97,17 @@ html[data-tauri-shell] .sidebar-rail-reveal-btn {
   top: calc(var(--shell-topbar-h) + (100vh - var(--shell-topbar-h)) / 2);
 }
 
-/* 底栏角色/模式上拉菜单：勿被窗口拖拽区吞点击 */
+/* 底栏三颗下拉 chip（perm / mode / role）的触发与菜单：勿被窗口拖拽区吞点击 */
 html[data-tauri-shell] .status-chip-role,
-html[data-tauri-shell] .status-agent-role-wrap,
-html[data-tauri-shell] .status-agent-role-trigger,
-html[data-tauri-shell] .status-agent-role-menu,
-html[data-tauri-shell] .status-agent-role-backdrop,
-html[data-tauri-shell] .status-mode-wrap,
-html[data-tauri-shell] .status-mode-trigger,
-html[data-tauri-shell] .status-mode-menu,
-html[data-tauri-shell] .status-mode-backdrop {
+html[data-tauri-shell] .status-chip-perm,
+html[data-tauri-shell] .status-chip-mode,
+html[data-tauri-shell] .status-chip-trigger,
+html[data-tauri-shell] .status-chip-menu,
+html[data-tauri-shell] .status-chip-menu-backdrop {
   -webkit-app-region: no-drag;
 }
 
-html[data-tauri-shell] .status-chips:has(.status-agent-role-trigger-open),
-html[data-tauri-shell] .status-chips.status-chips--role-menu-open,
-html[data-tauri-shell] .status-chips:has(.status-mode-trigger-open) {
+html[data-tauri-shell] .status-chips:has(.status-chip-trigger-open),
+html[data-tauri-shell] .status-chips.status-chips--role-menu-open {
   overflow-y: visible;
 }
