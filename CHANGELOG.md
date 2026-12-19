@@ -19,6 +19,14 @@ On release: move `[Unreleased]` entries into a new version section and tag (e.g.
 
 - **The conversation chip leads with the usage share; tokens become a subtitle.**
 
+- **Desktop writes `desktop.log` under the state dir; panics land there too.**
+
+- **MCP JSON import now asks for confirmation before writing the serve config.**
+
+- **Desktop starts faster: theme probe cached, reveal fallback thread wakes on load.**
+
+- **Desktop no longer grants the opener / notification plugin permissions.**
+
 - **A user-aborted think-only fold summary now reads "cancelled", as TUI does.**
 
 - **A finished turn's process rows fold into one summary row; click it to expand.**

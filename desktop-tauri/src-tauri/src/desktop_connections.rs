@@ -259,7 +259,9 @@ pub(crate) fn broadcast(app: &AppHandle) {
     };
     let payload = state.snapshots();
     if let Err(error) = app.emit(CONNECTIONS_CHANGED, payload) {
-        eprintln!("[crabmate-desktop] connections broadcast failed: {error}");
+        crate::desktop_log::error(&format!(
+            "[crabmate-desktop] connections broadcast failed: {error}"
+        ));
     }
 }
 
@@ -313,7 +315,9 @@ fn notify_approval(app: &AppHandle, snapshot: &ConnectionSnapshot) {
         .body(body)
         .show()
     {
-        eprintln!("[crabmate-desktop] approval notification failed: {error}");
+        crate::desktop_log::error(&format!(
+            "[crabmate-desktop] approval notification failed: {error}"
+        ));
     }
 }
 

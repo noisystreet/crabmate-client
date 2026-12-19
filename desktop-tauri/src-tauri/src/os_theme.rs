@@ -15,6 +15,8 @@ use std::path::PathBuf;
 #[cfg(target_os = "linux")]
 use std::process::{Command, Stdio};
 #[cfg(target_os = "linux")]
+use std::sync::atomic::{AtomicI8, Ordering};
+#[cfg(target_os = "linux")]
 use std::thread;
 #[cfg(target_os = "linux")]
 use std::time::Duration;
@@ -159,10 +161,52 @@ fn parse_kdeglobals(text: &str) -> Option<bool> {
 }
 
 #[cfg(target_os = "linux")]
-const OS_THEME_CMD_TIMEOUT: Duration = Duration::from_millis(1500);
+const OS_THEME_CMD_TIMEOUT: Duration = Duration::from_millis(300);
 
+/// 进程级「已知主题」：`-1` 未知 / `0` 浅 / `1` 深（#689 P1）。
+///
+/// 一个槽干两件事：
+/// - **缓存**：建窗前的同步探测（`initial_window_theme`）与前端 invoke（`os_prefers_dark_theme`）
+///   各要一份结论、多窗口还要再来一遍，6 级外部进程链不该重跑；
+/// - **去抖**：两个 watcher（gsettings + portal）报的是同一件事、portal 一行输出还可能连发，
+///   主题没变就不再 `run_on_main_thread` + `set_theme`。
+///
+/// **取舍（写在这里免得被当成 bug）**：一旦有值，只有 watcher 事件能刷新它。watcher 起不来的
+/// 环境（没有 `gsettings` / `gdbus`）里，`os_prefers_dark_theme` 会一直回答启动时那次探测的结论
+/// —— 改前是每次调用都重跑一遍 6 级外部进程探测。同样地，首次探测若因 300 ms 超时误判成浅色，
+/// 也要等下一次 watcher 事件（或重启）才纠正。
+#[cfg(target_os = "linux")]
+static KNOWN_THEME: AtomicI8 = AtomicI8::new(-1);
+
+/// 把 `next` 记进 `slot`，返回「与记着的不同」—— `true` 才值得真的 `set_theme`。
+///
+/// 纯逻辑（`slot` 由调用方给）是为了能单测：全局那份在测试之间是共享状态。
+#[cfg(target_os = "linux")]
+fn remember_theme(slot: &AtomicI8, next: Theme) -> bool {
+    let code = if matches!(next, Theme::Dark) { 1 } else { 0 };
+    slot.swap(code, Ordering::SeqCst) != code
+}
+
+/// 建窗前的同步探测在这里取结论：已经知道就直接用，不再跑一轮外部进程。
 #[cfg(target_os = "linux")]
 fn detect_linux_color_scheme_theme() -> Theme {
+    match KNOWN_THEME.load(Ordering::SeqCst) {
+        1 => Theme::Dark,
+        0 => Theme::Light,
+        _ => {
+            let theme = probe_linux_color_scheme_theme();
+            let _ = remember_theme(&KNOWN_THEME, theme);
+            theme
+        }
+    }
+}
+
+/// 6 级探测本身（portal → gsettings → gsettings gtk-theme → `GTK_THEME` → settings.ini → kdeglobals）。
+///
+/// **只有**开窗前的首次探测与 watcher 收到变化通知时才真的跑：每一级都可能 spawn 子进程，
+/// 缺 DBus session bus / 精简 WM 时 `gdbus` 会挂到超时（#689 P1）。
+#[cfg(target_os = "linux")]
+fn probe_linux_color_scheme_theme() -> Theme {
     let dark = portal_prefers_dark()
         .or_else(gsettings_color_scheme_prefers_dark)
         .or_else(gsettings_gtk_theme_prefers_dark)
@@ -300,9 +344,12 @@ fn kdeglobals_prefers_dark() -> Option<bool> {
 
 #[cfg(target_os = "linux")]
 fn apply_detected_theme(app: &AppHandle) {
-    let theme = detect_linux_color_scheme_theme();
+    let theme = probe_linux_color_scheme_theme();
+    // 两个 watcher 报同一件事、portal 的一行输出还可能连发几行：主题没换就到此为止。
+    if !remember_theme(&KNOWN_THEME, theme) {
+        return;
+    }
     let handle = app.clone();
-    // 主窗可能已关；忽略回调失败。
     let _ = app.run_on_main_thread(move || {
         if let Some(win) = handle.get_webview_window(MAIN_WINDOW_LABEL) {
             // 主窗可能已关：设置主题失败不影响其余 UI。
@@ -463,5 +510,16 @@ mod tests {
     fn detect_returns_dark_or_light() {
         let t = detect_linux_color_scheme_theme();
         assert!(matches!(t, Theme::Dark | Theme::Light));
+    }
+
+    /// watcher 去抖：只有「换主题」那一次算变化，两个 watcher 报同一件事只放行一次。
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn remember_theme_reports_only_changes() {
+        let slot = AtomicI8::new(-1);
+        assert!(remember_theme(&slot, Theme::Dark));
+        assert!(!remember_theme(&slot, Theme::Dark));
+        assert!(remember_theme(&slot, Theme::Light));
+        assert!(!remember_theme(&slot, Theme::Light));
     }
 }

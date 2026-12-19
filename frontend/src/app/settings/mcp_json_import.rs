@@ -55,6 +55,16 @@ pub(crate) fn SettingsMcpJsonImportPanel(
         spawn_local(async move {
             let loc = locale.get_untracked();
             let text = import_json.get_untracked();
+            // 这条路绕过「保存全部」直接写服务端 MCP 配置，页面上又没有撤销入口：先确认。
+            let ok = crate::confirm_dialog::confirm_in_page(
+                i18n::settings_mcp_import_confirm(loc),
+                i18n::settings_mcp_import_confirm_ok(loc),
+                i18n::ide_confirm_cancel(loc),
+            )
+            .await;
+            if !ok {
+                return;
+            }
             match post_import_json(&text, loc).await {
                 Ok(outcome) => {
                     let msg = format_import_feedback(
