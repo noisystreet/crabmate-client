@@ -15,12 +15,12 @@
 #   5. 观察窗口结束 → 打印 panic 条数与探针日志 → 还原 dist。
 #
 # 用法：
-#   bash scripts/probe-desktop-shell.sh                          # 最小探针（只报 panic / 存活 / slots）
+#   bash scripts/probe-desktop-shell.sh                          # 最小探针（panic / 存活 / slots / 帧通道事实）
 #   bash scripts/probe-desktop-shell.sh --probe /tmp/p.js        # 换成自己的交互探针
 #   bash scripts/probe-desktop-shell.sh --with-ctl --settle 60   # 左栏「可连实例」用真 ctl
 #
 # 参数（也可用同名环境变量）：
-#   --probe <file.js>   探针脚本（默认内置最小探针：panic + 存活 + lane 计数）
+#   --probe <file.js>   探针脚本（默认内置最小探针：panic + 存活 + lane 计数 + 帧通道事实）
 #   --settle <secs>     观察窗口，默认 45（CM_PROBE_SETTLE_SECS）
 #   --serve-port <p>    独立 serve 端口，默认 18080（CM_PROBE_SERVE_PORT）
 #   --probe-port <p>    收集端端口，默认 4177（CM_PROBE_COLLECT_PORT）
@@ -32,7 +32,8 @@
 #   --no-restore        跑完不还原 `desktop-tauri/dist`
 #   --help
 #
-# 退出码：探针日志里出现 panic（`CONSOLE-ERR`）→ 1；否则 0。日志路径会打印出来。
+# 退出码：探针日志里出现 panic（`CONSOLE-ERR`）或探针断言失败（`PROBE-FAIL`）→ 1；否则 0。
+# 日志路径会打印出来。
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
@@ -108,6 +109,15 @@ cleanup() {
     [[ -n "${SHELL_PID}" ]] && kill -TERM "-${SHELL_PID}" 2>/dev/null
     [[ -n "${COLLECT_PID}" ]] && kill -TERM "${COLLECT_PID}" 2>/dev/null
     [[ -n "${SERVE_PID}" ]] && kill -TERM "${SERVE_PID}" 2>/dev/null
+    # serve 装了 SIGTERM 处理器（优雅停机），但实测在本机上它 3 秒内不退（SigCgt 有 SIGTERM、
+    # 端口仍占着），下一次探针就直接判「端口已被占用」。给一次 KILL 兜底。
+    if [[ -n "${SERVE_PID}" ]]; then
+        for _ in 1 2 3; do
+            kill -0 "${SERVE_PID}" 2>/dev/null || break
+            sleep 1
+        done
+        kill -KILL "${SERVE_PID}" 2>/dev/null
+    fi
     restore_dist
     if [[ -n "${WORK}" && "${KEEP}" -eq 0 ]]; then
         rm -rf "${WORK}"
@@ -204,6 +214,92 @@ cat >"${WORK}/probe.js" <<'PROBE_HEAD'
     } catch (e) {}
     return _ce.apply(console, arguments);
   };
+
+  // 帧通道事实（#762）：「按窗口状态选通道」的设计假设只有真壳能验证 —— rAF 是否派发、
+  // `MessageChannel` 宏任务是否照常送、调度器读到的窗口状态与它选了哪条通道。
+  // 一条 `FRAME-PROBE` 事实行；宏任务送不完就发一条 `PROBE-FAIL`（脚本据此非零退出）。
+  //
+  // 必须等应用**起来**再量：wasm 调试构建要 ~25 s，主线程忙着启动时 rAF 与宏任务都会被饿死，
+  // 量出来的是「启动」而不是「停摆」（本次踩过：4 s 时测到 raf=1 mc=0）。
+  function frameProbeOnce() {
+    var stats = null;
+    try {
+      stats = window.__CM_FRAME_STATS__ ? window.__CM_FRAME_STATS__() : null;
+    } catch (e) {}
+    var lanes = stats ? Object.keys(stats) : [];
+    if (!lanes.length) return false;
+    if (!document.querySelector('[data-testid="chat-composer-input"]')) return false;
+
+    var rafCount = 0;
+    var rafStart = performance.now();
+    (function rafTick() {
+      rafCount += 1;
+      if (performance.now() - rafStart < 800) requestAnimationFrame(rafTick);
+    })();
+    var mc = new MessageChannel();
+    var mcCount = 0;
+    var mcStart = performance.now();
+    var mcFirst = -1;
+    mc.port1.onmessage = function () {
+      mcCount += 1;
+      if (mcCount === 1) mcFirst = performance.now() - mcStart;
+      if (mcCount < 20) mc.port2.postMessage(0);
+    };
+    mc.port2.postMessage(0);
+    setTimeout(function () {
+      var laneText = lanes
+        .map(function (k) {
+          var s = stats[k] || {};
+          return (
+            k +
+            "{runs=" +
+            s.runs +
+            ",raf=" +
+            s.channel_raf +
+            ",macro=" +
+            s.channel_macro +
+            ",deferred=" +
+            s.channel_deferred +
+            ",pending=" +
+            s.pending +
+            ",flush=" +
+            s.flush_now +
+            "}"
+          );
+        })
+        .join(" ");
+      R(
+        "FRAME-PROBE focused=" +
+          document.hasFocus() +
+          " hidden=" +
+          document.hidden +
+          " state=" +
+          document.visibilityState +
+          " raf=" +
+          rafCount +
+          " mc=" +
+          mcCount +
+          " mcFirstMs=" +
+          Math.round(mcFirst) +
+          " lanes=" +
+          laneText,
+      );
+      if (mcCount < 20) {
+        R(
+          "PROBE-FAIL MessageChannel 20 条没送完（mc=" +
+            mcCount +
+            "）：宏任务通道在真壳里不可用",
+        );
+      }
+    }, 900);
+    return true;
+  }
+
+  var frameProbeTries = 0;
+  var frameProbeTimer = setInterval(function () {
+    frameProbeTries += 1;
+    if (frameProbeTries > 80 || frameProbeOnce()) clearInterval(frameProbeTimer);
+  }, 500);
 
   var t0 = Date.now();
   (function tick() {
@@ -342,10 +438,13 @@ SHELL_PID=""
 # ── 结果 ───────────────────────────────────────────────────
 panics="$(grep -c 'CONSOLE-ERR' "${WORK}/probe.log" 2>/dev/null || true)"
 panics="${panics:-0}"
+probe_fails="$(grep -c '^PROBE-FAIL' "${WORK}/probe.log" 2>/dev/null || true)"
+probe_fails="${probe_fails:-0}"
 
 echo
 echo "==================== 探针结果 ===================="
 echo "panic（CONSOLE-ERR）: ${panics}"
+echo "探针断言失败（PROBE-FAIL）: ${probe_fails}"
 echo "-------------------------------------------------"
 if [[ -s "${WORK}/probe.log" ]]; then
     tail -40 "${WORK}/probe.log"
@@ -355,6 +454,6 @@ else
 fi
 echo "================================================="
 echo "日志：${WORK}/probe.log / ${WORK}/shell.log / ${WORK}/serve.log"
-echo "判定口径见 docs/design/desktop_shell_debugging.md（panic 是硬失败；ALIVE 里的 slots / activeLane 是状态）"
+echo "判定口径见 docs/design/desktop_shell_debugging.md（panic / PROBE-FAIL 是硬失败；ALIVE 里的 slots / activeLane 是状态；FRAME-PROBE 是帧通道事实）"
 
-[[ "${panics}" -eq 0 ]]
+[[ "${panics}" -eq 0 && "${probe_fails}" -eq 0 ]]

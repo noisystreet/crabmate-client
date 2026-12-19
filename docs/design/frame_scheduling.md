@@ -88,3 +88,29 @@ overlay 清空（`clear_stream_text_overlay`）/ 水合完成。
 
 它们的 **rAF 次数本身是语义**（「两帧后」/「等微任务刷完 DOM 再挂载」），且不累积回调；
 失焦时延后到聚焦是可接受的。迁进来会把语义改成「下一次 flush」，反而错。
+
+## 真壳实测（WebKitGTK 2.54.3 + Tauri 壳，xvfb）
+
+`bash scripts/probe-desktop-shell.sh` 的默认探针在**应用起来之后**打一条 `FRAME-PROBE`
+（不能在启动期量：wasm 调试构建要 ~25 s，主线程忙着启动时 rAF 与宏任务都会被饿死 —— 本次踩过，
+4 s 时量到的 `raf=1 mc=0` 是「启动」不是「停摆」）。两次独立运行一致：
+
+```text
+FRAME-PROBE focused=true hidden=false state=visible raf=1 mc=20 mcFirstMs=22
+  lanes=transcript{runs=1,raf=1,macro=0,deferred=0,pending=0,flush=0}
+        follow_snap{runs=1,raf=2,macro=0,deferred=0,pending=1,flush=0}
+```
+
+- **rAF 的活性比「失焦才停摆」更差**：xvfb 下窗口**有焦点且可见**（`focused=true hidden=false`），
+  可 800 ms 内 rAF 只派发 1 次（同步那一次）。⇒ 200 ms 哨兵不是「第二道保险」，是这套环境里的
+  **主通道**；「rAF 不保证活性」这条前提成立，而且**不限于失焦**。
+- **`MessageChannel` 可用**：20 次往返全部送达、首条 22–40 ms。⇒ 失焦 / 隐藏换宏任务这条路成立。
+  送不完时探针发一条 `PROBE-FAIL`（脚本据此非零退出），所以这条是**可断言**而非只报数。
+- **`__CM_FRAME_STATS__` 在真壳里可读**（调试构建）：lane = `transcript` / `follow_snap`。
+- **测不到的一格**：真·失焦与最小化。xvfb 里没有窗口管理器，壳窗口始终 `focused=true` /
+  `hidden=false`，这两个值改不了 ⇒ 需要**带 WM 的桌面**手工确认；在那之前
+  「Tauri 最小化时 `document.hidden` 是否翻 `true`」仍是**未核**（设计按 `defer_hidden` 成立
+  的前提走，但不把它当成已验证的事实）。手工步骤：在带 WM 的桌面跑
+  `bash scripts/probe-desktop-shell.sh --settle 90 --keep`，窗口开着时最小化，看日志里的
+  `FRAME-PROBE`（未打出来说明还在等应用就绪）与 `ALIVE`；要反复看就把 `--probe` 换成
+  周期性打点的探针（见 `docs/design/desktop_shell_debugging.md` §2）。

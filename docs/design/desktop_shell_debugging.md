@@ -26,7 +26,7 @@ Rust 栈不展开、`Drop` 全跳过 —— 于是 `js-sys` 任务里的 `RefCel
 ## 2. 一条命令：`scripts/probe-desktop-shell.sh`
 
 ```bash
-bash scripts/probe-desktop-shell.sh                          # 最小探针：panic + 存活 + lane 计数
+bash scripts/probe-desktop-shell.sh                          # 最小探针：panic + 存活 + lane 计数 + 帧通道事实
 bash scripts/probe-desktop-shell.sh --probe /tmp/p.js        # 换成自己的交互探针
 bash scripts/probe-desktop-shell.sh --with-ctl --settle 60   # 左栏「可连实例」用真 ctl
 ```
@@ -41,16 +41,20 @@ bash scripts/probe-desktop-shell.sh --with-ctl --settle 60   # 左栏「可连�
 
 环境变量与同名参数：`CM_PROBE_SETTLE_SECS`(45) / `CM_PROBE_SERVE_PORT`(18080) /
 `CM_PROBE_COLLECT_PORT`(4177) / `CM_PROBE_BEARER`(probe-token)；`CM_DESKTOP_BACKEND_BIN` 指定 serve 二进制。
-**退出码**：探针里出现 panic → 1，否则 0（可以当冒烟断言用）。日志路径每次都会打印。
+**退出码**：探针里出现 panic（`CONSOLE-ERR`）或探针断言失败（`PROBE-FAIL`，探针自己发的失败行）→ 1，
+否则 0（可以当冒烟断言用）。日志路径每次都会打印。
 
-输出长这样（`ALIVE` 每 10 s 一条，是「页面还活着、前台是哪条」的读数）：
+输出长这样（`ALIVE` 每 10 s 一条，是「页面还活着、前台是哪条」的读数；`FRAME-PROBE` 一条，
+是帧通道的事实 —— 数值含义见 `docs/design/frame_scheduling.md`「真壳实测」）：
 
 ```text
 ==================== 探针结果 ====================
 panic（CONSOLE-ERR）: 0
+探针断言失败（PROBE-FAIL）: 0
 -------------------------------------------------
 ALIVE slots=0 activeLane=none composer=false t=0s
-ALIVE slots=1 activeLane=0 composer=true t=10s
+FRAME-PROBE focused=true hidden=false state=visible raf=1 mc=20 mcFirstMs=22 lanes=transcript{runs=1,...}
+ALIVE slots=1 activeLane=0 composer=true t=26s
 =================================================
 ```
 

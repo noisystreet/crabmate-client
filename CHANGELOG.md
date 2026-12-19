@@ -117,6 +117,8 @@ On release: move `[Unreleased]` entries into a new version section and tag (e.g.
 
 - **A finished turn paints its last transcript frame at once, not on a later tick.** (#762)
 
+- **The desktop probe now reports frame-channel facts (and fails on `PROBE-FAIL`).** (#762)
+
 - **Streaming reads yield on a time slice instead of once per frame.**
 
 - **Hidden windows skip transcript painting and catch up once when shown.**
