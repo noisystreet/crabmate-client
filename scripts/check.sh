@@ -93,7 +93,7 @@ bash "$ROOT/scripts/fn-nloc-ratchet.sh"
 echo "[check] layout budget (size ceilings <= max; app/ domain list + flat files frozen)"
 bash "$ROOT/scripts/check-layout-budget.sh"
 
-echo "[check] e2e ci coverage (every spec is in CI or registered in e2e_ci_pending.txt)"
+echo "[check] e2e ci coverage (exclusion-based: CI runs every spec but real-llm-*)"
 bash "$ROOT/scripts/check-e2e-ci-coverage.sh"
 
 echo "[check] e2e skip reason (test.skip / test.fixme must carry a reason)"

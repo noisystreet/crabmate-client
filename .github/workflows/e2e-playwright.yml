@@ -19,6 +19,10 @@ on:
       - "scripts/e2e-playwright.sh"
       - ".github/workflows/e2e-playwright.yml"
 
+  # 手工触发：同样的 `--project=chromium` 全量套件（不依赖 PR 事件时用，例如
+  # 改了 fixture / 想复跑全量取证）。PR 路径不变。
+  workflow_dispatch:
+
 concurrency:
   group: e2e-pw-${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: true
@@ -141,48 +145,11 @@ jobs:
             fi
           done
 
-      - name: Run mock SSE tests (layout baseline + overlay)
-        run: |
-          npx playwright test \
-            specs/mock-overlay-timing.spec.ts \
-            specs/mock-mid-process-commentary-duplicate.spec.ts \
-            specs/mock-commentary-before-tool-order.spec.ts \
-            specs/mock-empty-assistant-shell.spec.ts \
-            specs/mock-real-tool-bubble-vanish.spec.ts \
-            specs/mock-tool-call-scenarios.spec.ts \
-            specs/mock-tool-only-turn-no-empty-diagnostic.spec.ts \
-            specs/mock-approval-scenarios.spec.ts \
-            specs/mock-multi-turn.spec.ts \
-            specs/mock-storage-consistency.spec.ts \
-            specs/mock-v2-multi-turn-boundaries.spec.ts \
-            specs/mock-mobile-shell.spec.ts \
-            specs/mock-hydrate-parse-failed.spec.ts \
-            specs/mock-status-bar.spec.ts \
-            specs/mock-visible-messages.spec.ts \
-            specs/mock-prefs-theme.spec.ts \
-            specs/mock-session-crud.spec.ts \
-            specs/mock-settings-page.spec.ts \
-            specs/mock-keyboard-scroll.spec.ts \
-            specs/mock-sse-control.spec.ts \
-            specs/mock-ui-layout.spec.ts \
-            specs/mock-user-data-api.spec.ts \
-            specs/mock-turn-layout.spec.ts \
-            specs/mock-side-toolbar.spec.ts \
-            specs/mock-scroll-send.spec.ts \
-            specs/mock-conversation-pagination.spec.ts \
-            specs/mock-settings-model-registry.spec.ts \
-            specs/mock-connectivity-recovery.spec.ts \
-            specs/mock-workspace-git-badge.spec.ts \
-            specs/mock-scroll-behavior.spec.ts \
-            specs/mock-tui-actions.spec.ts \
-            specs/mock-first-paint-theme.spec.ts \
-            specs/mock-statusbar-context.spec.ts \
-            specs/mock-storage-scope.spec.ts \
-            specs/mock-last-round-thinking.spec.ts \
-            specs/mock-stream-persist.spec.ts \
-            specs/mock-changelist-files.spec.ts \
-            specs/mock-tool-diff-hunk.spec.ts \
-            specs/scroll-anchor-fold-offset.spec.ts
+      # 排除式选择：`--project=chromium` = 除 `real-llm-*` 外的**全部** spec
+      #（`testIgnore` 在 e2e/playwright.config.ts，名单不在这里维护）。
+      # 为什么不再手写名单：漏一个 spec 就静默不跑（#776 实测 21 个从未进 CI）。
+      - name: Run mock SSE tests (project=chromium, every spec but real-llm-*)
+        run: npx playwright test --project=chromium
         working-directory: e2e
         env:
           no_proxy: 127.0.0.1,localhost

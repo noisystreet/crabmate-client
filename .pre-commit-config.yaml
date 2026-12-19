@@ -282,7 +282,7 @@ repos:
         stages: [pre-commit]
 
       - id: check-e2e-ci-coverage
-        name: e2e ci coverage (every spec is in CI or registered with a reason)
+        name: e2e ci coverage (exclusion-based; CI runs every spec but real-llm-*)
         entry: bash scripts/check-e2e-ci-coverage.sh
         language: system
         pass_filenames: false
