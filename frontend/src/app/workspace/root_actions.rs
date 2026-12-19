@@ -7,7 +7,7 @@ use leptos::task::spawn_local;
 
 use crate::api::fetch_workspace_git;
 use crate::api::post_workspace_set;
-use crate::api::user_data::put_current_web_sessions;
+use crate::api::user_data::{put_current_web_sessions_json, sessions_put_body_json};
 use crate::app::session::export::tauri_pick_workspace_folder;
 use crate::app::session::workspace_partition::{
     begin_workspace_session_persist_block, clear_workspace_session_persist_block,
@@ -64,12 +64,13 @@ pub(crate) async fn flush_current_workspace_sessions(
     if aid.is_empty() {
         return Ok(());
     }
-    let list = chat.sessions.get_untracked();
-    let merged = sessions_snapshot_with_stream_overlay_merged(
-        list.as_slice(),
-        chat.stream_text_overlay.get_untracked().as_ref(),
-    );
-    put_current_web_sessions(&merged, Some(aid.as_str()), loc).await
+    // 在 `with_untracked` 里序列化：会话表只借用，不为跨 `await` 深拷贝整表（#752）。
+    let json = chat.sessions.with_untracked(|list| {
+        let overlay = chat.stream_text_overlay.get_untracked();
+        let merged = sessions_snapshot_with_stream_overlay_merged(list, overlay.as_ref());
+        sessions_put_body_json(&merged, Some(aid.as_str()))
+    })?;
+    put_current_web_sessions_json(&json, false, loc).await
 }
 
 /// 提交工作区根；成功返回 `true`（调用方可用于关闭弹窗）。

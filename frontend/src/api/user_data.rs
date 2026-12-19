@@ -101,7 +101,7 @@ struct WebSessionsDto {
 /// 直接把 `sessions` 序列化成字符串（不经 `serde_json::to_value` 的中间 `Value` 树 —— 那也是
 /// 一次整表拷贝）；入参只要求可序列化，调用方给的是只克隆命中项的
 /// [`crate::stream_text_overlay::SessionsSnapshotWithOverlay`]（#712）。
-fn sessions_put_body_json(
+pub(crate) fn sessions_put_body_json(
     sessions: &impl Serialize,
     active_id: Option<&str>,
 ) -> Result<String, String> {
@@ -464,52 +464,23 @@ pub async fn fetch_current_web_sessions_on(
     Ok((sessions, dto.active_session_id))
 }
 
-/// 写回会话列表。`sessions` 只要求可序列化（#712：调用方给的是只克隆命中项的
-/// [`crate::stream_text_overlay::SessionsSnapshotWithOverlay`]，不再整表深拷贝）。
-pub async fn put_current_web_sessions(
-    sessions: &impl Serialize,
-    active_id: Option<&str>,
+/// 写回会话列表（body 已由 [`sessions_put_body_json`] 序列化好）。
+///
+/// **为什么收的是 JSON 串而不是「可序列化的借用」**（#752）：调用方手里只有 `sessions` 信号里的
+/// 一份借用表，得先在 `with_untracked` 里序列化完再 `await`。改用 `get_untracked()` 跨 `await`
+/// 会把整份会话表（全部消息正文）深拷贝一遍 —— 那次拷贝只为跟过 `await`。
+/// `keepalive` 供流结束边界与页面离开时使用（页面立即刷新也能把快照发完）。
+pub(crate) async fn put_current_web_sessions_json(
+    json: &str,
+    keepalive: bool,
     loc: Locale,
 ) -> Result<(), String> {
-    let json = sessions_put_body_json(sessions, active_id)?;
-    put_json_no_content_on(
-        &connection_scope::active_holder(),
-        paths::USER_DATA_WORKSPACE_SESSIONS,
-        &json,
-        loc,
-    )
-    .await
-}
-
-/// 流结束边界的 best-effort 持久化；`keepalive` 允许页面立即刷新时继续发送小型会话快照。
-pub async fn put_current_web_sessions_keepalive(
-    sessions: &impl Serialize,
-    active_id: Option<&str>,
-    loc: Locale,
-) -> Result<(), String> {
-    put_current_web_sessions_keepalive_on(
-        &connection_scope::active_holder(),
-        sessions,
-        active_id,
-        loc,
-    )
-    .await
-}
-
-/// 带**显式作用域**的流结束边界写回（#569）。
-pub async fn put_current_web_sessions_keepalive_on(
-    scope: &ScopeHolder,
-    sessions: &impl Serialize,
-    active_id: Option<&str>,
-    loc: Locale,
-) -> Result<(), String> {
-    let json = sessions_put_body_json(sessions, active_id)?;
     put_json_no_content_with_keepalive_on(
-        scope,
+        &connection_scope::active_holder(),
         paths::USER_DATA_WORKSPACE_SESSIONS,
-        &json,
+        json,
         loc,
-        true,
+        keepalive,
     )
     .await
 }
