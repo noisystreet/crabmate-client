@@ -1,16 +1,24 @@
-import { expect, test } from "@playwright/test";
+import { expect, test, type Page } from "@playwright/test";
 import {
   installDelayedMockSse,
   seedSession,
   sendMessage,
 } from "../fixtures/helpers";
 
-// 回归测试（失焦自愈已落地，见 frontend/src/app/chat/tui_stream_dom_sync.rs）：
-// 桌面壳失焦时 WebKitGTK 不派发 requestAnimationFrame，合帧 Effect 的
-// sync_scheduled 标志原本只在 rAF 回调里复位 → 排队的 DOM 同步永不 flush，
-// 表现为「消息气泡很久不出现」。修复后同步路径安排自愈 Timeout（setTimeout
-// 失焦仍触发）：到期若 rAF 未执行则复位标志并直接兜底同步。此处用可挂起的
-// rAF 替身模拟失焦窗口，断言停摆期间气泡由自愈兜底正常出现。
+// 回归测试（合帧调度已统一到 frontend/src/frame_schedule.rs，#762）：
+//
+// 桌面壳失焦时 WebKitGTK 不派发 requestAnimationFrame。老实现把「一帧」和 rAF 绑死，
+// 再补一个 200 ms 的自愈 Timeout：自愈每次复位去重标志并直接同步，却**不取消**挂起的
+// rAF → 失焦期间每个 token 都多挂一个回调，聚焦瞬间同一帧里全部执行（补跑风暴）。
+// 现在由 `frame_schedule` 按窗口状态选通道（失焦 / 隐藏走 MessageChannel 宏任务），
+// 谁先跑谁把另一条 cancel 掉。此处用可挂起的 rAF 替身模拟失焦窗口，断言三条不变量：
+//
+//   1. I3 活性：停摆期间气泡照样由兜底路径出现；
+//   2. I2 不滞留：停摆期间**不攒**回调（修复前每 200 ms 多挂一个）；
+//   3. I4 恢复不放大：恢复后不再补跑。
+//
+// 替身换的是 `window.requestAnimationFrame` 这个全局函数本身 —— `frame_schedule` 走
+// leptos_dom 的 `request_animation_frame_with_handle`，落到同一个函数上，所以仍可拦截。
 
 const SID = "e2e-raf-stall-repro";
 
@@ -20,7 +28,35 @@ interface RafTestHook {
   pendingCount(): number;
 }
 
-test("rAF 停摆期间气泡由失焦自愈兜底出现，恢复 rAF 后一致", async ({
+interface FrameLaneStats {
+  runs: number;
+  coalesced: number;
+  stale_skipped: number;
+}
+
+type FrameStats = Record<string, FrameLaneStats>;
+
+/** 读 `frame_schedule` 的每 lane 读数（e2e 用 debug 构建，`__CM_FRAME_STATS__` 已装）。 */
+async function frameStats(page: Page): Promise<FrameStats> {
+  return page.evaluate(() => {
+    const provider = (
+      window as unknown as { __CM_FRAME_STATS__?: () => FrameStats }
+    ).__CM_FRAME_STATS__;
+    return provider ? provider() : {};
+  });
+}
+
+/** 取 transcript lane 的读数；没有这条 lane 说明构建 / 装配出了问题，直接红。 */
+function transcriptLane(stats: FrameStats): FrameLaneStats {
+  const lane = stats.transcript;
+  expect(
+    lane,
+    `读数里应有 transcript lane（实际 ${JSON.stringify(stats)}）`,
+  ).toBeTruthy();
+  return lane;
+}
+
+test("rAF 停摆期间气泡由兜底通道出现，且不攒回调、恢复后不补跑", async ({
   page,
 }) => {
   // 1. 注入可挂起的 rAF 替身（页面加载前生效；初始放行，应用正常启动）
@@ -91,25 +127,40 @@ test("rAF 停摆期间气泡由失焦自愈兜底出现，恢复 rAF 后一致",
   );
   await sendMessage(page, "raf 停摆复现");
 
-  // 5. 停摆窗口：SSE 早已收完（4×120ms≈0.5s），自愈 Timeout（200ms）应已兜底
-  // flush——气泡在停摆期间就必须出现（回归断言：修复前会卡到 resume 才出现）
+  // 5. 停摆窗口：SSE 早已收完（4×120ms≈0.5s），兜底通道应已 flush——
+  // 气泡在停摆期间就必须出现（回归断言：修复前会卡到 resume 才出现）
   await page.waitForTimeout(3000);
   const transcriptStalled = page.getByTestId("chat-tui-transcript");
   await expect(
     transcriptStalled,
-    "rAF 停摆 3 秒后助手气泡应已由失焦自愈兜底出现",
+    "rAF 停摆 3 秒后助手气泡应已由兜底通道出现",
   ).toContainText("第一段");
 
-  // 机制证据：合帧 rAF 回调确实曾滞留队列（说明停摆窗口真实存在，
-  // 气泡出现靠的是自愈 Timeout 而非 rAF 恢复）
+  // 机制证据（I2 不滞留）：兜底跑完会把那条挂起的 rAF 取消掉，队列不该攒一串回调。
+  // 修复前：自愈每次复位标志却**不取消** rAF → 停摆 3 秒能攒下十几个。
   const queued = await page.evaluate(() =>
     (
       window as unknown as { __cmRafTest: RafTestHook }
     ).__cmRafTest.pendingCount(),
   );
-  expect(queued, "停摆期间应有合帧回调滞留在 rAF 队列").toBeGreaterThan(0);
+  // 注意这里**不是 0**：残留的那 1 条是还没迁进调度器的一次性 rAF
+  // （`follow.rs::scroll_to_bottom` —— 发送时排的那条，PR-2 迁）。两条合帧 lane
+  // （transcript / follow_snap）自己那条都会被兜底 cancel 掉，所以仍在「不攒」的范围：
+  // 旧实现这里会攒到 3+（每 200 ms 自愈一次就多挂一个）。
+  expect(queued, "停摆期间不得攒下多个合帧回调").toBeLessThanOrEqual(1);
 
-  // 6. 恢复 rAF（模拟重新聚焦）：积压同步幂等补跑，finalize 粗体保持生效
+  const stalled = transcriptLane(await frameStats(page));
+  expect(
+    stalled.runs,
+    "停摆期间 transcript 同步应由兜底通道跑过至少一次",
+  ).toBeGreaterThan(0);
+  expect(
+    stalled.coalesced,
+    "多个 token 应并进已排的那次（不是每帧跑一次）",
+  ).toBeGreaterThan(0);
+
+  // 6. 恢复 rAF（模拟重新聚焦）：没有积压回调要补跑（I4）—— 同步次数不再增长
+  const runsBeforeResume = stalled.runs;
   await page.evaluate(() =>
     (window as unknown as { __cmRafTest: RafTestHook }).__cmRafTest.resume(),
   );
@@ -119,4 +170,11 @@ test("rAF 停摆期间气泡由失焦自愈兜底出现，恢复 rAF 后一致",
   await expect(transcript.locator("strong")).toHaveText("第一段，第二段", {
     timeout: 10_000,
   });
+
+  await page.waitForTimeout(300);
+  const resumed = transcriptLane(await frameStats(page));
+  expect(
+    resumed.runs - runsBeforeResume,
+    "恢复后不得出现补跑风暴（I4：至多 1 次）",
+  ).toBeLessThanOrEqual(1);
 });

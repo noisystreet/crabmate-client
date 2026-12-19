@@ -27,6 +27,7 @@ mod confirm_dialog;
 mod debounce_schedule;
 mod domain;
 mod external_link;
+mod frame_schedule;
 mod i18n;
 mod icon;
 mod layout_debug_counters;

@@ -1,9 +1,7 @@
 //! TUI 会话 DOM 同步执行域：把 [`TuiSyncPlan`] 应用到 transcript DOM，
 //! 并提供每 token 合帧的同步 Effect 调度（组件只负责挂载与事件）。
 
-use gloo_timers::callback::Timeout;
 use leptos::prelude::*;
-use leptos_dom::helpers::request_animation_frame;
 use wasm_bindgen::JsCast;
 
 use super::super::find::highlight::{
@@ -28,6 +26,7 @@ use super::transcript_sync::{
 use crate::app::session::search::normalize_search_query;
 use crate::chat_session_state::ChatSessionSignals;
 use crate::domain::transcript_fold::AbortedTurnAnchor;
+use crate::frame_schedule::FrameCoalescer;
 use crate::i18n::Locale;
 use crate::sse_dispatch::ToolJobState;
 use crate::storage::ChatSession;
@@ -793,13 +792,12 @@ fn run_tui_stream_dom_sync_once(s: &TuiStreamSyncSignals) {
 /// 主同步 Effect：tracked 读建立依赖，同帧多次触发合并到一次 rAF 内做 DOM 同步。
 /// 独立函数以隔离闭包复杂度（lizard CCN≤10），并保持组件函数轻量。
 pub(super) fn wire_tui_stream_sync_effect(s: TuiStreamSyncSignals) {
-    // 每 token 合帧：同帧多次触发只在 rAF 回调中执行最后一次 DOM 同步，
-    // 避免每个 SSE token 各跑一次全量 plan + DOM patch + 贴底。
-    let sync_scheduled = StoredValue::new(false);
-    // 调度代次号：失焦自愈 Timeout 只复位自己所属的代，避免误复位新代标志。
-    let sync_generation = StoredValue::new(0u32);
+    // 每 token 合帧：同帧多次触发只跑最后一次全量 plan + DOM patch + 贴底。
+    // 合帧 / 失焦自愈 / 取消**全交给 `frame_schedule`**（#762）：这里只声明「要同步一次」，
+    // 走哪条通道（rAF / `MessageChannel`）与何时补跑，由调度器按窗口状态决定。
+    let sync = FrameCoalescer::new("transcript");
     Effect::new(move |_| {
-        // tracked 读建立依赖；值在 rAF 回调中 untracked 重读，保证用同帧最新状态。
+        // tracked 读建立依赖；值在合帧回调中 untracked 重读，保证用最新状态。
         let _ = s.chat.stream_overlay_revision.get();
         let _ = s.locale.get();
         let _ = s.apply_assistant_display_filters.get();
@@ -823,31 +821,10 @@ pub(super) fn wire_tui_stream_sync_effect(s: TuiStreamSyncSignals) {
         s.chat.tool_job_states.with(|_| ());
         s.chat.tool_file_paths.with(|_| ());
         let _ = s.transcript_ref.get();
-        if sync_scheduled.get_value() {
-            return;
-        }
-        sync_scheduled.set_value(true);
-        sync_generation.update_value(|g| {
-            *g = g.wrapping_add(1);
-        });
-        let generation = sync_generation.get_value();
-        // 失焦自愈：Tauri/WebKitGTK 失焦时 rAF 停摆，去重标志卡 true、合帧回调滞留，
-        // 气泡会长期不更新（E2E raf-stall-repro）；setTimeout 失焦仍会触发，到期若
-        // rAF 尚未执行则复位标志并直接兜底同步（与 scroll_follow 自愈同型）。
-        // 携带代次号：本代已被 rAF 结束且又开启新调度时，旧自愈到期不得干扰新代。
-        let s_heal = s.clone();
-        Timeout::new(200, move || {
-            if sync_generation.get_value() == generation && sync_scheduled.get_value() {
-                sync_scheduled.set_value(false);
-                run_tui_stream_dom_sync_once(&s_heal);
-            }
-        })
-        .forget();
-        let s_frame = s.clone();
-        request_animation_frame(move || {
-            sync_scheduled.set_value(false);
-            run_tui_stream_dom_sync_once(&s_frame);
-        });
+        // 任务必须**幂等**（`frame_schedule` 的 I5）：`run_tui_stream_dom_sync_once`
+        // 从信号全量重算，所以合并 / 补跑哪一次都没有区别。
+        let s_task = s.clone();
+        sync.request(move || run_tui_stream_dom_sync_once(&s_task));
     });
 }
 
