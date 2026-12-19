@@ -85,6 +85,8 @@ On release: move `[Unreleased]` entries into a new version section and tag (e.g.
 
 - **TUI tool detail comes from Desktop's generator; replayed rows open /detail too.**
 
+- **The workspace tree now loads itself after connecting, not only when the view is opened.**
+
 ### Fixed
 
 - **TUI tool rows no longer read `命令执行: 命令：…` when a result carries no summary.**
