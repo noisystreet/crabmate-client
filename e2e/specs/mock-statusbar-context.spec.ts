@@ -3,7 +3,8 @@
  *
  * 目的：用确定性 mock 数据验证底栏同口径展示，取代原真实 LLM 用例
  * （`real-llm-statusbar-context.spec.ts`，已删除）——
- *   1. 单轮快照后，状态栏芯片显示实测 `used / max (xx.x%)`，
+ *   1. 单轮快照后，状态栏芯片的**主读数**是实测占比（整数 `4%`）、**次读数**是
+ *      `used / max`（`40.0k / 1000k`，见 `context_chip_readings`），
  *      used = used_input_tokens（含固定开销），max = **上下文窗口**（产品口径：本机设置上限
  *      优先 → `/status`；见 `pinStatusContextWindow`）；
  *   2. 同一用量下换小窗口，使占比 >30%，证明前端无 30% 上限；
@@ -28,13 +29,19 @@ import {
   sendMessage,
 } from "../fixtures/helpers";
 
-const CONTEXT_VALUE_SELECTOR =
-  '[data-testid="status-bar"] .status-chip-context .status-chip-value';
+const CONTEXT_CHIP_SELECTOR = '[data-testid="status-bar"] .status-chip-context';
+/** 主读数：整数占比（如 `62%`）；估算基线带 `~`，上限未知时改为 tokens 文本。 */
+const CONTEXT_VALUE_SELECTOR = `${CONTEXT_CHIP_SELECTOR} .status-chip-value`;
+/** 次读数：`[~]used / cap`（`context_tokens_text`）；上限未知时不渲染这个 span。 */
+const CONTEXT_TOTAL_SELECTOR = `${CONTEXT_CHIP_SELECTOR} .status-context-total`;
 const CONTEXT_METER_SELECTOR =
   '[data-testid="status-bar"] .status-context-meter';
 
-/** 显示比例（紧凑格式）允许的误差：`21.2k` 的千位舍入 + 百分比一位小数。 */
-const PCT_TOLERANCE = 0.3;
+/**
+ * 显示比例允许的误差：主读数是**整数**百分比（`{:.0}%`，见 `context_axis_pct_text`），
+ * 故 `pct` 与 `used / cap * 100` 之差最多 0.5；再留余量给 `N.Nk` 的千位舍入。
+ */
+const PCT_TOLERANCE = 0.6;
 
 type ContextReading = {
   raw: string;
@@ -174,20 +181,39 @@ function parseCompactTokens(token: string): number {
     : Number.parseFloat(token);
 }
 
-/** 解析状态栏会话芯片文本：`[~]used / max (xx.x%)`（used/max 为纯整数或 `N.Nk`）。 */
-function parseContextText(raw: string): ContextReading | null {
-  const text = raw.trim();
-  const m = /^(~?)([\d.]+k?)\s*\/\s*([\d.]+k?)\s*\(\s*([\d.]+)%\s*\)$/.exec(
-    text,
-  );
-  if (!m) return null;
+/**
+ * 解析芯片两段文本：主读数 `[~]62%`、次读数 `[~]used / max`（used/max 为整数或 `N.Nk`）。
+ *
+ * 上限未知时主读数是 tokens 文本（`— / 200k` 占位或 `116.9k`）且不渲染次读数 span，
+ * 两者都解析不出来时返回 null —— 调用侧继续等实测快照。
+ */
+function parseContextText(text: {
+  pct: string;
+  total: string;
+}): ContextReading | null {
+  const pctText = text.pct.trim();
+  const totalText = text.total.trim();
+  const p = /^(~?)([\d.]+)%$/.exec(pctText);
+  const t = /^(~?)([\d.]+k?)\s*\/\s*([\d.]+k?)$/.exec(totalText);
+  if (!p || !t) return null;
   return {
-    raw: text,
-    estimate: m[1] === "~",
-    used: parseCompactTokens(m[2]),
-    cap: parseCompactTokens(m[3]),
-    pct: Number.parseFloat(m[4]),
+    raw: `${pctText} ${totalText}`,
+    estimate: p[1] === "~" || t[1] === "~",
+    used: parseCompactTokens(t[2]),
+    cap: parseCompactTokens(t[3]),
+    pct: Number.parseFloat(p[2]),
   };
+}
+
+/** 读芯片两段文本：主读数 span 必在，次读数 span 只在有上限时渲染。 */
+async function readChipText(
+  page: Page,
+): Promise<{ pct: string; total: string }> {
+  const total = page.locator(CONTEXT_TOTAL_SELECTOR);
+  const pct = (await page.locator(CONTEXT_VALUE_SELECTOR).textContent()) ?? "";
+  const totalText =
+    (await total.count()) > 0 ? ((await total.textContent()) ?? "") : "";
+  return { pct, total: totalText };
 }
 
 /**
@@ -199,18 +225,20 @@ async function readChip(
   page: Page,
   expectUsed: number,
 ): Promise<ContextReading> {
-  const chip = page.locator(CONTEXT_VALUE_SELECTOR);
-  await expect(chip).toBeVisible({ timeout: 10_000 });
+  await expect(page.locator(CONTEXT_VALUE_SELECTOR)).toBeVisible({
+    timeout: 10_000,
+  });
   let last: ContextReading | null = null;
   const deadline = Date.now() + 10_000;
   while (Date.now() < deadline) {
-    last = parseContextText((await chip.textContent()) ?? "");
+    last = parseContextText(await readChipText(page));
     if (last && !last.estimate && last.used === expectUsed) return last;
     await page.waitForTimeout(120);
   }
+  const now = await readChipText(page);
   expect(
     false,
-    `状态栏会话芯片未在 10s 内显示实测 used=${expectUsed}（当前 "${(await chip.textContent()) ?? ""}"）`,
+    `状态栏会话芯片未在 10s 内显示实测 used=${expectUsed}（当前 "${now.pct}" / "${now.total}"）`,
   ).toBe(true);
   return last as ContextReading;
 }
@@ -279,10 +307,11 @@ test.describe("Mock：状态栏上下文用量百分比", () => {
         `meterContent=${meter.contentPct} meterFixed=${meter.fixedPct}`,
     );
 
-    // 实测值（非新会话基线估算）：readChip 已要求 !estimate，这里再显式确认无 `~` 前缀。
+    // 实测值（非新会话基线估算）：readChip 已要求 !estimate，这里再显式确认无 `~` 前缀
+    //（`~` 落在哪一段都算：估算基线时主读数与次读数都带它）。
     expect(reading.estimate, "实测轮不应是 ~ 基线估算").toBe(false);
     expect(
-      reading.raw.startsWith("~"),
+      reading.raw.includes("~"),
       `chip 不应带 ~ 前缀：${reading.raw}`,
     ).toBe(false);
     // 分子 = used（含固定开销），分母 = 注入的窗口（`pinStatusContextWindow`）。
@@ -299,10 +328,11 @@ test.describe("Mock：状态栏上下文用量百分比", () => {
     expect(meter.contentPct).toBeLessThanOrEqual(100);
     expect(meter.fixedPct).toBeGreaterThanOrEqual(0);
     expect(meter.fixedPct).toBeLessThanOrEqual(100);
+    // 两段之和 ≈ 文本占比（文本是整数舍入，容差见 PCT_TOLERANCE）。
     expect(
       Math.abs(meter.contentPct + meter.fixedPct - reading.pct),
       `两段之和 ${meter.contentPct + meter.fixedPct} 应≈ 文本 pct=${reading.pct}`,
-    ).toBeLessThan(0.5);
+    ).toBeLessThan(PCT_TOLERANCE);
   });
 
   test("缩小窗口后同一用量占比 >30%（证明无 30% 上限）", async ({ page }) => {
