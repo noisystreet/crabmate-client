@@ -9,7 +9,7 @@ use leptos::task::spawn_local;
 
 use crate::api::fetch_web_ui_config;
 use crate::api::fetch_workspace;
-use crate::api::user_data::{put_current_web_sessions, put_current_web_sessions_keepalive};
+use crate::api::user_data::{put_current_web_sessions_json, sessions_put_body_json};
 use crate::chat_session_state::ChatSessionSignals;
 
 use super::hydrate::session::bump_session_hydrate_nonce;
@@ -36,16 +36,20 @@ pub(crate) fn persist_chat_sessions_at_stream_end(chat: ChatSessionSignals, loc:
     if aid.is_empty() {
         return;
     }
-    let list = chat.sessions.get_untracked();
-    let overlay = chat.stream_text_overlay.get_untracked();
+    // 在 `with_untracked` 里序列化：会话表只借用，不为跨 `await` 深拷贝整表（#752）。
+    let json = chat.sessions.with_untracked(|list| {
+        let overlay = chat.stream_text_overlay.get_untracked();
+        let merged = sessions_snapshot_with_stream_overlay_merged(list, overlay.as_ref());
+        sessions_put_body_json(&merged, Some(aid.as_str()))
+    });
+    let Ok(json) = json else {
+        return;
+    };
     spawn_local(async move {
         if !session_persist_put_ok(epoch) {
             return;
         }
-        // 快照只借用 `list`（#712：不再整表深拷贝）→ 就地构造，随本块一起活着。
-        let merged =
-            sessions_snapshot_with_stream_overlay_merged(list.as_slice(), overlay.as_ref());
-        let _ = put_current_web_sessions_keepalive(&merged, Some(aid.as_str()), loc).await;
+        let _ = put_current_web_sessions_json(&json, true, loc).await;
     });
 }
 
@@ -172,20 +176,24 @@ pub fn wire_persist_chat_sessions(
                 return;
             }
             let epoch = session_persist_epoch();
-            let list = sessions.get_untracked();
             let aid = active_id.get_untracked();
             if aid.is_empty() {
                 return;
             }
-            let overlay = stream_text_overlay.get_untracked();
             let loc = locale.get_untracked();
             if !session_persist_put_ok(epoch) {
                 return;
             }
-            // 快照只借用 `list`（#712：不再整表深拷贝）→ 就地构造，随本块一起活着。
-            let merged =
-                sessions_snapshot_with_stream_overlay_merged(list.as_slice(), overlay.as_ref());
-            let _ = put_current_web_sessions(&merged, Some(aid.as_str()), loc).await;
+            // 在 `with_untracked` 里序列化：会话表只借用，不为跨 `await` 深拷贝整表（#752）。
+            let json = sessions.with_untracked(|list| {
+                let overlay = stream_text_overlay.get_untracked();
+                let merged = sessions_snapshot_with_stream_overlay_merged(list, overlay.as_ref());
+                sessions_put_body_json(&merged, Some(aid.as_str()))
+            });
+            let Ok(json) = json else {
+                return;
+            };
+            let _ = put_current_web_sessions_json(&json, false, loc).await;
         });
     });
 }

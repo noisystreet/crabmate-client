@@ -28,7 +28,7 @@ frontend/src/api/http_workspace_fs_extra.rs    3
 frontend/src/api/http_workspace_projects.rs    3
 frontend/src/api/http_workspace_raw.rs         6
 frontend/src/api/session_store.rs              3
-frontend/src/api/user_data.rs                  8
+frontend/src/api/user_data.rs                  7
 frontend/src/api/web_api_bearer_local.rs        2
 frontend/src/app/app_signals/connection.rs     2
 # 新建 lane 时读「当前前台基址」作为「同 Origin」的基址（#561）：这是语义要求，

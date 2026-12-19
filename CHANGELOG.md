@@ -59,6 +59,8 @@ On release: move `[Unreleased]` entries into a new version section and tag (e.g.
 
 ### Changed
 
+- **Saving sessions no longer deep-copies the whole session list before serialising.**
+
 - **Streaming no longer PUTs the session bucket on every answer pause; the turn end does.**
 
 - **The layout gate keeps a few size ceilings plus the app domain list, not 18 equal budgets.**
