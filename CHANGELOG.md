@@ -89,6 +89,8 @@ On release: move `[Unreleased]` entries into a new version section and tag (e.g.
 
 ### Fixed
 
+- **A permission pick made before the chat is bound now rides the chat request.**
+
 - **TUI tool rows no longer read `命令执行: 命令：…` when a result carries no summary.**
 
 - **The desktop `perm` chip stays visible; it shows `—` while the level is unknown.**

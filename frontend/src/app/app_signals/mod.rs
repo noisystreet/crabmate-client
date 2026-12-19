@@ -200,6 +200,9 @@ pub struct ChatDomainWiringSignals {
     pub agent_role_user_override: RwSignal<bool>,
     pub selected_session_mode: RwSignal<String>,
     pub session_mode_user_override: RwSignal<bool>,
+    /// 权限等级**意图**（与 `llm_settings.selected_permission_level` 同源）：
+    /// 发送路径读它 —— **不能**改回 `try_chat_shell_ctx()`（接线期还没有 ctx）。
+    pub selected_permission_level: RwSignal<Option<String>>,
 }
 
 impl ChatDomainWiringSignals {
@@ -217,6 +220,7 @@ impl ChatDomainWiringSignals {
             agent_role_user_override: app.llm_settings.agent_role_user_override,
             selected_session_mode: app.llm_settings.selected_session_mode,
             session_mode_user_override: app.llm_settings.session_mode_user_override,
+            selected_permission_level: app.llm_settings.selected_permission_level,
         }
     }
 }
