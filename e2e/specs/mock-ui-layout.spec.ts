@@ -54,3 +54,39 @@ test("对话模式下 IDE 布局根隐藏", async ({ page }) => {
 
   await expect(page.getByTestId("ide-layout-root")).toBeHidden();
 });
+
+/**
+ * 原生右键菜单兜底：桌面壳里 WebKitGTK 会在**没挂自建菜单**的区域弹「后退 / 前进 / 停止 /
+ * 重新加载」，在 SPA 里等于误触丢状态。规则是「除了文本输入类元素，一律压掉」——
+ * 输入框要留原生复制 / 粘贴（我们没给输入框做自建菜单）。
+ *
+ * Chromium 看不到原生菜单本身，所以断言的是 `defaultPrevented`：`false` 才是会弹出来。
+ */
+test("原生右键菜单被压掉，文本输入框放行", async ({ page }) => {
+  await seedSession(page, "s_layout_context_menu");
+  await expect(page.getByTestId("chat-column")).toBeVisible();
+
+  const preventedOn = (selector: string) =>
+    page.evaluate((sel: string) => {
+      const el = document.querySelector(sel);
+      if (!el) return null;
+      const ev = new MouseEvent("contextmenu", {
+        bubbles: true,
+        cancelable: true,
+      });
+      el.dispatchEvent(ev);
+      return ev.defaultPrevented;
+    }, selector);
+
+  // 聊天列背景：没有自建菜单 ⇒ 兜底要压掉。
+  expect(
+    await preventedOn('[data-testid="chat-messages-scroller"]'),
+    "没挂自建菜单的区域应压掉 WebView 原生右键菜单",
+  ).toBe(true);
+
+  // composer 输入框：放行原生「复制 / 粘贴」。
+  expect(
+    await preventedOn('[data-testid="chat-composer-input"]'),
+    "输入框要留原生复制 / 粘贴菜单",
+  ).toBe(false);
+});

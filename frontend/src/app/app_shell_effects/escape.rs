@@ -40,9 +40,13 @@ pub struct ShellEscapeSignals {
     pub approval: ApprovalModalSignals,
 }
 
-/// 焦点在可编辑控件上时不应触发全局快捷键（与 [`super::session_delete_hotkey`] 共用）。
-pub(crate) fn keyboard_event_target_is_text_entry(ev: &web_sys::KeyboardEvent) -> bool {
-    let Some(t) = ev.target() else {
+/// 事件的 `target` 是否落在**文本输入类**元素（`input` / `textarea` / `select` / `option` /
+/// `contenteditable`）。
+///
+/// 两处共用同一判定：`Escape` 的「输入框内不关层」（与 [`super::session_delete_hotkey`] 同一
+/// 口径），以及原生右键菜单的「可编辑区域放行」（见 [`super::context_menu`]）。
+pub(crate) fn event_target_is_text_entry(target: Option<web_sys::EventTarget>) -> bool {
+    let Some(t) = target else {
         return false;
     };
     let Ok(he) = t.dyn_into::<web_sys::HtmlElement>() else {
@@ -57,6 +61,10 @@ pub(crate) fn keyboard_event_target_is_text_entry(ev: &web_sys::KeyboardEvent) -
         return true;
     }
     he.is_content_editable()
+}
+
+pub(crate) fn keyboard_event_target_is_text_entry(ev: &web_sys::KeyboardEvent) -> bool {
+    event_target_is_text_entry(ev.target())
 }
 
 fn close_ide_new_file_modal(chrome: IdeChromeSignals) {

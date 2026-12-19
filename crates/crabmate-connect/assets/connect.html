@@ -269,6 +269,17 @@
       const URL_KEY_LEGACY_MOBILE = "crabmate.mobile.serverUrl";
       const RECENT_KEY = "crabmate.connect.recentUrls";
       const MAX_RECENT = 8;
+      // 压掉 WebView 原生右键菜单（桌面壳里 WebKitGTK 会弹「后退 / 前进 / 停止 / 重新加载」）；
+      // 文本输入框放行 —— 那里的原生复制 / 粘贴是真需求。与业务 UI 同一条规则，见
+      // frontend/src/app/app_shell_effects/context_menu.rs。
+      window.addEventListener("contextmenu", function (e) {
+        var t = e.target;
+        var tag = t && t.tagName ? String(t.tagName).toLowerCase() : "";
+        if (tag === "input" || tag === "textarea" || (t && t.isContentEditable)) {
+          return;
+        }
+        e.preventDefault();
+      });
       const form = document.getElementById("connect-form");
       const urlInput = document.getElementById("url");
       const bearerInput = document.getElementById("bearer");

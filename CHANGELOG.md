@@ -119,6 +119,8 @@ On release: move `[Unreleased]` entries into a new version section and tag (e.g.
 
 - **The desktop probe now reports frame-channel facts (and fails on `PROBE-FAIL`).** (#762)
 
+- **Right-click no longer opens WebKit's Back / Stop / Reload menu outside text inputs.** (#770)
+
 - **Streaming reads yield on a time slice instead of once per frame.**
 
 - **Hidden windows skip transcript painting and catch up once when shown.**

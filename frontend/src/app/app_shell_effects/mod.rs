@@ -12,6 +12,7 @@
 
 mod approval_follow;
 mod connection_report;
+mod context_menu;
 mod escape;
 mod ide_hotkeys;
 mod keyboard_inset;
@@ -26,6 +27,7 @@ mod viewport;
 
 pub use approval_follow::wire_approval_expanded_follows_pending;
 pub use connection_report::{ConnectionReportSignals, wire_connection_status_report};
+pub use context_menu::wire_suppress_native_context_menu;
 pub use escape::{ShellEscapeSignals, wire_escape_key_layered_dismiss};
 pub use ide_hotkeys::{IdeEditorHotkeySignals, wire_ide_editor_hotkeys};
 pub use keyboard_inset::wire_visual_viewport_keyboard_inset;
