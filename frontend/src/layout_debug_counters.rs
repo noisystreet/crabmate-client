@@ -22,6 +22,12 @@ static HYDRATION_LAYOUT_FALLBACK: AtomicU64 = AtomicU64::new(0);
 static FULL_REBUILD: AtomicU64 = AtomicU64::new(0);
 #[cfg(debug_assertions)]
 static PLAN_TUI_SYNC_CALLS: AtomicU64 = AtomicU64::new(0);
+#[cfg(debug_assertions)]
+static FRAME_RUNS: AtomicU64 = AtomicU64::new(0);
+#[cfg(debug_assertions)]
+static FRAME_COALESCED: AtomicU64 = AtomicU64::new(0);
+#[cfg(debug_assertions)]
+static FRAME_STALE_SKIP: AtomicU64 = AtomicU64::new(0);
 
 #[cfg(all(debug_assertions, target_arch = "wasm32"))]
 fn log_debug(msg: String) {
@@ -108,6 +114,50 @@ pub(crate) fn note_plan_tui_sync_ms(elapsed_ms: f64) {
     }
 }
 
+/// 合帧调度（`frame_schedule`，#762）的三条读数：任务真跑了一次 / 一次请求并进了已排的
+/// 那次 / 一条过期通道回调被丢弃。
+///
+/// 三条一起看才能区分「合帧生效」与「回调滞留 → 恢复后补跑风暴」：
+/// 滞留的老实现里 `stale_skipped` 为 0、而恢复瞬间 `runs` 会一次性跳 N。
+#[inline]
+pub(crate) fn note_frame_run() {
+    #[cfg(debug_assertions)]
+    bump_frame(&FRAME_RUNS, "frame_runs");
+}
+
+/// 一次请求并进了已排的那次（合帧生效）。
+#[inline]
+pub(crate) fn note_frame_coalesced() {
+    #[cfg(debug_assertions)]
+    bump_frame(&FRAME_COALESCED, "frame_coalesced");
+}
+
+/// 一条过期通道回调被丢弃（代次不匹配 / 已消费）。
+#[inline]
+pub(crate) fn note_frame_stale_skip() {
+    #[cfg(debug_assertions)]
+    bump_frame(&FRAME_STALE_SKIP, "frame_stale_skip");
+}
+
+#[cfg(debug_assertions)]
+#[inline]
+fn bump_frame(counter: &AtomicU64, label: &str) {
+    let n = counter.fetch_add(1, Ordering::Relaxed) + 1;
+    if n == 1 || n.is_multiple_of(50) {
+        log_debug(format!("[frame_debug] {label}={n}"));
+    }
+}
+
+#[cfg(all(test, debug_assertions))]
+#[must_use]
+fn frame_snapshot() -> (u64, u64, u64) {
+    (
+        FRAME_RUNS.load(Ordering::Relaxed),
+        FRAME_COALESCED.load(Ordering::Relaxed),
+        FRAME_STALE_SKIP.load(Ordering::Relaxed),
+    )
+}
+
 #[cfg(all(test, debug_assertions))]
 #[must_use]
 fn snapshot() -> (u64, u64, u64, u64, u64, u64) {
@@ -150,6 +200,27 @@ mod tests {
             note_commentary_handoff();
             note_hydration_layout_projection(true);
             note_full_rebuild("no_prev");
+        }
+    }
+
+    #[test]
+    fn frame_counters_increment_under_debug() {
+        #[cfg(debug_assertions)]
+        {
+            let (r0, c0, s0) = frame_snapshot();
+            note_frame_run();
+            note_frame_coalesced();
+            note_frame_stale_skip();
+            let (r1, c1, s1) = frame_snapshot();
+            assert!(r1 > r0, "note_frame_run 必须涨");
+            assert!(c1 > c0, "note_frame_coalesced 必须涨");
+            assert!(s1 > s0, "note_frame_stale_skip 必须涨");
+        }
+        #[cfg(not(debug_assertions))]
+        {
+            note_frame_run();
+            note_frame_coalesced();
+            note_frame_stale_skip();
         }
     }
 }

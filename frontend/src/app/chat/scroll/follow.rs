@@ -12,19 +12,18 @@
 use gloo_timers::callback::Timeout;
 use leptos::prelude::*;
 use leptos_dom::helpers::request_animation_frame;
-use std::cell::Cell;
 
 use crate::app::chat::scroll::shell::{ChatScrollShellSignals, stick_pin, stick_unpin};
 use crate::app::session::ops::messages_scroller_has_non_collapsed_selection;
 use crate::chat_session_state::ChatSessionSignals;
+use crate::frame_schedule::FrameCoalescer;
 use crate::storage::ChatSession;
 
 thread_local! {
-    /// 每帧延迟贴底去重标志：同帧多个触发源（DOM paint 回调 / 内容信号 Effect）
-    /// 只保留最早调度的一次 rAF + 失焦兜底，避免每 token 多次强制布局读。
-    static FOLLOW_SNAP_SCHEDULED: Cell<bool> = const { Cell::new(false) };
-    /// 调度代次号：自愈 Timeout 只复位自己所属的代，避免跨调度窗口误复位新代标志。
-    static FOLLOW_SNAP_GENERATION: Cell<u32> = const { Cell::new(0) };
+    /// 延迟贴底的合帧器（#762）：同帧多个触发源（DOM paint 回调 / 内容信号 Effect）
+    /// 合并成一次；失焦 / 隐藏时的换通道与兜底由 `frame_schedule` 负责，这里不再自己
+    /// 维护去重标志 / 代次 / 哨兵。
+    static FOLLOW_SNAP: FrameCoalescer = FrameCoalescer::new("follow_snap");
 }
 
 fn snap_to_bottom(shell: ChatScrollShellSignals) {
@@ -56,40 +55,12 @@ fn scroll_to_bottom(shell: ChatScrollShellSignals) {
     });
 }
 
-/// 延迟贴底：rAF 等布局完成，setTimeout 作 Tauri 失焦兜底；同帧多次调用合并为一次。
+/// 延迟贴底：同帧多次调用合并为一次（通道与失焦自愈见 `frame_schedule`）。
 ///
-/// 失焦（Tauri/WebKitGTK rAF 停摆）时挂起的 rAF 不执行，标志会卡在 `true` 且
-/// rAF 内安排的兜底 Timeout 永不运行；因此同步路径再安排一个自愈 Timeout：
-/// 到期时若 rAF 尚未跑完则复位标志并直接兜底贴底（setTimeout 失焦仍会触发）。
+/// 任务幂等（`frame_schedule` 的 I5）：`snap_to_bottom_if_following` 每次都重查
+/// 「用户是否已上滚」，所以合并 / 补跑哪一次都没有区别。
 fn schedule_follow_snap(shell: ChatScrollShellSignals) {
-    if FOLLOW_SNAP_SCHEDULED.with(Cell::get) {
-        return;
-    }
-    FOLLOW_SNAP_SCHEDULED.with(|p| p.set(true));
-    let generation = FOLLOW_SNAP_GENERATION.with(|g| {
-        g.set(g.get().wrapping_add(1));
-        g.get()
-    });
-    // 自愈：rAF 停摆时复位去重标志并兜底贴底；rAF 正常执行时此分支为 no-op。
-    // 携带代次号：本代已被 rAF 结束且又开启了新调度时，旧自愈到期不得复位新代标志。
-    Timeout::new(200, move || {
-        if FOLLOW_SNAP_GENERATION.with(|g| g.get()) == generation
-            && FOLLOW_SNAP_SCHEDULED.with(Cell::get)
-        {
-            FOLLOW_SNAP_SCHEDULED.with(|p| p.set(false));
-            snap_to_bottom_if_following(shell);
-        }
-    })
-    .forget();
-    request_animation_frame(move || {
-        FOLLOW_SNAP_SCHEDULED.with(|p| p.set(false));
-        snap_to_bottom_if_following(shell);
-        // setTimeout 只作 Tauri/WebKitGTK 失焦兜底；执行时重新检查用户是否已上滚。
-        Timeout::new(100, move || {
-            snap_to_bottom_if_following(shell);
-        })
-        .forget();
-    });
+    FOLLOW_SNAP.with(|snap| snap.request(move || snap_to_bottom_if_following(shell)));
 }
 
 fn scroll_to_top(shell: ChatScrollShellSignals) {

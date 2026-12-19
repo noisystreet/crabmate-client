@@ -111,6 +111,8 @@ On release: move `[Unreleased]` entries into a new version section and tag (e.g.
 
 ### Fixed
 
+- **Transcript and scroll sync no longer pile up frame callbacks while unfocused.** (#762)
+
 - **A permission pick made before the chat is bound now rides the chat request.**
 
 - **A tool row that has finished no longer keeps the breathing glow.**

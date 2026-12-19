@@ -256,6 +256,7 @@ When updating docs:
 | Manual shell smoke steps | `docs/design/shell_smoke_runbook.md` |
 | Debugging the desktop shell headless (xvfb + shell-injected self-check probe; single-instance / embedded-asset / WebKit-cache traps; why a Chromium-green suite can still be broken on the desktop) | `docs/design/desktop_shell_debugging.md`; runnable as `scripts/probe-desktop-shell.sh` |
 | Personal cloud (shell → remote API-only) | `docs/design/personal_cloud_runbook.md`; VPS/Caddy authority is Server |
+| Frame coalescing / scheduling contract (one lane, focus-aware channel, cancel, `flush_now`) | `docs/design/frame_scheduling.md` |
 | Shell smoke / pre-commit / CI commands | `docs/TESTING.md` |
 | Issue / PR templates | `.github/ISSUE_TEMPLATE/` (`bug_report.md` / `feature_request.md` / `config.yml`) + `.github/pull_request_template.md`; keep the three issue files and the PR template consistent in the same PR |
 | Dependency audit (`cargo audit` / `cargo deny`) | `deny.toml`; CI `.github/workflows/dependency-security.yml`; not in pre-commit |
