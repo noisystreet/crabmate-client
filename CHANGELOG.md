@@ -111,6 +111,8 @@ On release: move `[Unreleased]` entries into a new version section and tag (e.g.
 
 ### Fixed
 
+- **Multi-line run_command scripts show the whole invocation in the row and detail.** (#767)
+
 - **Transcript and scroll sync no longer pile up frame callbacks while unfocused.** (#762)
 
 - **Streaming reads yield on a time slice instead of once per frame.**

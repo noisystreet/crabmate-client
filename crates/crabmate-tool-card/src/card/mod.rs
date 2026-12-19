@@ -79,10 +79,33 @@ fn detail_line_matches_one_line(first: &str, one: &str) -> bool {
             || tool_compact_signal_redundant_with_title(first, one))
 }
 
-fn detail_line_is_shell_echo_of_one_line(first: &str, one: &str) -> bool {
-    first.strip_prefix("$ ").is_some_and(|cmd| {
-        !one.is_empty() && (cmd == one || cmd.starts_with(one) || one.starts_with(cmd))
-    })
+/// 详情开头的 `$ <inv>` 标题块：从 `$ ` 行起、到空行或文本结束（invocation 可跨多行，#767）。
+fn leading_shell_block(text: &str) -> Option<String> {
+    let mut it = text.trim_start().lines();
+    let first = it.next()?.trim();
+    first.strip_prefix("$ ")?;
+    let mut lines = vec![first];
+    for line in it {
+        if line.trim().is_empty() {
+            break;
+        }
+        lines.push(line.trim_end());
+    }
+    Some(lines.join("\n"))
+}
+
+/// 单行的 `$ <cmd>` 与工具行那一句是同一信息（含截断/前缀关系）时，返回剥掉该行后的余下文本。
+///
+/// **多行**标题块不按回显处理（#767）：那是多行 `script` / 多行 `-m` 的 invocation，保留换行
+/// 才有排版可看 —— 折叠成一行后与工具行相同并不等于「同一信息」，剥掉会把首行以外的内容一起丢掉。
+fn strip_leading_single_line_shell_echo(text: &str, one: &str) -> Option<String> {
+    let block = leading_shell_block(text)?;
+    if block.contains('\n') || one.is_empty() {
+        return None;
+    }
+    let cmd = block.strip_prefix("$ ").unwrap_or(block.as_str());
+    (cmd == one || cmd.starts_with(one) || one.starts_with(cmd))
+        .then(|| pop_leading_detail_line(text))
 }
 
 fn pop_leading_detail_line(text: &str) -> String {
@@ -134,12 +157,16 @@ pub fn tool_detail_scrub_row_redundancy(
             human.as_str(),
             failed.as_str(),
             completed.as_str(),
-        ) || detail_line_matches_one_line(first, one)
-            || detail_line_is_shell_echo_of_one_line(first, one);
-        if !drop_it {
-            break;
+        ) || detail_line_matches_one_line(first, one);
+        if drop_it {
+            text = pop_leading_detail_line(&text);
+            continue;
         }
-        text = pop_leading_detail_line(&text);
+        if let Some(rest) = strip_leading_single_line_shell_echo(&text, one) {
+            text = rest;
+            continue;
+        }
+        break;
     }
 
     strip_leading_one_line_prefix(&text, one)
@@ -655,32 +682,32 @@ fn run_command_invocation_for_display(info: &ToolCardInput, summary_norm: &str) 
     (!t.is_empty()).then_some(t)
 }
 
-/// 去掉与调用串完全相同的摘要行，避免标题 `$ …` 下再重复一行。
+/// 去掉与调用串相同的摘要行，避免标题 `$ …` 下再重复一行。
+///
+/// 多行 invocation 与 Server 折成单行的 `summary` 内容相同、排版不同，所以按空白折叠后比较
+/// （#767）；单行形态下折叠是恒等变换，行为不变。
 fn strip_summary_lines_matching_invocation(out: &str, inv: &str) -> String {
-    let inv = inv.trim();
+    let inv_fold = compact_key::fold_ws(inv);
     let kept: Vec<&str> = out
         .lines()
         .map(str::trim)
-        .filter(|l| !l.is_empty() && *l != inv)
+        .filter(|l| !l.is_empty() && compact_key::fold_ws(l) != inv_fold)
         .collect();
     kept.join("\n\n")
 }
 
-/// 若正文首行 `命令：<inv>` 与标题已展示的 inv 相同，则去掉该行（保留退出码与 stdio）。
+/// 若正文的 `命令：<inv>` 回显段与标题已展示的 inv 相同，则去掉**整段**（保留退出码与 stdio）。
+///
+/// 回显与 invocation 一样可跨多行 —— 只看首行的旧实现永远比不上，于是整段回显留在正文里
+/// 与标题 `$ …` 重复（#767）。
 fn strip_run_command_dup_cmd_header(raw: &str, inv: &str) -> String {
-    let inv = inv.trim();
-    let mut it = raw.lines();
-    let Some(first) = it.next() else {
+    let Some((echo, rest)) = compact_key::split_run_command_echo(raw) else {
         return raw.to_string();
     };
-    if first.trim().strip_prefix("命令：").map(str::trim) == Some(inv) {
-        let rest: Vec<&str> = it.collect();
-        if rest.is_empty() {
-            return String::new();
-        }
-        return rest.join("\n");
+    if compact_key::fold_ws(&echo) != compact_key::fold_ws(inv) {
+        return raw.to_string();
     }
-    raw.to_string()
+    rest.join("\n")
 }
 
 fn append_workspace_diff_and_whitelist_raw(

@@ -25,22 +25,67 @@ fn structured_preview_run_command_invocation(
     Some(inv.to_string())
 }
 
-/// 正文首行 `命令：…`，否则 `run_command_exit_v1.invocation`。
+/// invocation 回显的终止标记行（镜像 Server `CommandOutcome::render_body` 的固定格式）。
+///
+/// 回显**可以跨多行**（多行 `script`、多行 `-m` 的 commit message），遇到这些行才算结束。
+fn is_invocation_terminator(line: &str) -> bool {
+    let t = line.trim();
+    t.starts_with("退出码：") || matches!(t, "标准输出：" | "标准错误：" | "(无输出)")
+}
+
+/// 空白折叠成单行：多行 invocation 与 Server 折成单行的 `summary` 内容相同、排版不同（#767）。
+pub(super) fn fold_ws(s: &str) -> String {
+    s.split_whitespace().collect::<Vec<_>>().join(" ")
+}
+
+/// `run_command` 正文里的 `命令：…` 回显段：`(invocation, 回显之后的行)`。
+///
+/// 镜像 Server `cm_tool_result::run_command::split_invocation_and_body`：
+/// - invocation **可以跨多行**（多行 `script`、多行 `-m`），只取 `.lines().next()` 会把命令截半
+///   —— 卡片 compact 信号与详情标题 `$ …` 于是都只剩第一行（#767）；
+/// - **超时 / 取消会在 `命令：` 前面多一行提示**（Server 用 `find("命令：")` 定位，曾因只认首行
+///   让整段变空），所以这里也扫到 `命令：` 行为止：跳过的提示行**不并入 invocation**，但留在
+///   「回显之后的行」前面 —— 剥回显时不会顺手吞掉它。
+///
+/// 找不到 `命令：` 行（老 serve 的纯文本结果没有这段回显）返回 `None`。
+pub(super) fn split_run_command_echo(output: &str) -> Option<(String, Vec<&str>)> {
+    let mut lines = output.lines();
+    let mut notice: Vec<&str> = Vec::new();
+    let head = loop {
+        let line = lines.next()?;
+        if line.trim().is_empty() {
+            continue;
+        }
+        if let Some(rest) = line.trim().strip_prefix("命令：") {
+            break rest;
+        }
+        notice.push(line);
+    };
+    let mut parts: Vec<&str> = vec![head.trim()];
+    let mut rest: Vec<&str> = Vec::new();
+    for line in &mut lines {
+        if is_invocation_terminator(line) {
+            rest.push(line);
+            break;
+        }
+        parts.push(line.trim_end());
+    }
+    rest.extend(lines);
+    let inv = parts.join("\n").trim().to_string();
+    if inv.is_empty() {
+        return None;
+    }
+    notice.extend(rest);
+    Some((inv, notice))
+}
+
+/// 正文 `命令：…` 的回显 invocation（可跨多行），否则 `run_command_exit_v1.invocation`。
 pub(super) fn compact_run_command_invocation(info: &ToolCardInput) -> Option<String> {
     if info.name.trim() != "run_command" {
         return None;
     }
-    for line in info.output.lines().map(str::trim) {
-        if line.is_empty() {
-            continue;
-        }
-        if let Some(inv) = line.strip_prefix("命令：") {
-            let inv = inv.trim();
-            if !inv.is_empty() {
-                return Some(inv.to_string());
-            }
-        }
-        break;
+    if let Some((inv, _)) = split_run_command_echo(&info.output) {
+        return Some(inv);
     }
     structured_preview_run_command_invocation(info.structured_preview.as_ref())
 }
@@ -229,8 +274,9 @@ pub(super) fn compact_from_named_output(
 ) -> Option<String> {
     match info.name.trim() {
         "run_command" => {
+            // invocation 可跨多行（#767）：compact 契约是一行，折叠后交出去。
             if let Some(inv) = compact_run_command_invocation(info) {
-                return Some(inv);
+                return Some(fold_ws(&inv));
             }
         }
         "create_file" | "modify_file" => {

@@ -125,6 +125,151 @@ fn run_command_success_detail_shell_title_skips_dup_cmd_line() {
     assert!(out.contains("foo.rs"), "{out}");
 }
 
+/// #767：多行 `script` 的 invocation 不得只取首行 —— compact 信号与详情标题 `$ …` 都要完整，
+/// 且正文不得再重复同一段脚本。
+///
+/// 摘要按 Server 真实形态折成一行（`fold_and_cap_summary_line`），而 output 的回显跨多行。
+#[test]
+fn multiline_script_invocation_kept_whole_in_compact_and_detail() {
+    let mut info = mk("set -e cd /repo && ls | head -3");
+    info.name = "run_command".to_string();
+    info.output =
+        "命令：set -e\ncd /repo && ls | head -3\n退出码：0\n标准输出：\nAGENTS.md\n".to_string();
+    let compact = tool_card_compact_text(&info, ToolCardLocale::ZhHans);
+    assert!(
+        compact.contains("set -e cd /repo && ls | head -3"),
+        "compact 只剩首行: {compact:?}"
+    );
+    assert!(!compact.contains('\n'), "compact 必须是一行: {compact:?}");
+    let detail = tool_card_text(&info, ToolCardLocale::ZhHans);
+    assert!(
+        detail.starts_with("$ set -e\ncd /repo && ls | head -3"),
+        "detail 标题只剩首行: {detail:?}"
+    );
+    assert!(
+        !detail.contains("命令：set -e"),
+        "回显段应整段去掉: {detail:?}"
+    );
+    assert_eq!(
+        detail.matches("ls | head -3").count(),
+        1,
+        "脚本不应在详情里出现两次: {detail:?}"
+    );
+    assert!(detail.contains("退出码：0"), "{detail:?}");
+    assert!(detail.contains("AGENTS.md"), "{detail:?}");
+}
+
+/// 无 `命令：` 回显（老 serve / 纯文本结果）时，多行 invocation 仍从
+/// `structured_preview.invocation` 取到，且不因去重而丢掉退出码段。
+#[test]
+fn multiline_script_invocation_from_structured_preview_when_no_echo() {
+    let mut info = mk("tool: run_command");
+    info.name = "run_command".to_string();
+    info.output = "退出码：0\n标准输出：\nAGENTS.md\n".to_string();
+    info.structured_preview = Some(serde_json::json!({
+        "schema": "run_command_exit_v1",
+        "invocation": "set -e\ncd /repo\nls | head -3"
+    }));
+    let compact = tool_card_compact_text(&info, ToolCardLocale::ZhHans);
+    assert!(
+        compact.contains("set -e cd /repo ls | head -3"),
+        "compact={compact:?}"
+    );
+    let detail = tool_card_text(&info, ToolCardLocale::ZhHans);
+    assert!(
+        detail.starts_with("$ set -e\ncd /repo\nls | head -3"),
+        "detail={detail:?}"
+    );
+    assert!(detail.contains("退出码：0"), "{detail:?}");
+    assert!(detail.contains("AGENTS.md"), "{detail:?}");
+}
+
+/// #767：多行 invocation 的 `$ …` 标题块**不得**按「行文案的回显」剥掉 —— 旧判据
+/// `one.starts_with(cmd)` 会把 `$ set -e` 误判成回显，脚本首行之外的排版信息随之丢失。
+#[test]
+fn multiline_script_detail_keeps_the_shell_title_block() {
+    let mut info = mk("set -e cd /repo && ls | head -3");
+    info.name = "run_command".to_string();
+    info.output =
+        "命令：set -e\ncd /repo && ls | head -3\n退出码：0\n标准输出：\nAGENTS.md\n".to_string();
+    // TUI / Desktop 传的是工具行上那一句（折叠后的旁侧信号）。
+    let one_line = "set -e cd /repo && ls | head -3";
+    let detail = tool_detail_text(&info, one_line, ToolCardLocale::ZhHans, false);
+    assert!(
+        detail.starts_with("$ set -e\ncd /repo && ls | head -3"),
+        "多行标题块被当成回显剥掉了: {detail:?}"
+    );
+    assert!(detail.contains("退出码：0"), "{detail:?}");
+    assert!(detail.contains("AGENTS.md"), "{detail:?}");
+}
+
+/// 单行命令的 `$ <cmd>` 与工具行那一句是同一信息 → 详情里照旧剥掉（行为不变）。
+#[test]
+fn single_line_shell_echo_is_still_dropped_from_detail() {
+    let detail = tool_detail_scrub_row_redundancy(
+        "run_command",
+        "命令执行\n\n$ git diff --cached --stat\n\n退出码：0",
+        "git diff --cached --stat",
+        ToolCardLocale::ZhHans,
+    );
+    assert!(!detail.contains("$ git diff"), "{detail:?}");
+    assert!(!detail.contains("命令执行"), "{detail:?}");
+    assert!(detail.contains("退出码：0"), "{detail:?}");
+}
+
+/// 超时 / 取消在 `命令：` 前面多一行提示（Server `split_invocation_and_body` 用
+/// `find("命令：")` 定位）：客户端也要取到 invocation，且提示行留在正文里、不被剥掉。
+#[test]
+fn notice_line_before_the_echo_still_yields_the_invocation() {
+    let mut info = mk("sleep 30");
+    info.name = "run_command".to_string();
+    info.ok = Some(false);
+    info.exit_code = Some(-1);
+    info.output =
+        "命令执行超时（5 秒）；子进程已发送终止信号。\n命令：sleep 30\n退出码：-1\n".to_string();
+    let compact = tool_card_compact_text(&info, ToolCardLocale::ZhHans);
+    assert!(compact.contains("sleep 30"), "compact={compact:?}");
+    let detail = tool_card_text(&info, ToolCardLocale::ZhHans);
+    assert!(detail.contains("命令执行超时"), "提示行应保留: {detail:?}");
+    assert!(detail.contains("退出码：-1"), "{detail:?}");
+}
+
+/// `命令：` 后为空（invocation 以换行开头）时后续行并入 invocation —— 与 Server 同口径
+/// （`split_invocation_and_body` 从 `命令：` 之后一路吃到终止标记）。
+#[test]
+fn empty_echo_head_absorbs_the_following_lines() {
+    let mut info = mk("ls | head -3");
+    info.name = "run_command".to_string();
+    info.output = "命令：\nls | head -3\n退出码：0\n标准输出：\nAGENTS.md\n".to_string();
+    let detail = tool_card_text(&info, ToolCardLocale::ZhHans);
+    assert!(detail.starts_with("$ ls | head -3"), "{detail:?}");
+    assert!(detail.contains("退出码：0"), "{detail:?}");
+}
+
+/// 终止标记不止 `退出码：`：`标准错误：` 与 `(无输出)` 同样结束 invocation 回显。
+#[test]
+fn echo_stops_at_stderr_and_empty_output_markers() {
+    let mut info = mk("set -e cd /repo");
+    info.name = "run_command".to_string();
+    info.output = "命令：set -e\ncd /repo\n标准错误：\nboom\n退出码：1\n".to_string();
+    let detail = tool_card_text(&info, ToolCardLocale::ZhHans);
+    assert!(detail.starts_with("$ set -e\ncd /repo\n"), "{detail:?}");
+    assert!(detail.contains("标准错误："), "{detail:?}");
+    assert!(
+        !detail.contains("cd /repo\nboom"),
+        "invocation 不该吃到 stdio: {detail:?}"
+    );
+
+    let mut ok = mk("pwd");
+    ok.name = "run_command".to_string();
+    ok.output = "命令：pwd\n(无输出)\n退出码：0\n".to_string();
+    let compact = tool_card_compact_text(&ok, ToolCardLocale::ZhHans);
+    assert!(
+        compact.contains("pwd") && !compact.contains("(无输出)"),
+        "compact={compact:?}"
+    );
+}
+
 #[test]
 fn git_status_success_detail_appends_raw_stdout() {
     let mut info = mk("✅ git_status 成功");
