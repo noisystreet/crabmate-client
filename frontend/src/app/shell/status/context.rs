@@ -23,8 +23,8 @@ use crabmate_client_api::context_axis::{
 /// 这里 re-export，保住 `crate::app::shell::status::context::…` 的既有引用路径（`context_usage_page`、
 /// `chat::transcript::body_chunks` 等）。
 pub(crate) use crabmate_client_api::context_axis::{
-    ContextAxis, context_axis_used_pct, context_value_text, format_compact_cap_tokens,
-    format_compact_tokens,
+    ContextAxis, context_axis_pct_text, context_axis_used_pct, context_tokens_text,
+    context_value_text, format_compact_cap_tokens, format_compact_tokens,
 };
 
 /// 上下文用量条填充类名：估算基线优先于告警阈值（两者互斥，先判基线）。
@@ -239,6 +239,42 @@ fn status_context_chip_activate_key(ev: &web_sys::KeyboardEvent) -> bool {
     ev.key() == "Enter" || ev.key() == " "
 }
 
+/// 有轴线时的两段读数：**占比做主**（`62%`，一眼看水位）、`used / cap` 做次。
+///
+/// 上限未知（`raw_cap == 0`）时占比无意义 → 只有 `used`（次读数为空），口径同共享层的
+/// [`context_axis_pct_text`]。
+fn context_chip_readings(axis: ContextAxis) -> (String, String) {
+    let tokens = context_tokens_text(axis);
+    match context_axis_pct_text(axis) {
+        Some(pct) => (pct, tokens),
+        None => (tokens, String::new()),
+    }
+}
+
+/// 当前的两段读数：有轴线走 [`context_chip_readings`]，还没有用量时退回占位文本
+/// （次读数为空 ⇒ 不多画一个 span）。
+///
+/// 抽成自由函数是为了压 `StatusBarContextChip` 的圈复杂度（CCN 门限 10，零规则）。
+fn context_chip_readings_now(
+    chat: ChatSessionSignals,
+    st: StatusTasksSignals,
+    client_llm_storage_tick: RwSignal<u64>,
+    selected_agent_role: RwSignal<Option<String>>,
+) -> (String, String) {
+    match status_bar_context_axis(chat, st, client_llm_storage_tick, selected_agent_role) {
+        Some(axis) => context_chip_readings(context_axis_apply_watermark(axis, chat)),
+        None => {
+            let (raw_cap, _) = status_bar_context_cap_and_used(
+                chat,
+                st,
+                client_llm_storage_tick,
+                selected_agent_role,
+            );
+            (context_placeholder_text(raw_cap), String::new())
+        }
+    }
+}
+
 #[component]
 pub fn StatusBarContextChip(
     st: StatusTasksSignals,
@@ -249,6 +285,10 @@ pub fn StatusBarContextChip(
     context_usage_page: RwSignal<bool>,
 ) -> impl IntoView {
     let open_page = move || context_usage_page.set(true);
+    // 一条轴线只取一次：主读数与次读数各读自己那一半（Memo 只在依赖变化时重算）。
+    let readings = Memo::new(move |_| {
+        context_chip_readings_now(chat, st, client_llm_storage_tick, selected_agent_role)
+    });
     view! {
         <Show when=move || status_bar_context_chip_visible(chat)>
             <span
@@ -269,28 +309,12 @@ pub fn StatusBarContextChip(
                     <span class="status-chip-label">
                         {move || i18n::status_chip_context(locale.get())}
                     </span>
-                    <span class="status-chip-value">{move || {
-                        match status_bar_context_axis(
-                            chat,
-                            st,
-                            client_llm_storage_tick,
-                            selected_agent_role,
-                        ) {
-                            Some(axis) => {
-                                let axis = context_axis_apply_watermark(axis, chat);
-                                context_value_text(axis)
-                            }
-                            None => {
-                                let (raw_cap, _) = status_bar_context_cap_and_used(
-                                    chat,
-                                    st,
-                                    client_llm_storage_tick,
-                                    selected_agent_role,
-                                );
-                                context_placeholder_text(raw_cap)
-                            }
-                        }
-                    }}</span>
+                    <span class="status-chip-value">{move || readings.get().0}</span>
+                    {move || {
+                        let sub = readings.get().1;
+                        (!sub.is_empty())
+                            .then(|| view! { <span class="status-context-total">{sub}</span> })
+                    }}
                     <StatusBarContextMeter
                         chat=chat
                         st=st
@@ -325,6 +349,30 @@ mod tests {
         assert_eq!(
             status_context_meter_fill_class(false, 89.9),
             "status-context-meter-fill"
+        );
+    }
+
+    /// 会话 chip 的两段读数：**占比做主**，`used / cap` 做次；上限未知时只有 tokens（次位为空
+    /// ⇒ 第二个 span 不渲染）。
+    #[test]
+    fn context_chip_readings_lead_with_the_share() {
+        use super::{ContextAxis, context_chip_readings};
+
+        let axis = ContextAxis {
+            used: 116_900,
+            fixed: 0,
+            raw_cap: 1_000_000,
+            baseline_estimate: false,
+        };
+        assert_eq!(
+            context_chip_readings(axis),
+            ("12%".to_string(), "116.9k / 1000k".to_string())
+        );
+
+        let no_cap = ContextAxis { raw_cap: 0, ..axis };
+        assert_eq!(
+            context_chip_readings(no_cap),
+            ("116.9k".to_string(), String::new())
         );
     }
 }

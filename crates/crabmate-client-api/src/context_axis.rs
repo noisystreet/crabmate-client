@@ -169,17 +169,33 @@ pub fn context_axis_used_pct(axis: ContextAxis) -> f64 {
     }
 }
 
-/// 芯片文案：`[~]used_k / max_k (pct%)`；上限为 0 时省略百分比。
+/// 芯片次读数：`[~]used_k / max_k`；上限为 0 时只有 `[~]used_k`。
+///
+/// 与 [`context_value_text`] / [`context_axis_pct_text`] 同一条轴线。拆出来是给**分成两段
+/// 渲染**的调用点用（Desktop 状态栏把占比当主读数、分子分母当次读数）：各端各拼一遍
+/// `format!` 迟早会在 `~` 前缀 / 上限未知的处理上分叉。
 #[must_use]
-pub fn context_value_text(axis: ContextAxis) -> String {
+pub fn context_tokens_text(axis: ContextAxis) -> String {
     let prefix = if axis.baseline_estimate { "~" } else { "" };
     if axis.raw_cap == 0 {
         return format!("{prefix}{}", format_compact_tokens(axis.used));
     }
     format!(
-        "{prefix}{} / {} ({:.1}%)",
+        "{prefix}{} / {}",
         format_compact_tokens(axis.used),
-        format_compact_cap_tokens(axis.raw_cap),
+        format_compact_cap_tokens(axis.raw_cap)
+    )
+}
+
+/// 芯片文案：`[~]used_k / max_k (pct%)`；上限为 0 时省略百分比。
+#[must_use]
+pub fn context_value_text(axis: ContextAxis) -> String {
+    if axis.raw_cap == 0 {
+        return context_tokens_text(axis);
+    }
+    format!(
+        "{} ({:.1}%)",
+        context_tokens_text(axis),
         context_axis_used_pct(axis).min(999.9)
     )
 }
@@ -306,7 +322,7 @@ mod tests {
     use super::{
         ContextAxis, ContextUsedWatermark, context_axis_apply_watermark,
         context_axis_from_snapshot, context_axis_pct_text, context_axis_split,
-        context_axis_used_pct, context_axis_whole, context_placeholder_text,
+        context_axis_used_pct, context_axis_whole, context_placeholder_text, context_tokens_text,
         context_trim_after_used_tokens, context_trim_history_removed, context_trim_watermark_reset,
         context_value_text, format_compact_cap_tokens, format_compact_tokens,
         new_session_baseline_prompt_tokens,
@@ -352,6 +368,33 @@ mod tests {
             baseline_estimate: false,
         };
         assert_eq!(context_value_text(axis), "116.9k / 1000k (11.7%)");
+    }
+
+    /// 拆开的两段：`context_value_text` 就是 `tokens_text` + `pct`，口径不许分叉。
+    #[test]
+    fn tokens_text_is_the_fractions_without_the_ratio() {
+        let axis = ContextAxis {
+            used: 116_900,
+            fixed: 0,
+            raw_cap: 1_000_000,
+            baseline_estimate: false,
+        };
+        assert_eq!(context_tokens_text(axis), "116.9k / 1000k");
+        // 同一轴线的三段口径并存：`context_value_text` 仍是「tokens (pct)」的老样子。
+        assert_eq!(context_value_text(axis), "116.9k / 1000k (11.7%)");
+        assert_eq!(context_axis_pct_text(axis).as_deref(), Some("12%"));
+
+        // 上限未知：只剩用量，不画分母（与 `context_axis_pct_text` 返回 `None` 同一口径）。
+        let no_cap = ContextAxis { raw_cap: 0, ..axis };
+        assert_eq!(context_tokens_text(no_cap), "116.9k");
+        assert_eq!(context_value_text(no_cap), "116.9k");
+
+        // 估算基线：`~` 前缀在次读数上，不重复加到占比那边。
+        let estimate = ContextAxis {
+            baseline_estimate: true,
+            ..axis
+        };
+        assert_eq!(context_tokens_text(estimate), "~116.9k / 1000k");
     }
 
     #[test]

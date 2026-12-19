@@ -40,9 +40,8 @@
   min-width: 0;
 }
 
-/* 半宽里内部 wrap 必须自己收缩（`.status-agent-role-trigger` 的 `max-width` 会顶住不动）。 */
-.status-chips-pair .status-mode-wrap,
-.status-chips-pair .status-agent-role-wrap {
+/* 半宽里内部 wrap 必须自己收缩（`.status-chip-trigger` 的 `max-width` 会顶住不动）。 */
+.status-chips-pair .status-chip-menu-wrap {
   flex: 1 1 auto;
   min-width: 0;
 }
@@ -154,18 +153,157 @@
   flex: 0 0 auto;
 }
 
+/* 标签列对齐：中英混排时 `视图` / `serve` / `Model` 宽度不同，值会锯齿 ——
+   给一个最小宽度把短标签撑到同一列（唯一撑过的是英文 `Conversation`，由它自己带宽）。 */
 .status-chip-label {
+  min-width: 3em;
   font-size: var(--text-xs);
   letter-spacing: calc(0.04em * var(--label-tracking-scale));
   text-transform: var(--label-transform);
   color: var(--muted);
 }
 
+/* 值：等宽数字（`12.0k / 1000k (62.0%)` 每轮刷新不再横向抖），字重抬一档拉开主次。 */
 .status-chip-value {
   min-width: 0;
   max-width: 320px;
   overflow: hidden;
   text-overflow: ellipsis;
+  font-variant-numeric: tabular-nums;
+  font-weight: 500;
+}
+
+/* 只读读数（serve / model）：剥掉边框与底，与可点 chip 拉开层级。
+   与 `.status-chip-perm` 同一手法；边框留 1px 透明是刻意的，这样标签列不会挪位。 */
+.status-chip-static {
+  border-color: transparent;
+  background: transparent;
+}
+
+/* —— 可点 chip 的下拉形态：mode / role / perm 三颗共用这一套（一份声明，别再各写一份）——
+
+   触发按钮：chip 自己有边框与底色，按钮只留「文字 + 下三角」（无按钮外观）。 */
+.status-chip-trigger {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  min-width: 0;
+  max-width: min(220px, 42vw);
+  padding: 0;
+  border: none;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.status-chip-trigger-label {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* 下三角：可点 chip 统一的「这里能展开」标记，展开时翻过来。 */
+.status-chip-trigger-chevron {
+  width: var(--icon-sm);
+  height: var(--icon-sm);
+  flex-shrink: 0;
+  opacity: 0.75;
+  transition: transform 0.15s ease;
+}
+
+.status-chip-trigger-open .status-chip-trigger-chevron {
+  transform: rotate(180deg);
+}
+
+/* 菜单容器（含 Portal 用的定位钩子）与遮罩。 */
+.status-chip-menu-wrap {
+  position: relative;
+  display: inline-flex;
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.status-chip-menu-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 44;
+  border: none;
+  padding: 0;
+  margin: 0;
+  background: transparent;
+  cursor: default;
+}
+
+/* Portal 到 body：脱离 .shell-main overflow 裁切 */
+.status-chip-menu-backdrop--portal {
+  z-index: 200;
+}
+
+.status-chip-menu {
+  position: absolute;
+  left: 0;
+  top: calc(100% + 4px);
+  z-index: 46;
+  min-width: 100%;
+  width: max-content;
+  max-width: min(280px, 70vw);
+  max-height: min(280px, 40vh);
+  overflow-x: hidden;
+  overflow-y: auto;
+  padding: 4px;
+  border-radius: var(--radius-md);
+  border: 1px solid var(--border-subtle);
+  background: var(--surface);
+  box-shadow: var(--shadow-md);
+}
+
+/* 打开时用 inline style 锚定视口（见 session_mode_seg.rs / agent_role_menu.rs / permission_chip.rs） */
+.status-chip-menu--fixed {
+  position: fixed;
+  bottom: auto;
+}
+
+.status-chip-menu--portal {
+  z-index: 201;
+}
+
+.status-chip-menu-item {
+  display: block;
+  width: 100%;
+  margin: 0;
+  padding: 8px 10px;
+  border: none;
+  border-radius: var(--radius-btn);
+  background: transparent;
+  color: var(--text);
+  font: inherit;
+  font-size: var(--text-sm);
+  font-weight: 500;
+  text-align: left;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.status-chip-menu-item:hover {
+  background: var(--surface-hover);
+}
+
+.status-chip-menu-item.active {
+  background: color-mix(in srgb, var(--accent) 12%, var(--surface));
+  color: var(--text);
+}
+
+/* 可点 chip 的统一 hover：边框提亮一档（原先只有 view / thinking 两颗有）。 */
+.status-chip-view:hover,
+.status-chip-thinking:hover,
+.status-chip-mode:hover,
+.status-chip-role:hover,
+.status-chip-perm:hover,
+.status-chip-context:hover {
+  border-color: color-mix(in srgb, var(--border) 60%, var(--text));
 }
 
 .status-chip-role {
@@ -174,14 +312,14 @@
   overflow: visible;
 }
 
-.status-chip-role:has(.status-agent-role-trigger-open) {
+.status-chip-role:has(.status-chip-trigger-open) {
   z-index: 45;
 }
 
 /* 权限等级段：与 TUI 状态栈的 `perm:…` 段对齐 —— 它就是**一段文字**，不是按钮。
    外壳剔掉 chip 的边框与底色（`transparent` 是主题中立的，不算颜色字面量）；
-   内层仍是 <button>（可聚焦、有可访问名、点开档位菜单），按钮外观由下面那条抹掉。
-   菜单复用 .status-mode-menu-*，这里只管排版。 */
+   内层仍是 <button>（可聚焦、有可访问名、点开档位菜单），按钮外观由 `.status-chip-trigger` 抹掉。
+   菜单与 mode / role 共用 `.status-chip-menu-*`，这里只管排版。 */
 .status-chip-perm {
   padding: 0 4px 0 8px;
   gap: 4px;
@@ -190,18 +328,7 @@
   background: transparent;
 }
 
-/* 档位触发器：去掉按钮外观（内边距 / 边框 / 底色 / 字体），只留可点的文字。 */
-.status-chip-perm .status-mode-trigger {
-  padding: 0;
-  border: none;
-  background: transparent;
-  color: inherit;
-  font: inherit;
-  height: auto;
-  cursor: pointer;
-}
-
-.status-chip-perm:has(.status-mode-trigger-open) {
+.status-chip-perm:has(.status-chip-trigger-open) {
   z-index: 45;
 }
 
@@ -211,10 +338,6 @@
 .status-chip-view {
   cursor: pointer;
   transition: border-color 0.15s ease, color 0.15s ease;
-}
-
-.status-chip-view:hover {
-  border-color: color-mix(in srgb, var(--border) 60%, var(--text));
 }
 
 .status-chip-view--active {
@@ -233,25 +356,18 @@
   z-index: 45;
 }
 
-/* 只改装外层容器：菜单仍走 Portal（`.status-mode-menu--portal`），不受这里的布局影响。 */
-.status-chip-mode .status-mode-wrap {
+/* 只改装外层容器：菜单仍走 Portal（`.status-chip-menu--portal`），不受这里的布局影响。 */
+.status-chip-mode .status-chip-menu-wrap {
   flex: 1 1 auto;
   display: flex;
   min-width: 0;
 }
 
-.status-chip-mode .status-mode-trigger {
+/* mode 的触发按钮吃掉剩余宽度、内容贴右（role / perm 保持左对齐）。 */
+.status-chip-mode .status-chip-trigger {
   flex: 1 1 auto;
   justify-content: flex-end;
   max-width: none;
-  min-width: 0;
-  height: 100%;
-  padding: 0;
-  border: none;
-  background: transparent;
-  color: inherit;
-  font: inherit;
-  cursor: pointer;
 }
 
 /* 状态栏「思考模式」两态开关（轨道 + 滑块沿用设置页 .settings-model-toggle-* 样式） */
@@ -263,216 +379,6 @@
   background: color-mix(in srgb, var(--bg-elevated) 86%, var(--surface));
   color: var(--muted);
   transition: border-color 0.15s ease, background 0.15s ease, color 0.15s ease;
-}
-
-.status-chip-thinking:hover {
-  border-color: color-mix(in srgb, var(--border) 60%, var(--text));
-}
-
-.status-agent-role-wrap {
-  position: relative;
-  display: inline-flex;
-  min-width: 0;
-}
-
-.status-agent-role-backdrop {
-  position: fixed;
-  inset: 0;
-  z-index: 44;
-  border: none;
-  padding: 0;
-  margin: 0;
-  background: transparent;
-  cursor: default;
-}
-
-/* Portal 到 body：脱离 .shell-main overflow 裁切 */
-.status-agent-role-backdrop--portal {
-  z-index: 200;
-}
-
-.status-agent-role-menu--portal {
-  z-index: 201;
-}
-
-.status-agent-role-trigger {
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-  max-width: min(220px, 42vw);
-  text-align: left;
-}
-
-.status-agent-role-trigger-label {
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.status-agent-role-chevron {
-  width: var(--icon-sm);
-  height: var(--icon-sm);
-  flex-shrink: 0;
-  opacity: 0.75;
-  transition: transform 0.15s ease;
-}
-
-.status-agent-role-trigger-open .status-agent-role-chevron {
-  transform: rotate(180deg);
-}
-
-.status-agent-role-menu {
-  position: absolute;
-  left: 0;
-  top: calc(100% + 4px);
-  z-index: 46;
-  min-width: 100%;
-  width: max-content;
-  max-width: min(280px, 70vw);
-  max-height: min(280px, 40vh);
-  overflow-x: hidden;
-  overflow-y: auto;
-  padding: 4px;
-  border-radius: var(--radius-md);
-  border: 1px solid var(--border-subtle);
-  background: var(--surface);
-  box-shadow: var(--shadow-md);
-}
-
-/* 打开时用 inline style 锚定视口（见 status_agent_role_menu.rs） */
-.status-agent-role-menu--fixed {
-  position: fixed;
-  bottom: auto;
-}
-
-.status-agent-role-menu-item {
-  display: block;
-  width: 100%;
-  margin: 0;
-  padding: 8px 10px;
-  border: none;
-  border-radius: var(--radius-btn);
-  background: transparent;
-  color: var(--text);
-  font: inherit;
-  font-size: var(--text-sm);
-  font-weight: 500;
-  text-align: left;
-  white-space: nowrap;
-  cursor: pointer;
-}
-
-.status-agent-role-menu-item:hover {
-  background: var(--surface-hover);
-}
-
-.status-agent-role-menu-item.active {
-  background: color-mix(in srgb, var(--accent) 12%, var(--surface));
-  color: var(--text);
-}
-
-.status-mode-wrap {
-  position: relative;
-  display: inline-flex;
-  min-width: 0;
-}
-
-.status-mode-backdrop {
-  position: fixed;
-  inset: 0;
-  z-index: 44;
-  border: none;
-  padding: 0;
-  margin: 0;
-  background: transparent;
-  cursor: default;
-}
-
-/* Portal 到 body：脱离 .shell-main overflow 裁切 */
-.status-mode-backdrop--portal {
-  z-index: 200;
-}
-
-.status-mode-menu--portal {
-  z-index: 201;
-}
-
-.status-mode-trigger {
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-  max-width: min(220px, 42vw);
-  text-align: left;
-}
-
-.status-mode-trigger-label {
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.status-mode-chevron {
-  width: var(--icon-sm);
-  height: var(--icon-sm);
-  flex-shrink: 0;
-  opacity: 0.75;
-  transition: transform 0.15s ease;
-}
-
-.status-mode-trigger-open .status-mode-chevron {
-  transform: rotate(180deg);
-}
-
-.status-mode-menu {
-  position: absolute;
-  left: 0;
-  top: calc(100% + 4px);
-  z-index: 46;
-  min-width: 100%;
-  width: max-content;
-  max-width: min(280px, 70vw);
-  max-height: min(280px, 40vh);
-  overflow-x: hidden;
-  overflow-y: auto;
-  padding: 4px;
-  border-radius: var(--radius-md);
-  border: 1px solid var(--border-subtle);
-  background: var(--surface);
-  box-shadow: var(--shadow-md);
-}
-
-/* 打开时用 inline style 锚定视口（见 status_session_mode_seg.rs） */
-.status-mode-menu--fixed {
-  position: fixed;
-  bottom: auto;
-}
-
-.status-mode-menu-item {
-  display: block;
-  width: 100%;
-  margin: 0;
-  padding: 8px 10px;
-  border: none;
-  border-radius: var(--radius-btn);
-  background: transparent;
-  color: var(--text);
-  font: inherit;
-  font-size: var(--text-sm);
-  font-weight: 500;
-  text-align: left;
-  white-space: nowrap;
-  cursor: pointer;
-}
-
-.status-mode-menu-item:hover {
-  background: var(--surface-hover);
-}
-
-.status-mode-menu-item.active {
-  background: color-mix(in srgb, var(--accent) 12%, var(--surface));
-  color: var(--text);
 }
 
 .status-chip-context {
@@ -494,8 +400,19 @@
   flex: 1 1 auto;
 }
 
+/* 主读数（`62%`）走 `.status-chip-value`，次读数（`12.0k / 1000k`）走 `.status-context-total`。 */
 .status-chip-context .status-chip-value {
-  max-width: 160px;
+  flex: 0 0 auto;
+}
+
+.status-context-total {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: var(--text-xs);
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
 }
 
 .status-context-meter {
@@ -534,39 +451,6 @@
   background: color-mix(in srgb, var(--info) 48%, transparent);
   border: 1px dashed color-mix(in srgb, var(--info) 65%, var(--border));
   box-sizing: border-box;
-}
-
-.status-agent-select {
-  appearance: none;
-  height: 24px;
-  min-width: 88px;
-  max-width: 190px;
-  margin: 0 2px;
-  padding: 0 22px 0 8px;
-  border-radius: var(--radius-btn);
-  border: 1px solid color-mix(in srgb, var(--border) 70%, transparent);
-  background:
-    color-mix(in srgb, var(--bg) 55%, var(--surface)) var(--status-agent-select-bg-image) no-repeat right 7px center /
-      9px 5px;
-  color: var(--text);
-  font-family: inherit;
-  font-size: var(--text-sm);
-  font-weight: 500;
-  cursor: pointer;
-}
-
-.status-agent-select:hover {
-  border-color: color-mix(in srgb, var(--accent) 35%, var(--border));
-  background-color: color-mix(in srgb, var(--accent) 6%, var(--surface));
-}
-
-.status-agent-select:focus {
-  outline: none;
-}
-
-.status-agent-select:focus-visible {
-  outline: var(--focus-ring-width) solid var(--focus-ring-color);
-  outline-offset: var(--focus-ring-offset);
 }
 
 .status-run {

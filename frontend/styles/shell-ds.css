@@ -1189,17 +1189,6 @@ img[data-cm-ws-hydrated="1"] {
   height: var(--composer-control-h, 40px);
 }
 
-.composer-bar-actions .status-mode-wrap {
-  height: var(--composer-control-h, 40px);
-}
-
-.composer-bar-actions .status-mode-trigger {
-  height: var(--composer-control-h, 40px);
-  min-height: var(--composer-control-h, 40px);
-  padding: 0 8px;
-  max-width: 7.5rem;
-}
-
 .composer-queued {
   display: flex;
   align-items: center;

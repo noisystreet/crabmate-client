@@ -282,7 +282,7 @@ fn StatusBarServeChip(locale: RwSignal<Locale>) -> impl IntoView {
     let api_base = expect_chat_shell_ctx().api_base;
     view! {
         <span
-            class="status-chip"
+            class="status-chip status-chip-static"
             data-testid="status-serve-chip"
             prop:title=move || serve_title(&api_base.get(), locale.get())
         >
@@ -385,7 +385,8 @@ fn StatusBarChipsLoaded(
             <StatusViewChip />
             <crate::app::shell::status::permission_chip::StatusPermissionChip locale=locale />
             <StatusBarServeChip locale=locale />
-            <span class="status-chip">
+            // 只读读数（serve / model）：`status-chip-static` 剥掉边框与底，与可点 chip 分层。
+            <span class="status-chip status-chip-static">
                 <span class="status-chip-label">
                     {move || i18n::status_chip_model(locale.get())}
                 </span>

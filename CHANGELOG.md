@@ -13,6 +13,12 @@ On release: move `[Unreleased]` entries into a new version section and tag (e.g.
 
 ### Added
 
+- **Status bar: tabular digits, aligned labels, borderless read-only chips.**
+
+- **Status bar menu chips (perm / role / mode) share one dropdown look with a chevron.**
+
+- **The conversation chip leads with the usage share; tokens become a subtitle.**
+
 - **A user-aborted think-only fold summary now reads "cancelled", as TUI does.**
 
 - **A finished turn's process rows fold into one summary row; click it to expand.**

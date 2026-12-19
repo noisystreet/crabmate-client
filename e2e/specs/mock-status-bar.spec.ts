@@ -26,5 +26,5 @@ test("点击 agent role 触发器弹出向上菜单", async ({ page }) => {
 
   await page.getByTestId("status-agent-role-trigger").click();
 
-  await expect(page.locator(".status-agent-role-menu")).toBeVisible();
+  await expect(page.locator(".status-chip-menu")).toBeVisible();
 });
