@@ -140,11 +140,12 @@ Client **需要**的能力（验收语言，不是 schema）：
   点开前先收起弹窗（遮罩 `z-index: 60`，不关就等于「点了没反应」）；窄屏与 Android 远端渲染成纯文本，
   「已删除」的路径永不给链接（文件已不在磁盘上）。列表来自正文解析（`domain/changelist.rs`：三档类型 / 截断 /
   围栏内伪标题 / 重复项各有单测），窄屏不可点与「已删除不给链接」由 `app/changelist/files.rs` 的 host 单测钉住；
-  DOM 层尚无 Playwright 守卫（#320 该条为条件项，待有 `serve` 环境时补 mock spec，不能替代 Desktop 手测）。
+  DOM 层守卫：`e2e/specs/mock-changelist-files.spec.ts`（三档分区 / 点路径先关弹窗再进 IDE / 已删除不给链接），
+  仍不能替代 Desktop 手测。
   2.2「看 hunk」已落地（#323）：diff 来源是正文首行 `crabmate_tool_output` 的 `files[].unified_diff`
   （AG-UI 面不下发 `structured_preview`，故不依赖它），行模型与切段在 `crabmate-tool-card`、DOM 留在 `frontend`
   （`diff_render.rs`），超过 40 行收进原生 `<details>`；单测覆盖增删/上下文/hunk、空 patch、非 diff 降级、
-  截断、CRLF 与转义；桌面手测展开 `apply_patch` 卡看着色与折叠，窄屏只看卡内滚动。
+  截断、CRLF 与转义；DOM 层守卫：`e2e/specs/mock-tool-diff-hunk.spec.ts`（逐行着色类 + 超 40 行进 `<details>` 且默认折叠）；桌面手测展开 `apply_patch` 卡看着色与折叠，窄屏只看卡内滚动。
 - Wave 2.3：契约 pin 升级后的 mock + 一次真实 `serve` 还原手测（步骤进 [`shell_smoke_runbook.md`](./shell_smoke_runbook.md)）。
 - Wave 3：手测提交不把密钥写进 commit message UI 日志。
 
