@@ -180,6 +180,8 @@ jobs:
             specs/mock-storage-scope.spec.ts \
             specs/mock-last-round-thinking.spec.ts \
             specs/mock-stream-persist.spec.ts \
+            specs/mock-changelist-files.spec.ts \
+            specs/mock-tool-diff-hunk.spec.ts \
             specs/scroll-anchor-fold-offset.spec.ts
         working-directory: e2e
         env:

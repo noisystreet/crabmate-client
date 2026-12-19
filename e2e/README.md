@@ -277,6 +277,8 @@ GitHub Actions：本仓 `.github/workflows/e2e-playwright.yml`（PR → `main`�
 - `specs/mock-settings-model-registry.spec.ts`（由 Victauri 迁入，#548；新增模型预设 → 列表行 → 服务端 `saved_models` 不含明文密钥）
 - `specs/mock-last-round-thinking.spec.ts`（#715：收尾后末轮思考仍在思考段里、且落盘 `reasoning_text` 含它）
 - `specs/mock-stream-persist.spec.ts`（#752 B：流式中不整表落盘，收尾 / 出错各落一次）
+- `specs/mock-changelist-files.spec.ts`（#320：变更集弹窗的分区 / 点路径关弹窗进 IDE / 已删除不给链接 —— DOM 层守卫）
+- `specs/mock-tool-diff-hunk.spec.ts`（#323：工具卡 diff 逐行着色 + 超 40 行进原生 `<details>` 默认折叠）
 
 本地全量 mock：`make frontend` 后 `./scripts/e2e-playwright.sh`（自动起纯 API serve + `crabmate-web`；或手动起两者后 `cd e2e && CRABMATE_API_BASE=http://127.0.0.1:8080 no_proxy=127.0.0.1,localhost npx playwright test`）。
 
