@@ -26,7 +26,7 @@ pub fn clear_stale_stream_loading_states(messages: &mut [StoredMessage], loc: cr
     crate::message_loading::finalize_loading_tool_placeholders(
         messages,
         loc,
-        crate::message_loading::ToolLoadingFinalizeKind::OrphanStale,
+        crate::message_loading::ToolLoadingFinalizeKind::OrphanRestored,
     );
 }
 

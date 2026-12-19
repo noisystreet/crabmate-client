@@ -81,6 +81,8 @@ On release: move `[Unreleased]` entries into a new version section and tag (e.g.
 
 - **CI runs every mock spec by exclusion; 21 previously skipped specs now run.**
 
+- **Interrupted tool bubbles say which path closed them: stream ended or restored.**
+
 ### Changed
 
 - **Thinking blocks and tool rows now take the answer body's font size, not a smaller one.**

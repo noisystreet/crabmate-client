@@ -81,7 +81,7 @@ pub(in super::super) fn chat_stream_on_done_builder(
             finalize_loading_tool_placeholders(
                 &mut s.messages,
                 loc,
-                ToolLoadingFinalizeKind::OrphanStale,
+                ToolLoadingFinalizeKind::OrphanStreamEnded,
             );
         });
         // 将 `turn-final-answer` 脱钩为普通 assistant 行，

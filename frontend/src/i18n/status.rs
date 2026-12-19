@@ -465,6 +465,25 @@ pub fn status_tool_interrupted_stale(l: Locale) -> &'static str {
     }
 }
 
+/// 「已中断」的补充说明：**流已结束**仍未收到这条工具的 `tool_result`（回合被截断/取消）。
+///
+/// 与 [`status_tool_interrupted_why_restored`] 分开：两者收口时机不同，排查方向也不同 ——
+/// 这条对着 serve 日志的时间轴查「那一刻发生了什么」，那条多半是上一次会话留下的行。
+pub fn status_tool_interrupted_why_stream_ended(l: Locale) -> &'static str {
+    match l {
+        Locale::ZhHans => "流已结束仍未收到该工具的返回",
+        Locale::En => "stream ended without this tool's result",
+    }
+}
+
+/// 「已中断」的补充说明：**重启 / 从本地恢复**时它仍停在执行中。
+pub fn status_tool_interrupted_why_restored(l: Locale) -> &'static str {
+    match l {
+        Locale::ZhHans => "恢复时该工具仍停在执行中",
+        Locale::En => "still running when the session was restored",
+    }
+}
+
 /// 已结束但服务端没给成败（共享词表 `ToolOutcome::Unknown`，issue #727）。
 ///
 /// TUI 那一端用 `?` 表示同一档；Desktop 目前不会走到（它总能从会话行判出成败），
