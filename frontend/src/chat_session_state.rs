@@ -30,6 +30,7 @@ use leptos::prelude::*;
 use crate::app::chat::hydrate::conversation::TiktokenPromptTokensSnapshot;
 use crate::app::session::sync::SessionSyncState;
 use crate::domain::transcript_fold::AbortedTurnAnchor;
+use crate::frame_schedule::FrameCoalescer;
 use crate::message_loading::{is_stream_attach_loading_conflict, messages_have_loading_tool};
 use crate::sse_dispatch::ToolJobState;
 use crate::storage::ChatSession;
@@ -296,6 +297,13 @@ pub struct ChatSessionSignals {
     /// 前提：`session_id` 是会话的稳定唯一键（按 id 命中，不比对内容）。会话被删除后条目还在，
     /// 但同 id 的会话不会再出现，所以只是留一条不会被命中的记录。
     pub aborted_turn_anchors: RwSignal<Vec<AbortedTurnAnchor>>,
+    /// transcript DOM 同步 lane 的句柄（#762 I6 收尾 barrier）。
+    ///
+    /// 写入点即创建点（`app::chat::transcript::stream_dom_sync::wire_tui_stream_sync_effect`），
+    /// 收尾点经 [`Self::flush_transcript_frame_or_arm`] 把最后一帧从通道回调里拿出来同步跑掉。
+    /// 用 `new_local` 是因为它持 `Rc`（非 `Send` / `Sync`）；`StoredValue` 自身是 `Copy`，
+    /// 不破本结构的 `Copy`。
+    pub transcript_frame: StoredValue<Option<FrameCoalescer>, LocalStorage>,
 }
 
 impl ChatSessionSignals {
@@ -304,6 +312,23 @@ impl ChatSessionSignals {
     pub fn clear_stream_text_overlay(self) {
         self.stream_text_overlay.set(None);
         self.stream_overlay_display_mid.set(None);
+        // overlay 清空是一个收尾点（#762 I6）：正文从旁路回到常驻行，别把这一帧留在队列里。
+        self.flush_transcript_frame_or_arm();
+    }
+
+    /// I6 收尾 barrier（#762）：回合收尾时把 transcript 的收尾帧从通道回调里拿出来。
+    ///
+    /// 收尾点（`on_done` / `on_error` / overlay 清空 / 水合完成）调它 —— 否则最后一帧会停在
+    /// rAF / 宏任务队列里，「回合结束了但 DOM 还是旧内容」。没有挂起时是 **no-op**（不白跑
+    /// 一次全量 plan + patch），挂起时立刻跑；没有挂起但收尾点刚写过信号时武装「下一次请求
+    /// 立刻跑」—— Leptos 的 `Effect` 是异步任务，那一刻它还没 `request`。
+    #[inline]
+    pub fn flush_transcript_frame_or_arm(self) {
+        self.transcript_frame.with_value(|slot| {
+            if let Some(lane) = slot {
+                lane.flush_now_or_arm();
+            }
+        });
     }
 
     /// 同步 overlay 展示订阅目标（尾泡轮换 / 工具后续写时须与 [`StreamTextOverlay::message_id`] 一致）。

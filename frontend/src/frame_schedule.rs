@@ -30,9 +30,26 @@
 //!   各个请求必须**彼此等价**（不携带逐次变化的参数，例如快照 / 目标值）—— 合并时后到的
 //!   闭包会被丢弃，带参数的请求要用「每条请求一个 lane」或改成读共享槽位；破了这条就丢更新。
 //! - **I6 收尾可确定**：`flush_now()` 返回即「状态与 DOM 一致」，不把收尾帧留在队列里。
+//!   收尾点用 [`FrameCoalescer::flush_now_or_arm`]：有挂起就跑，没有就**武装**下一次
+//!   请求立刻跑 —— Leptos 的 `Effect` 是 `spawn_local` 的异步任务，收尾点写信号的
+//!   那一刻它还没 `request`，只判「有挂起就 flush」会空转。
 //!
 //! 纯决策在 [`FrameLane`]（不碰平台 API ⇒ `cargo test --lib` 在 host 上就能测）；通道与
 //! 句柄在 `web`（wasm）/ `native`（host 测试与 SSR）两个同名实现里。
+
+/// 一次请求选了哪条通道（`layout_debug_counters::note_frame_channel` 的标签）。
+///
+/// 三条都是正常路径；`DeferredHidden` 是「隐藏期不画、挂起到 `visibilitychange`」。
+/// 哨兵（`WATCHDOG_MS`）**不算**通道 —— 它总是与选中的通道同时排上，是最后一道保险。
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum FrameChannel {
+    /// focused + visible：`request_animation_frame_with_handle`
+    Raf,
+    /// 失焦但可见（或读不到焦点）：`MessageChannel` 宏任务
+    MacroTask,
+    /// hidden / 最小化：本次不排任何通道，挂起等 `visibilitychange`
+    DeferredHidden,
+}
 
 /// 一条 lane 的调度状态（纯数据）。
 #[derive(Clone, Copy, Debug, Default)]
@@ -66,6 +83,12 @@ impl FrameLane {
         }
         self.consume();
         true
+    }
+
+    /// 是否还有挂起未跑的那一次（`__CM_FRAME_STATS__` 的 `pending` / 收尾 barrier 的判据）。
+    #[must_use]
+    pub(crate) fn is_pending(&self) -> bool {
+        self.pending
     }
 
     /// `flush_now`（收尾 barrier）：不管哪条通道排的，立刻消费并让它们全部作废（I6）。
@@ -138,6 +161,17 @@ mod tests {
         assert!(lane.try_request().is_some());
         assert!(lane.take_now());
         assert!(!lane.take_now());
+    }
+
+    #[test]
+    fn is_pending_tracks_the_single_slot() {
+        let mut lane = FrameLane::default();
+        assert!(!lane.is_pending(), "空 lane 不该报挂起");
+        let generation = lane.try_request().expect("排上");
+        assert!(lane.is_pending(), "排上后必须报挂起");
+        assert!(lane.try_request().is_none(), "挂起期间的请求并进已排的那次");
+        assert!(lane.take_if_current(generation));
+        assert!(!lane.is_pending(), "消费后必须复位");
     }
 
     #[test]

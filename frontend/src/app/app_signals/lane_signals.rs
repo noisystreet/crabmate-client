@@ -91,6 +91,8 @@ impl LaneSignals {
                     crate::chat_session_state::ContextUsedWatermark::default(),
                 ),
                 aborted_turn_anchors: RwSignal::new(Vec::new()),
+                // DOM 侧在 `wire_tui_stream_sync_effect` 里写入（写入点即创建点）；此处只是槽位。
+                transcript_frame: StoredValue::new_local(None),
             },
             chat_composer: ChatComposerSignals::new(),
             approval: ApprovalSignals::new(),

@@ -44,11 +44,31 @@ rAF 是**不保证活性**的原语：WebKitGTK 在失焦 / 遮挡 / 隐藏时�
 ## 读数与回归守卫
 
 - `layout_debug_counters`：`note_frame_run` / `note_frame_coalesced` /
-  `note_frame_stale_skip`（仅 `debug_assertions`）。
+  `note_frame_stale_skip` / `note_frame_flush_now` / `note_frame_channel`（仅 `debug_assertions`）。
 - `globalThis.__CM_FRAME_STATS__()`（仅 `debug_assertions`）→ 每 lane 的
-  `{runs, coalesced, stale_skipped}`，供 e2e 断言。
+  `{runs, coalesced, stale_skipped, pending, flush_now, channel_raf, channel_macro, channel_deferred}`，
+  供 e2e 断言。`channel_*` 记「这条请求选了哪条通道」（哨兵不算通道：它总是与选中的通道同时排上）；
+  `flush_now` 只记真的消费掉一次挂起帧的次数。
 - `e2e/specs/raf-stall-repro.spec.ts`：可挂起的 rAF 替身模拟失焦，断言 I3（气泡照常出现）、
-  I2（停摆期间不攒回调）、I4（恢复后不补跑）。
+  I2（停摆期间不攒回调）、I4（恢复后不补跑）、I6（收尾后 `flush_now > 0` 且 `pending === 0`）。
+- `e2e/specs/frame-channel-selection.spec.ts`：按窗口状态选通道那两条 ——
+  失焦但可见走 `MessageChannel`（`channel_macro` 涨、`channel_raf` 不涨），
+  hidden 期间不画（`channel_deferred` 涨、`runs` 不涨、`pending === 1`）而
+  `visibilitychange` 回来后 `flush_now` 恰好补 1 次。造「失焦」要覆盖
+  `document.hasFocus()` 并派发真实 `blur` 事件 —— CDP 的
+  `Emulation.setFocusEmulationEnabled(false)` 实测不改它（Playwright 1.66 自带 Chromium）。
+
+## 收尾 barrier（I6）怎么接的
+
+收尾点调 `ChatSessionSignals::flush_transcript_frame_or_arm()`（句柄由
+`wire_tui_stream_sync_effect` 写入 `ChatSessionSignals::transcript_frame`：写入点即创建点，
+`StoredValue::new_local` 持 `Rc`、不破该结构的 `Copy`）。四个收尾点：`on_done` / `on_error` /
+overlay 清空（`clear_stream_text_overlay`）/ 水合完成。
+
+它**武装**而不只是 `flush_now`：Leptos 的 `Effect` 是 `spawn_local` 的异步任务，收尾点写信号的
+那一刻 transcript 的同步 Effect 还没 `request` —— 只判「有挂起就 flush」在这一刻多半空转。
+武装后那一次 `request` 自己同步跑完，收尾的确定性才真的落在收尾点上。隐藏期不武装、也不画
+（与 `request` 的 `defer_hidden` 同一条约定）：挂起留给 `visibilitychange` 那一次补。
 
 ## 第二批（同系列另一 PR）
 

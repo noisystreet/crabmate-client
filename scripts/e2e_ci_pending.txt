@@ -29,4 +29,4 @@ mock-tui-tool-process.spec.ts  # 本机跑绿；尚未在 CI 同源 serve 下验
 mock-turn-process-fold.spec.ts  # 本机跑绿（#691 ② 折叠/展开 DOM）；尚未在 CI 同源 serve 下验证
 mock-fold-stays-folded-across-turns.spec.ts  # 本机跑绿（发新一轮期间旧折叠段不得展开，逐帧采样）；尚未在 CI 同源 serve 下验证
 raf-stall-repro.spec.ts  # 本机跑绿；尚未在 CI 同源 serve 下验证
-
+frame-channel-selection.spec.ts  # 本机跑绿（#762 I6 + 通道选择）；尚未在 CI 同源 serve 下验证
