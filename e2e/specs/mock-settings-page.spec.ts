@@ -88,7 +88,21 @@ test("导入 MCP JSON 后保存会 PUT mcp-servers", async ({ page }) => {
     .getByTestId("settings-mcp-import-json")
     .fill(JSON.stringify(mcpConfig));
 
+  // 「应用导入」绕过「保存全部」直接写服务端 MCP 配置（页面没有撤销入口），故先弹
+  // 项目内确认框（`shell-confirm-*`，见 `mcp_json_import.rs` 的 `confirm_in_page`）。
+  const confirm = page.getByTestId("shell-confirm-dialog");
   await page.getByTestId("settings-mcp-import-apply").click();
+  await expect(confirm).toBeVisible();
+
+  // 取消：什么都不写，也不出「已导入」反馈；粘贴的 JSON 留在输入框里。
+  await page.getByTestId("shell-confirm-cancel").click();
+  await expect(confirm).toBeHidden();
+  await expect(page.getByText("已导入")).toBeHidden();
+
+  await page.getByTestId("settings-mcp-import-apply").click();
+  await expect(confirm).toBeVisible();
+  await page.getByTestId("shell-confirm-ok").click();
+  await expect(confirm).toBeHidden();
   await expect(page.getByText("已导入")).toBeVisible();
 
   // 保存请求：记录是否真的发了 PUT（用 204 挡掉写库）
