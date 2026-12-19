@@ -19,6 +19,9 @@ concurrency:
 
 jobs:
   rust:
+    # check run 名（＝分支保护/规则集的 required status check 上下文）取这里的 name，
+    # 不写的话会退化成 job id `rust`——在 PR 列表里看不出它在查什么。
+    name: cargo audit + deny (all workspaces)
     runs-on: ubuntu-24.04  # ubuntu-latest 已切 26.04（apt 源不全，缺 GTK/WebKit）；固定 24.04 LTS
     steps:
       - uses: actions/checkout@v7

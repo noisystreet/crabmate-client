@@ -37,6 +37,8 @@ On release: move `[Unreleased]` entries into a new version section and tag (e.g.
 
 - **CI runs the shared `client-api` unit tests, which no job covered.**
 
+- **The dependency-security job is named, so its check is no longer bare `rust`.**
+
 - **Changelog files are listed by add / modify / delete; each row opens the editor tab.**
 
 - **Both clients render their shortcut help from the shared keymap, not hand-written text.**
