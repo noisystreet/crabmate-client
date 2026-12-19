@@ -8,22 +8,46 @@ use crate::storage::{StoredMessage, StoredMessageState};
 pub enum ToolLoadingFinalizeKind {
     /// 用户点击「停止」。
     UserStopped,
-    /// 流已结束或进程重启后仍残留的僵尸「执行中」。
-    OrphanStale,
+    /// 流已结束时仍残留的僵尸「执行中」（没等到它的 `tool_result`）。
+    OrphanStreamEnded,
+    /// 重启 / 从本地恢复时仍残留的僵尸「执行中」。
+    ///
+    /// 与 [`Self::OrphanStreamEnded`] 分档：收口时机不同，排查方向也不同 ——
+    /// 前者对着 serve 日志的时间轴查「那一刻发生了什么」，这条多半是上一次会话留下的行。
+    OrphanRestored,
 }
 
 impl ToolLoadingFinalizeKind {
     fn status_label(self, loc: Locale) -> &'static str {
         match self {
             Self::UserStopped => i18n::status_tool_stopped_user(loc),
-            Self::OrphanStale => i18n::status_tool_interrupted_stale(loc),
+            Self::OrphanStreamEnded | Self::OrphanRestored => {
+                i18n::status_tool_interrupted_stale(loc)
+            }
         }
     }
 
     fn reasoning_status_line(self) -> &'static str {
         match self {
             Self::UserStopped => "status: stopped (user)",
-            Self::OrphanStale => "status: interrupted (stale)",
+            Self::OrphanStreamEnded | Self::OrphanRestored => "status: interrupted (stale)",
+        }
+    }
+
+    /// 「已中断」为什么中断的括注；用户停止那一档没有 —— 那是用户自己做的事。
+    fn interrupted_note(self, loc: Locale) -> Option<&'static str> {
+        match self {
+            Self::UserStopped => None,
+            Self::OrphanStreamEnded => Some(i18n::status_tool_interrupted_why_stream_ended(loc)),
+            Self::OrphanRestored => Some(i18n::status_tool_interrupted_why_restored(loc)),
+        }
+    }
+
+    /// 气泡上那行短标签，陈旧中断带「为什么」的括注（`已中断（流已结束仍未收到该工具的返回）`）。
+    fn status_label_with_note(self, loc: Locale) -> String {
+        match self.interrupted_note(loc) {
+            Some(note) => format!("{}（{note}）", self.status_label(loc)),
+            None => self.status_label(loc).to_string(),
         }
     }
 }
@@ -51,6 +75,9 @@ pub fn finalize_loading_tool_placeholders(
 ) {
     let running_label = i18n::status_tool_running(loc);
     let replacement = kind.status_label(loc);
+    // 气泡上写带括注的那版（`已中断（流已结束仍未收到该工具的返回）`）：只说「已中断」
+    // 看不出是流断了还是重启留下的 —— 上次排查就卡在这里。
+    let label = kind.status_label_with_note(loc);
     let status_line = kind.reasoning_status_line();
     for m in messages.iter_mut() {
         if !is_loading_tool_message(m) {
@@ -59,14 +86,19 @@ pub fn finalize_loading_tool_placeholders(
         m.state = None;
         apply_tool_status_line(&mut m.reasoning_text, status_line);
         if m.text.contains(running_label) {
-            m.text = m.text.replacen(running_label, replacement, 1);
+            m.text = m.text.replacen(running_label, &label, 1);
         } else if m.text.trim().is_empty() {
-            m.text = i18n::stream_stopped_inline(loc).to_string();
+            // 用户停止写「已停止」；孤儿收口写带括注的「已中断（…）」，别读起来像用户停的。
+            m.text = if kind == ToolLoadingFinalizeKind::UserStopped {
+                i18n::stream_stopped_inline(loc).to_string()
+            } else {
+                label.clone()
+            };
         } else if kind == ToolLoadingFinalizeKind::UserStopped {
             m.text.push_str(i18n::stream_stopped_suffix(loc));
         } else if !m.text.contains(replacement) {
             // 重启/孤儿收口：摘要行常见为「工具：http_fetch」，补短标签避免仍像进行中。
-            m.text = format!("{replacement} · {}", m.text.trim());
+            m.text = format!("{label} · {}", m.text.trim());
         }
     }
 }
@@ -184,7 +216,7 @@ mod tests {
         finalize_loading_tool_placeholders(
             &mut messages,
             Locale::ZhHans,
-            ToolLoadingFinalizeKind::OrphanStale,
+            ToolLoadingFinalizeKind::OrphanStreamEnded,
         );
         assert!(
             messages[0]
@@ -193,5 +225,58 @@ mod tests {
             "{}",
             messages[0].reasoning_text
         );
+    }
+
+    /// （用户看到的「已中断」气泡）两种陈旧中断各带自己的括注 —— 只说「已中断」看不出是
+    /// 流断了还是重启留下的（2026-12-19 排查 `reason=cancel` 那条命令时就卡在这儿）。
+    #[test]
+    fn interrupted_label_says_which_path_closed_it() {
+        let loading = || StoredMessage {
+            id: "t".into(),
+            role: "system".into(),
+            text: "工具执行中… · 工具：run_command".into(),
+            reasoning_text: "tool: run_command\nstatus: running".into(),
+            image_urls: vec![],
+            state: Some(StoredMessageState::Loading),
+            is_tool: true,
+            tool_call_id: None,
+            tool_name: Some("run_command".into()),
+            created_at: 0,
+        };
+        let mut stream_ended = vec![loading()];
+        finalize_loading_tool_placeholders(
+            &mut stream_ended,
+            Locale::ZhHans,
+            ToolLoadingFinalizeKind::OrphanStreamEnded,
+        );
+        assert!(
+            stream_ended[0]
+                .text
+                .contains("已中断（流已结束仍未收到该工具的返回）"),
+            "{}",
+            stream_ended[0].text
+        );
+
+        let mut restored = vec![loading()];
+        finalize_loading_tool_placeholders(
+            &mut restored,
+            Locale::ZhHans,
+            ToolLoadingFinalizeKind::OrphanRestored,
+        );
+        assert!(
+            restored[0]
+                .text
+                .contains("已中断（恢复时该工具仍停在执行中）"),
+            "{}",
+            restored[0].text
+        );
+
+        let mut stopped = vec![loading()];
+        finalize_loading_tool_placeholders(
+            &mut stopped,
+            Locale::ZhHans,
+            ToolLoadingFinalizeKind::UserStopped,
+        );
+        assert!(!stopped[0].text.contains("已中断"), "{}", stopped[0].text);
     }
 }

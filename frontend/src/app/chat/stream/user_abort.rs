@@ -144,7 +144,7 @@ pub(crate) fn apply_user_abort_of_inflight_stream(
     let sid = chat.effective_stream_message_session_id();
     let mut stopped = false;
     chat.update_sessions_composer(|list| {
-        // 用户主动点「停止」：即使用户文案「已终止」，勿标成重启语义的 OrphanStale（见域层函数注释）。
+        // 用户主动点「停止」：即使用户文案「已终止」，勿标成重启语义的 OrphanRestored（见域层函数注释）。
         stopped = stop_loading_tool_rows_if_any(list, &sid, loc);
     });
     stopped
@@ -241,7 +241,7 @@ mod tests {
         finalize_loading_tool_placeholders(
             &mut msgs,
             Locale::ZhHans,
-            ToolLoadingFinalizeKind::OrphanStale,
+            ToolLoadingFinalizeKind::OrphanStreamEnded,
         );
         assert!(!msgs[0].state.as_ref().is_some_and(|s| s.is_loading()));
         assert!(msgs[0].reasoning_text.contains("interrupted (stale)"));
