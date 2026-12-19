@@ -158,6 +158,22 @@ async fn yield_to_main_thread() {
 #[cfg(not(target_arch = "wasm32"))]
 async fn yield_to_main_thread() {}
 
+/// 一次让出主线程之前，最多连续消费多少毫秒的帧（#762）。
+///
+/// 旧做法是「每 meaningful 帧让一次」⇒ 吞吐 ∝ 帧数：模型吐 ~49 delta/s、上游还成批
+/// （实测单批几十~上千条），一次 `read()` 吞下上千帧就要让出上千次 —— 服务端早已
+/// `RUN_FINISHED`，前端还在一条条读、一条条画。改成**时间片**后，让步次数 ∝ 墙钟。
+const YIELD_SLICE_BUDGET_MS: f64 = 8.0;
+
+/// 时间片用尽了吗（`elapsed_ms` = 本片已消费的毫秒数）。
+///
+/// 抽成纯函数只为**钉住边界**：这条判定决定「让步次数 ∝ 墙钟还是 ∝ 帧数」，一旦被改回
+/// 「每帧让一次」，读流吞吐就又被成批帧钉死（#762）。`>=` 是闭区间：刚好用满也让。
+#[must_use]
+fn yield_budget_spent(elapsed_ms: f64) -> bool {
+    elapsed_ms >= YIELD_SLICE_BUDGET_MS
+}
+
 async fn process_available_sse_frames(
     buffer: &mut String,
     last_event_id: &mut u64,
@@ -166,6 +182,7 @@ async fn process_available_sse_frames(
     loc: Locale,
 ) -> Result<SseBufferProgress, String> {
     let mut total = SseBufferProgress::default();
+    let mut slice_started_ms = now_ms();
     while let Some(kind) =
         process_sse_buffer_step(buffer, last_event_id, saw_stream_ended, cbs, loc)?
     {
@@ -175,14 +192,31 @@ async fn process_available_sse_frames(
         };
         total.meaningful = total.meaningful.saturating_add(progress.meaningful);
         total.text_deltas = total.text_deltas.saturating_add(progress.text_deltas);
-        // 每帧后让出主线程：控制面（timeline 等）也会 sessions.update，避免 Tauri/WebView 饿死读流。
+        // 按时间片让出主线程（不是按帧）：控制面（timeline 等）也会 sessions.update，
+        // 别饿死它；但让步次数必须与**墙钟**成正比，否则成批到达的帧会把读流钉死。
         // 用 MessageChannel 让步而不是 `setTimeout(0)`——后者有 4 ms 下限（隐藏页 ~1 s），
-        // 每帧一次会把读流钉死（见 [`yield_to_main_thread`]）。
-        if progress.meaningful > 0 {
+        // 见 [`yield_to_main_thread`]。
+        if progress.meaningful > 0 && yield_budget_spent(now_ms() - slice_started_ms) {
             yield_to_main_thread().await;
+            slice_started_ms = now_ms();
         }
     }
     Ok(total)
+}
+
+/// 单调毫秒时钟（`performance.now()`）；拿不到就退回 0 —— 那会让预算永不耗尽，
+/// 于是一口气消费完（host 上 `yield_to_main_thread` 本就是 no-op）。
+#[cfg(target_arch = "wasm32")]
+fn now_ms() -> f64 {
+    web_sys::window()
+        .and_then(|window| window.performance())
+        .map(|perf| perf.now())
+        .unwrap_or(0.0)
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+fn now_ms() -> f64 {
+    0.0
 }
 
 enum StreamChunkLoop {
@@ -344,7 +378,31 @@ pub(super) async fn consume_chat_stream_response_body(
 
 #[cfg(test)]
 mod tests {
-    use super::append_chunk_to_text_buffer;
+    use super::{YIELD_SLICE_BUDGET_MS, append_chunk_to_text_buffer, yield_budget_spent};
+
+    /// 刚开一片就让出 = 退回「每帧让一次」（旧 bug）：预算内不得让步。
+    #[test]
+    fn a_fresh_slice_never_yields() {
+        assert!(!yield_budget_spent(0.0));
+        assert!(!yield_budget_spent(YIELD_SLICE_BUDGET_MS / 2.0));
+    }
+
+    /// 边界闭区间：用满即让；超过更得让。
+    #[test]
+    fn the_budget_boundary_is_spent() {
+        assert!(yield_budget_spent(YIELD_SLICE_BUDGET_MS));
+        assert!(yield_budget_spent(YIELD_SLICE_BUDGET_MS + 1.0));
+    }
+
+    /// 预算必须落在**一帧之内**（60 fps ≈ 16.7 ms）：比一帧还大就等于让读流独占帧预算，
+    /// 布局 / 绘制要掉帧。
+    #[test]
+    fn the_budget_stays_inside_one_frame() {
+        // 先绑成局部量：直接对常量 `assert!` 会被 clippy 判成 `assertions_on_constants`。
+        let budget = YIELD_SLICE_BUDGET_MS;
+        assert!(budget > 0.0, "预算须为正");
+        assert!(budget < 16.0, "预算须小于一帧（约 16.7 ms）");
+    }
 
     /// 完整 ASCII 块：直接追加到 text，raw 清空。
     #[test]

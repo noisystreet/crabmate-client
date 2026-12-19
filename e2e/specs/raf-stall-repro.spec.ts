@@ -143,11 +143,9 @@ test("rAF 停摆期间气泡由兜底通道出现，且不攒回调、恢复后�
       window as unknown as { __cmRafTest: RafTestHook }
     ).__cmRafTest.pendingCount(),
   );
-  // 注意这里**不是 0**：残留的那 1 条是还没迁进调度器的一次性 rAF
-  // （`follow.rs::scroll_to_bottom` —— 发送时排的那条，PR-2 迁）。两条合帧 lane
-  // （transcript / follow_snap）自己那条都会被兜底 cancel 掉，所以仍在「不攒」的范围：
-  // 旧实现这里会攒到 3+（每 200 ms 自愈一次就多挂一个）。
-  expect(queued, "停摆期间不得攒下多个合帧回调").toBeLessThanOrEqual(1);
+  // 收紧到 0：一次性 rAF 站点（`scroll_to_bottom` 等）也迁进调度器后，停摆期间不该再
+  // 留下任何挂起的合帧回调（兜底跑完会 cancel 掉那一条）。旧实现这里会攒到 3+。
+  expect(queued, "停摆期间不得留下挂起的合帧回调").toBe(0);
 
   const stalled = transcriptLane(await frameStats(page));
   expect(

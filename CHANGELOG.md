@@ -113,6 +113,12 @@ On release: move `[Unreleased]` entries into a new version section and tag (e.g.
 
 - **Transcript and scroll sync no longer pile up frame callbacks while unfocused.** (#762)
 
+- **Streaming reads yield on a time slice instead of once per frame.**
+
+- **Hidden windows skip transcript painting and catch up once when shown.**
+
+- **Scroll-to-top and prepend anchoring now ride the frame scheduler.**
+
 - **A permission pick made before the chat is bound now rides the chat request.**
 
 - **A tool row that has finished no longer keeps the breathing glow.**

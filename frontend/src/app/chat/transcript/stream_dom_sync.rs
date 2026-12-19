@@ -795,7 +795,8 @@ pub(super) fn wire_tui_stream_sync_effect(s: TuiStreamSyncSignals) {
     // 每 token 合帧：同帧多次触发只跑最后一次全量 plan + DOM patch + 贴底。
     // 合帧 / 失焦自愈 / 取消**全交给 `frame_schedule`**（#762）：这里只声明「要同步一次」，
     // 走哪条通道（rAF / `MessageChannel`）与何时补跑，由调度器按窗口状态决定。
-    let sync = FrameCoalescer::new("transcript");
+    // 隐藏（最小化 / 切走）时**不画**：重画成本高且看不见，回来那一次全量补上（#762）。
+    let sync = FrameCoalescer::new_deferring_hidden("transcript");
     Effect::new(move |_| {
         // tracked 读建立依赖；值在合帧回调中 untracked 重读，保证用最新状态。
         let _ = s.chat.stream_overlay_revision.get();
