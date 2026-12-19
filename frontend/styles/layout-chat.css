@@ -382,7 +382,8 @@
   align-items: center;
   gap: 0.4em;
   padding: 0.35rem var(--space-inset-msg, 0.85rem);
-  font-size: var(--text-xs);
+  /* 与终答正文同字号：继承 `.chat-tui-transcript` 的字号（== `--crabmate-chat-font-size`） */
+  font-size: inherit;
   font-weight: var(--font-weight-label, 600);
   letter-spacing: 0.04em;
   color: var(--muted);
@@ -415,7 +416,7 @@
   padding: 0.2rem var(--space-inset-msg, 0.85rem) 0.6rem;
   border-top: 1px solid color-mix(in srgb, var(--border-subtle) 62%, transparent);
   color: color-mix(in srgb, var(--text) 82%, var(--muted));
-  font-size: var(--text-xs);
+  font-size: inherit;
   line-height: 1.55;
   overflow-wrap: anywhere;
   word-break: break-word;
@@ -620,7 +621,7 @@
   max-width: none;
   border-radius: calc(var(--radius-md) / 2);
   font-family: var(--font-mono, ui-monospace, monospace);
-  font-size: var(--text-md);
+  font-size: inherit;
   line-height: 1.45;
   color: color-mix(in srgb, var(--text) 88%, var(--muted));
   background: transparent;
@@ -803,12 +804,13 @@
   box-sizing: border-box;
   /* 行盒与助手气泡同宽（见 `.chat-tui-turn--tool` 的 padding 说明），文字仍与助手正文对齐 */
   padding: 0 var(--space-inset-msg, 0.85rem);
-  height: 1.75rem;
-  min-height: 1.75rem;
-  max-height: 1.75rem;
+  /* 高度用 em、字号 inherit 自终答正文：折叠态仍是固定单行，字号变了也不裁字 */
+  height: 1.75em;
+  min-height: 1.75em;
+  max-height: 1.75em;
   overflow: hidden;
   font-family: var(--font-mono, ui-monospace, monospace);
-  font-size: var(--text-md);
+  font-size: inherit;
   line-height: 1.45;
 }
 
@@ -893,7 +895,7 @@
 .chat-tui-tool-details {
   margin: 0;
   font-family: var(--font-mono, ui-monospace, monospace);
-  font-size: var(--text-md);
+  font-size: inherit;
 }
 
 .chat-tui-tool-details > summary.chat-tui-tool-row {
@@ -1146,7 +1148,7 @@
   white-space: pre-wrap;
   overflow-wrap: anywhere;
   font-family: var(--font-mono, ui-monospace, monospace);
-  font-size: var(--text-md);
+  font-size: inherit;
   line-height: 1.45;
   background: color-mix(in srgb, var(--surface) 88%, var(--bg));
   border: 1px solid color-mix(in srgb, var(--border) 70%, transparent);
