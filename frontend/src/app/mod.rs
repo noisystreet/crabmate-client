@@ -128,6 +128,10 @@ pub fn App() -> impl IntoView {
     // 左栏行尾「在途耗时」的窗口级心跳（#577）：**只在这里起一次**。放进 lane 接线里会变成
     // 每条 lane 一个定时器（8 条 = 每秒醒 8 次），而它们读的是同一个刻度。
     app_shell_effects::wire_lane_busy_clock(app_ctx.lanes.rail_rows(), app_ctx.lanes.busy_now());
+    // 原生右键菜单兜底也是**窗口级**的：只装一个 `contextmenu` 监听（放进 `app_body` 会变成
+    // 每条 lane 一份）。没挂自建菜单的区域压掉 WebKitGTK 的「后退 / 前进 / 停止 / 重新加载」，
+    // 文本输入类元素放行（copy / paste）。
+    app_shell_effects::wire_suppress_native_context_menu();
     register_new_lane_action(&app_ctx, lanes_host, slots.clone());
     // 热键是**窗口级**的：只在这里注册一次（`shell::hotkeys` 内部只装一个 `keydown` 监听）。
     // 放进 `app_body` 会让每条 lane 各注册一份全局监听 —— 第二条 lane 建出来后，一次按键
