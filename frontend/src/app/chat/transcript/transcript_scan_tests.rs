@@ -504,3 +504,36 @@ fn full_rebuild_frame_reuses_cached_section_html() {
         "这一轮已经不存在的 id 不该继续占着缓存"
     );
 }
+
+/// 工具结果落定后，管这条消息的计划必须带上 `loading = false`。
+///
+/// 回归锁：`<section>` 上的 `is-loading`（呼吸灯）只由 promote 那一击摘过，而 body 补丁不碰
+/// class —— 于是「Loading 时挂上、随后只走 refresh」的工具行 class 会永远留在 DOM 上：已经
+/// 完成的工具行还在呼吸，和后面的思考气泡一起亮。
+#[test]
+fn a_finished_tool_row_plans_loading_false() {
+    let empty = HashMap::new();
+    let mut tool = message("t1", "system", "运行命令…");
+    tool.is_tool = true;
+    tool.tool_call_id = Some("tc1".to_string());
+    tool.state = Some(StoredMessageState::Loading);
+    let mut messages = vec![message("u1", "user", "问题"), tool];
+
+    let plan1 = sync(None, &messages, "s1", None, &empty);
+    assert!(plan1.full_html.is_some(), "首帧建列");
+
+    // 工具结果落定：state 换成时间线 JSON（不再 Loading），文案也变。
+    messages[1].text = "运行命令: ok".to_string();
+    messages[1].state = Some(crate::timeline_scan::timeline_state_tool("t1", true));
+    let plan2 = sync(Some(&plan1.next), &messages, "s1", None, &empty);
+    let carrier = plan2
+        .live
+        .iter()
+        .chain(plan2.refresh_bodies.iter())
+        .find(|p| p.message_id == "t1")
+        .expect("完成后的工具行这一帧要有人管（live 或 refresh）");
+    assert!(
+        !carrier.loading,
+        "完成的工具行不能再带 is-loading（呼吸灯）"
+    );
+}
