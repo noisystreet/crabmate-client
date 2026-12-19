@@ -797,6 +797,9 @@ pub(super) fn wire_tui_stream_sync_effect(s: TuiStreamSyncSignals) {
     // 走哪条通道（rAF / `MessageChannel`）与何时补跑，由调度器按窗口状态决定。
     // 隐藏（最小化 / 切走）时**不画**：重画成本高且看不见，回来那一次全量补上（#762）。
     let sync = FrameCoalescer::new_deferring_hidden("transcript");
+    // 收尾 barrier 的句柄（#762 I6）：写入点即创建点。收尾点（on_done / on_error / overlay
+    // 清空 / 水合完成）经 `chat.flush_transcript_frame_or_arm()` 把最后一帧同步跑掉。
+    s.chat.transcript_frame.set_value(Some(sync.clone()));
     Effect::new(move |_| {
         // tracked 读建立依赖；值在合帧回调中 untracked 重读，保证用最新状态。
         let _ = s.chat.stream_overlay_revision.get();

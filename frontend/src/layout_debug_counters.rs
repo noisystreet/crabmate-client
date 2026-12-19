@@ -28,6 +28,14 @@ static FRAME_RUNS: AtomicU64 = AtomicU64::new(0);
 static FRAME_COALESCED: AtomicU64 = AtomicU64::new(0);
 #[cfg(debug_assertions)]
 static FRAME_STALE_SKIP: AtomicU64 = AtomicU64::new(0);
+#[cfg(debug_assertions)]
+static FRAME_FLUSH_NOW: AtomicU64 = AtomicU64::new(0);
+#[cfg(debug_assertions)]
+static FRAME_CHANNEL_RAF: AtomicU64 = AtomicU64::new(0);
+#[cfg(debug_assertions)]
+static FRAME_CHANNEL_MACRO: AtomicU64 = AtomicU64::new(0);
+#[cfg(debug_assertions)]
+static FRAME_CHANNEL_DEFERRED: AtomicU64 = AtomicU64::new(0);
 
 #[cfg(all(debug_assertions, target_arch = "wasm32"))]
 fn log_debug(msg: String) {
@@ -139,6 +147,32 @@ pub(crate) fn note_frame_stale_skip() {
     bump_frame(&FRAME_STALE_SKIP, "frame_stale_skip");
 }
 
+/// 收尾 barrier 真的把挂起的那一帧跑掉了（`flush_now` 消费了一次）。
+#[inline]
+pub(crate) fn note_frame_flush_now() {
+    #[cfg(debug_assertions)]
+    bump_frame(&FRAME_FLUSH_NOW, "frame_flush_now");
+}
+
+/// 一次请求选了哪条通道（rAF / `MessageChannel` 宏任务 / 隐藏期挂起）。
+///
+/// 没有它，「失焦 / 隐藏时确实换了通道」只能靠读代码 —— e2e 也断不了这条。
+#[inline]
+pub(crate) fn note_frame_channel(channel: crate::frame_schedule::FrameChannel) {
+    #[cfg(debug_assertions)]
+    {
+        use crate::frame_schedule::FrameChannel;
+        let (counter, label) = match channel {
+            FrameChannel::Raf => (&FRAME_CHANNEL_RAF, "frame_channel_raf"),
+            FrameChannel::MacroTask => (&FRAME_CHANNEL_MACRO, "frame_channel_macro"),
+            FrameChannel::DeferredHidden => (&FRAME_CHANNEL_DEFERRED, "frame_channel_deferred"),
+        };
+        bump_frame(counter, label);
+    }
+    #[cfg(not(debug_assertions))]
+    let _ = channel;
+}
+
 #[cfg(debug_assertions)]
 #[inline]
 fn bump_frame(counter: &AtomicU64, label: &str) {
@@ -150,11 +184,15 @@ fn bump_frame(counter: &AtomicU64, label: &str) {
 
 #[cfg(all(test, debug_assertions))]
 #[must_use]
-fn frame_snapshot() -> (u64, u64, u64) {
+fn frame_snapshot() -> (u64, u64, u64, u64, u64, u64, u64) {
     (
         FRAME_RUNS.load(Ordering::Relaxed),
         FRAME_COALESCED.load(Ordering::Relaxed),
         FRAME_STALE_SKIP.load(Ordering::Relaxed),
+        FRAME_FLUSH_NOW.load(Ordering::Relaxed),
+        FRAME_CHANNEL_RAF.load(Ordering::Relaxed),
+        FRAME_CHANNEL_MACRO.load(Ordering::Relaxed),
+        FRAME_CHANNEL_DEFERRED.load(Ordering::Relaxed),
     )
 }
 
@@ -207,20 +245,32 @@ mod tests {
     fn frame_counters_increment_under_debug() {
         #[cfg(debug_assertions)]
         {
-            let (r0, c0, s0) = frame_snapshot();
+            use crate::frame_schedule::FrameChannel;
+            let (r0, c0, s0, f0, raf0, macro0, def0) = frame_snapshot();
             note_frame_run();
             note_frame_coalesced();
             note_frame_stale_skip();
-            let (r1, c1, s1) = frame_snapshot();
+            note_frame_flush_now();
+            note_frame_channel(FrameChannel::Raf);
+            note_frame_channel(FrameChannel::MacroTask);
+            note_frame_channel(FrameChannel::DeferredHidden);
+            let (r1, c1, s1, f1, raf1, macro1, def1) = frame_snapshot();
             assert!(r1 > r0, "note_frame_run 必须涨");
             assert!(c1 > c0, "note_frame_coalesced 必须涨");
             assert!(s1 > s0, "note_frame_stale_skip 必须涨");
+            assert!(f1 > f0, "note_frame_flush_now 必须涨");
+            assert!(raf1 > raf0, "rAF 通道读数必须涨");
+            assert!(macro1 > macro0, "宏任务通道读数必须涨");
+            assert!(def1 > def0, "隐藏期挂起读数必须涨");
         }
         #[cfg(not(debug_assertions))]
         {
+            use crate::frame_schedule::FrameChannel;
             note_frame_run();
             note_frame_coalesced();
             note_frame_stale_skip();
+            note_frame_flush_now();
+            note_frame_channel(FrameChannel::Raf);
         }
     }
 }

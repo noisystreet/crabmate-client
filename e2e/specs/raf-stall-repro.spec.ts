@@ -32,6 +32,11 @@ interface FrameLaneStats {
   runs: number;
   coalesced: number;
   stale_skipped: number;
+  pending: number;
+  flush_now: number;
+  channel_raf: number;
+  channel_macro: number;
+  channel_deferred: number;
 }
 
 type FrameStats = Record<string, FrameLaneStats>;
@@ -175,4 +180,12 @@ test("rAF 停摆期间气泡由兜底通道出现，且不攒回调、恢复后�
     resumed.runs - runsBeforeResume,
     "恢复后不得出现补跑风暴（I4：至多 1 次）",
   ).toBeLessThanOrEqual(1);
+
+  // I6 收尾 barrier：`RUN_FINISHED` 的收尾点把收尾帧就地跑掉（`flush_now` 涨），
+  // 收尾之后不留挂起帧 —— 否则最后一帧会停在通道回调里。
+  expect(
+    resumed.flush_now,
+    "收尾 barrier 应把收尾帧就地跑掉至少一次",
+  ).toBeGreaterThan(0);
+  expect(resumed.pending, "收尾之后不得留下挂起的收尾帧").toBe(0);
 });

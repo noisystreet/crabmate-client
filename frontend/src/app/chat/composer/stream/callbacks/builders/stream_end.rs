@@ -98,6 +98,8 @@ pub(in super::super) fn chat_stream_on_done_builder(
             .scratch
             .apply_stream_control_event(&stream_ctx.shell.stream, StreamControlEvent::StreamDone);
         bump_session_hydrate_nonce(stream_ctx.chat);
+        // 收尾 barrier（#762 I6）：上面的收尾写入都已落地，这一帧不再留给 rAF / 宏任务回调。
+        stream_ctx.chat.flush_transcript_frame_or_arm();
         crate::mobile_stream_keepalive::on_stream_attach_finished();
     })
 }
@@ -148,6 +150,8 @@ pub(in super::super) fn chat_stream_on_error_builder(
             .scratch
             .apply_stream_control_event(&stream_ctx.shell.stream, StreamControlEvent::StreamError);
         bump_session_hydrate_nonce(stream_ctx.chat);
+        // 收尾 barrier（#762 I6）：错误态也要落到 DOM 上，别把这一帧留在通道里。
+        stream_ctx.chat.flush_transcript_frame_or_arm();
         crate::mobile_stream_keepalive::on_stream_attach_finished();
     })
 }

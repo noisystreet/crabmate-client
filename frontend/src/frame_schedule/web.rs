@@ -3,7 +3,7 @@
 //!
 //! 通道怎么选、为什么这么选见模块文档；这里只做接线。
 
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 use std::rc::{Rc, Weak};
 use std::sync::atomic::{AtomicU64, Ordering};
 
@@ -12,7 +12,7 @@ use leptos_dom::helpers::{AnimationFrameRequestHandle, request_animation_frame_w
 use wasm_bindgen::closure::Closure;
 use wasm_bindgen::{JsCast, JsValue};
 
-use super::FrameLane;
+use super::{FrameChannel, FrameLane};
 use crate::layout_debug_counters;
 
 /// 哨兵（最后一道保险）：rAF 停摆、又没有换成别的通道时兜底。
@@ -29,6 +29,12 @@ struct Stats {
     runs: AtomicU64,
     coalesced: AtomicU64,
     stale_skipped: AtomicU64,
+    /// 收尾 barrier 真的消费掉的挂起帧数（`flush_now` 跑了一次）。
+    flush_now: AtomicU64,
+    /// 请求选了哪条通道（哨兵不算：它总是与选中的通道同时排上）。
+    channel_raf: AtomicU64,
+    channel_macro: AtomicU64,
+    channel_deferred: AtomicU64,
 }
 
 /// 两条通道的句柄：**都可取消**（`AnimationFrameRequestHandle::cancel` / `Timeout` 的 Drop）。
@@ -55,6 +61,8 @@ struct Inner {
     task: RefCell<Option<Task>>,
     /// 隐藏（最小化 / 切走）期间**不排任何通道**：等 `visibilitychange` 回来再画一次。
     defer_hidden: bool,
+    /// 收尾 barrier 已武装（下一次 `request` 立刻跑）：见 [`FrameCoalescer::flush_now_or_arm`]。
+    flush_on_next: Cell<bool>,
     stats: Stats,
 }
 
@@ -84,6 +92,7 @@ impl FrameCoalescer {
             handles: RefCell::default(),
             task: RefCell::new(None),
             defer_hidden,
+            flush_on_next: Cell::new(false),
             stats: Stats::default(),
         });
         register_lane(lane, &inner);
@@ -110,11 +119,19 @@ impl FrameCoalescer {
         if self.inner.defer_hidden && document_hidden() {
             // 隐藏期不画：挂起留到 `visibilitychange`（订阅里 `flush_now()`）。不再排 rAF ——
             // 那只会留下一个永远不会（或很晚才）跑的回调。
+            self.note_channel(FrameChannel::DeferredHidden);
+            return;
+        }
+        if self.inner.flush_on_next.take() {
+            // 收尾 barrier 已武装：这一次**不经通道**，立刻跑（I6）。
+            self.flush_now();
             return;
         }
         if focused_and_visible() {
+            self.note_channel(FrameChannel::Raf);
             self.arm_raf(generation);
         } else {
+            self.note_channel(FrameChannel::MacroTask);
             self.arm_macro_task(generation);
         }
         self.arm_watchdog(generation);
@@ -123,8 +140,45 @@ impl FrameCoalescer {
     /// 收尾 barrier：有挂起就立刻执行，并作废已排的通道（I6）。
     pub(crate) fn flush_now(&self) {
         if self.inner.lane.borrow_mut().take_now() {
+            self.inner.stats.flush_now.fetch_add(1, Ordering::Relaxed);
+            layout_debug_counters::note_frame_flush_now();
             self.run();
         }
+    }
+
+    /// 收尾 barrier 的**武装**入口（收尾点调它，不是 `flush_now`）：有挂起立刻跑；没有挂起
+    /// 就武装「下一次 `request` 立刻跑」。
+    ///
+    /// 为什么还要武装：Leptos 的 `Effect` 是 `spawn_local` 的异步任务 —— 收尾点写信号的
+    /// 那一刻，transcript 的同步 Effect **还没** `request`（它在下一个微任务里跑），
+    /// 只判「有挂起就 flush」在这一刻多半空转，收尾帧照样留在通道里。
+    pub(crate) fn flush_now_or_arm(&self) {
+        if self.inner.defer_hidden && document_hidden() {
+            // 隐藏期**不画**（与 `request` 同一条约定）：挂起留着，`visibilitychange` 回来
+            // 那一次 `flush_now` 补上。收尾 barrier 不能破这条 —— 否则隐藏期每回合白画一次。
+            return;
+        }
+        if self.is_pending() {
+            self.flush_now();
+            return;
+        }
+        self.inner.flush_on_next.set(true);
+    }
+
+    /// 是否还有挂起未跑的那一次（e2e 用 `__CM_FRAME_STATS__` 的 `pending` 断言收尾不留帧）。
+    pub(crate) fn is_pending(&self) -> bool {
+        self.inner.lane.borrow().is_pending()
+    }
+
+    /// 记一次「这条请求选了哪条通道」。
+    fn note_channel(&self, channel: FrameChannel) {
+        let slot = match channel {
+            FrameChannel::Raf => &self.inner.stats.channel_raf,
+            FrameChannel::MacroTask => &self.inner.stats.channel_macro,
+            FrameChannel::DeferredHidden => &self.inner.stats.channel_deferred,
+        };
+        slot.fetch_add(1, Ordering::Relaxed);
+        layout_debug_counters::note_frame_channel(channel);
     }
 
     /// 恢复（聚焦 / 回到可见）→ 把挂起的那次补跑掉（I3 / I4：至多一次）。
@@ -271,7 +325,8 @@ extern "C" {
     fn cm_install_frame_stats(provider: &JsValue);
 }
 
-/// 装一次读数入口：`__CM_FRAME_STATS__()` → `{ <lane>: {runs, coalesced, stale_skipped} }`。
+/// 装一次读数入口：`__CM_FRAME_STATS__()` → `{ <lane>: {runs, coalesced, stale_skipped,
+/// pending, flush_now, channel_raf, channel_macro, channel_deferred} }`。
 ///
 /// e2e（`raf-stall-repro`）用它断言「停摆期间确实跑过」与「恢复后不再补跑」——
 /// 没有它，I2 / I4 只能靠肉眼看。
@@ -308,6 +363,31 @@ fn stats_object() -> JsValue {
                 &entry,
                 "stale_skipped",
                 inner.stats.stale_skipped.load(Ordering::Relaxed),
+            );
+            set_number(
+                &entry,
+                "pending",
+                u64::from(inner.lane.borrow().is_pending()),
+            );
+            set_number(
+                &entry,
+                "flush_now",
+                inner.stats.flush_now.load(Ordering::Relaxed),
+            );
+            set_number(
+                &entry,
+                "channel_raf",
+                inner.stats.channel_raf.load(Ordering::Relaxed),
+            );
+            set_number(
+                &entry,
+                "channel_macro",
+                inner.stats.channel_macro.load(Ordering::Relaxed),
+            );
+            set_number(
+                &entry,
+                "channel_deferred",
+                inner.stats.channel_deferred.load(Ordering::Relaxed),
             );
             let _ = js_sys::Reflect::set(&root, &JsValue::from_str(name), &entry);
         }

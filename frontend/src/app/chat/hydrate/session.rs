@@ -665,6 +665,8 @@ pub(crate) mod conversation_hydration_cycle {
 
         restore_reasoning_after_hydration(&chat, &aid, nonce_at_start);
         apply_saved_revision_if_same_conversation(&chat, cid.as_str(), resp.revision);
+        // 水合是收尾点（#762 I6）：整段重建那一帧不留到下一个通道回调。
+        chat.flush_transcript_frame_or_arm();
     }
 }
 
