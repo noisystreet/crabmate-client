@@ -39,6 +39,8 @@ On release: move `[Unreleased]` entries into a new version section and tag (e.g.
 
 - **The dependency-security job is named, so its check is no longer bare `rust`.**
 
+- **Releasing now waits for an owner approval on the `release` environment.**
+
 - **Changelog files are listed by add / modify / delete; each row opens the editor tab.**
 
 - **Both clients render their shortcut help from the shared keymap, not hand-written text.**

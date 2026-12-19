@@ -280,6 +280,9 @@ jobs:
   publish:
     name: Publish GitHub Release
     needs: [build-desktop-deb, build-web-deb, build-tui-deb]
+    # 发布闸门：`release` 环境要求 owner 手动批准（且只允许 v* tag 部署），
+    # 免得一次手滑的 tag 推送就把 .deb 直接挂成 GitHub Release。
+    environment: release
     runs-on: ubuntu-24.04  # ubuntu-latest 已切 26.04（apt 源不全，缺 GTK/WebKit）；固定 24.04 LTS
     permissions:
       contents: write
