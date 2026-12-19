@@ -237,6 +237,7 @@ fn wire_phase4a_workspace_domain(app: &AppSignals, refresh_workspace: &RefreshWo
         side_panel_view: app.shell_ui.side_panel_view,
         initialized: app.initialized,
         phase: app.phase,
+        status_fetch_phase: app.status.status_fetch_phase,
         refresh_workspace: Arc::clone(refresh_workspace),
     });
     // 项目池启用态：控制「Clone 远程仓库」菜单是否显示。

@@ -6,6 +6,7 @@ use leptos::html::Div;
 use leptos::prelude::*;
 
 use crate::app::session::sync::SessionSyncState;
+use crate::app::shell::status::fetch_state::StatusFetchPhase;
 use crate::app_prefs::SidePanelView;
 
 use super::changelist::ChangelistModalBodyState;
@@ -24,6 +25,8 @@ pub(crate) struct WireWorkspaceDomainEffectsArgs {
     pub initialized: RwSignal<bool>,
     /// 这条 lane 的生命周期阶段：自动刷新只让**前台**那条跑（见 `wire_workspace_refresh_when_visible`）。
     pub phase: RwSignal<crabmate_client_api::lane_phase::LanePhase>,
+    /// 这条 lane 的 `/status` 相位：自动刷新的触发源（`Ready` 的边沿 = 连上了）。
+    pub status_fetch_phase: RwSignal<StatusFetchPhase>,
     pub refresh_workspace: Arc<dyn Fn() + Send + Sync>,
 }
 
@@ -38,6 +41,7 @@ pub(crate) fn wire_workspace_domain_effects(args: WireWorkspaceDomainEffectsArgs
         side_panel_view,
         initialized,
         phase,
+        status_fetch_phase,
         refresh_workspace,
     } = args;
     wire_changelist_fetch_effects(
@@ -52,6 +56,7 @@ pub(crate) fn wire_workspace_domain_effects(args: WireWorkspaceDomainEffectsArgs
         side_panel_view,
         initialized,
         phase,
+        status_fetch_phase,
         Arc::clone(&refresh_workspace),
     );
 }

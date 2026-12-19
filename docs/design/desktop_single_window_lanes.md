@@ -500,9 +500,12 @@ Desktop 同样要求：**列表渲染顺序**与**点击命中换算**共用一�
    ——早退**不复位** `loading`，复位归最新那张票。少了后半句就还是那个永久骨架屏。
 3. **窗口级信号 × lane 级 Effect 必须门控前台**：`side_panel_view` 这类 `ShellUISignals` 字段是
    窗口级，每条 lane 的 Effect 都订阅着它；不过 `phase.is_foreground()` 这道门，一次「切到工作区
-   视图」会扇出 N 次刷新。门控要放在**状态机之后**（先记 `was_initialized`，只有前台才真发请求），
-   否则「在后台完成初始化」的 lane 第一次切到前台会被误判成冷启动而吃掉刷新。`LaneSet::add_lane`
-   把新 lane 降级成 `Background`（`LanePhase::default()` 是 `Foreground`，不降级就是两条都自称前台）。
+   视图」会扇出 N 次刷新。门控是**上一帧 vs 这一帧**的比较（`WorkspaceRefreshGate` +
+   `workspace_refresh_step`，`frontend/src/app/workspace/panel.rs`）：后台 lane 在变得可刷之前
+   `armed()` 为假、不刷，等它切到前台再由 `!prev.armed()` 那一支补一次 —— 每一帧都记下，就不会把
+   那次刷新吃掉；`fired` 那一格挡的是「刚变得可刷发的」与「连接就绪补的」重复。
+   `LaneSet::add_lane` 把新 lane 降级成 `Background`（`LanePhase::default()` 是 `Foreground`，
+   不降级就是两条都自称前台）。
 
 机械约束：`scripts/active_scope_check.py` 的**规则 B** 把零参读者 `active_holder` 也纳入
 每文件预算 ratchet（`scripts/active_scope_budget.txt`）——新加一处 `active_holder()` 直接红灯；

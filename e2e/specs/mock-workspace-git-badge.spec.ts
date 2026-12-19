@@ -141,10 +141,10 @@ async function stubWorkspaceRoot(page: Page): Promise<void> {
 /**
  * 等首帧 + 工作区根就位（否则徽标那个 `Effect` 会因为「路径为空」而早退）。
  *
- * 不能在 `seedSession` 里直接传 `sidePanelView: "workspace"`：冷启动就已是工作区视图时，
- * `take_workspace_visible_auto_refresh` 会**故意跳过**那次拉取（`frontend/src/app/workspace/panel.rs`
- * 「冷启动已是 Workspace 则跳过」，有单测钉住），draft 于是永远为空、徽标不画。
- * 这里按用户路径走：默认视图启动，再切到工作区视图，命中「初始化后打开」那条分支。
+ * 这里按用户路径走：默认视图启动，再切到工作区视图 —— 命中「刚变得可刷」那一支。
+ * 冷启动就已是工作区视图也行（`initialized` 一落定就自动拉一次，见
+ * `frontend/src/app/workspace/panel.rs` 的 `workspace_refresh_step`），
+ * 但切视图这条路不依赖启动时序，测试更稳。
  */
 async function openShell(page: Page): Promise<void> {
   await stubWorkspaceRoot(page);

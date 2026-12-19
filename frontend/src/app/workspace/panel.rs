@@ -1,4 +1,4 @@
-//! Workspace 侧栏：拉取目录树与在切换到 Workspace 视图时自动刷新；以及树双击 / 拖放插入 **`@相对路径`** 到输入框。
+//! Workspace 侧栏：拉取目录树与在连接就绪 / 切到 Workspace 视图 / 切到前台时自动刷新；以及树双击 / 拖放插入 **`@相对路径`** 到输入框。
 
 use std::sync::Arc;
 
@@ -7,6 +7,7 @@ use leptos::html::Textarea;
 use leptos::prelude::*;
 use leptos::task::spawn_local;
 
+use crate::app::shell::status::fetch_state::StatusFetchPhase;
 use crate::app::workspace::context_menu::WorkspaceTreeRefreshHint;
 use crate::app::workspace::shell::{
     refresh_workspace_panel_after_mutation, reload_workspace_panel,
@@ -82,76 +83,135 @@ pub(in crate::app) fn make_insert_workspace_path_into_composer(
     })
 }
 
-/// 侧栏变为 Workspace 时是否应自动 `GET /workspace`。
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub(crate) struct WorkspaceVisibleRefreshState {
-    pub was_initialized: bool,
-    pub skip_cold_start_fetch: bool,
-}
-
-/// 冷启动时侧栏已是 Workspace：跳过第一次自动拉取（不打开上次目录树）。
-/// 之后从其它视图切回 Workspace，或启动时侧栏不是 Workspace 再打开，仍刷新。
-#[must_use]
-pub(crate) fn take_workspace_visible_auto_refresh(
-    initialized: bool,
-    is_workspace_panel: bool,
-    state: &mut WorkspaceVisibleRefreshState,
-) -> bool {
-    let just_initialized = initialized && !state.was_initialized;
-    if just_initialized && is_workspace_panel {
-        state.skip_cold_start_fetch = true;
-    }
-    state.was_initialized = initialized;
-    if !initialized || !is_workspace_panel {
-        return false;
-    }
-    if state.skip_cold_start_fetch {
-        state.skip_cold_start_fetch = false;
-        return false;
-    }
-    true
-}
-
-/// 「这次该不该真的发一次 `GET /workspace`」：状态机照常推进，只有前台那条 lane 才真刷。
+/// `/status` 相位折算出的「这台 serve 连上了没有」。
 ///
-/// **门控必须放在状态机之后**：`was_initialized` 只有状态机跑过才会记上。若在它之前
-/// `return`（后台 lane 直接返回），一条「在后台完成初始化」的 lane 第一次切到前台时会被
-/// 判成冷启动 → `skip_cold_start_fetch` 把这次刷新吃掉 → 工作区面板空着，得再切一次
-/// 视图才有数据。后台丢掉的那次 `should` 不要紧：切到前台时 `phase` 变，Effect 会再跑
-/// 一次，那时状态机给的仍是 `true`。
-#[must_use]
-pub(crate) fn workspace_visible_refresh_decision(
-    initialized: bool,
-    is_workspace_panel: bool,
-    is_foreground: bool,
-    state: &mut WorkspaceVisibleRefreshState,
-) -> bool {
-    take_workspace_visible_auto_refresh(initialized, is_workspace_panel, state) && is_foreground
+/// `Fetching` 沿用上一帧的判定 —— 否则每次刷新（`Ready → Fetching → Ready`）都会被
+/// 当成一次新连接，自动刷新退化成轮询。
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+enum ConnState {
+    /// `/status` 还没落定过。
+    #[default]
+    Unknown,
+    Ready,
+    /// 最近一次 `/status` 失败。
+    Down,
 }
 
-/// 初始化完成且侧栏为 Workspace 时拉取一次（冷启动已是 Workspace 则跳过）。
+/// 这一帧的 `/status` 相位折算成连接状态（`Fetching` 沿用上一帧）。
+#[must_use]
+fn conn_settled(phase: StatusFetchPhase, prev: ConnState) -> ConnState {
+    match phase {
+        StatusFetchPhase::Fetching => prev,
+        StatusFetchPhase::Ready => ConnState::Ready,
+        StatusFetchPhase::Idle => ConnState::Unknown,
+        StatusFetchPhase::Failed => ConnState::Down,
+    }
+}
+
+/// 一次「要不要真的发一次 `GET /workspace`」的门控快照。
+///
+/// 前四个字段是**读出来的**观察值，`fired` 是 [`workspace_refresh_step`] 记的账
+/// （「这一轮可刷里已经刷过」）—— 它让「刚变得可刷发的那次」与「连接就绪补的那次」
+/// 不重复。
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+struct WorkspaceRefreshGate {
+    initialized: bool,
+    panel_visible: bool,
+    foreground: bool,
+    conn: ConnState,
+    fired: bool,
+}
+
+impl WorkspaceRefreshGate {
+    /// 这一帧观察到的四件事（`fired` 由 [`workspace_refresh_step`] 填）。
+    #[must_use]
+    fn observe(initialized: bool, panel_visible: bool, foreground: bool, conn: ConnState) -> Self {
+        Self {
+            initialized,
+            panel_visible,
+            foreground,
+            conn,
+            fired: false,
+        }
+    }
+
+    /// 这一刻真发请求的三个前提：本地桶已物化 + 侧栏正看着工作区 + 这条 lane 在前台。
+    #[must_use]
+    fn armed(self) -> bool {
+        self.initialized && self.panel_visible && self.foreground
+    }
+}
+
+/// 走一帧：返回「这一帧要不要发一次 `GET /workspace`」与这一帧结束后要存下的门控状态。
+///
+/// 触发边沿三条，共用 `fired` 这一格去重：
+///
+/// * **刚变得可刷**（冷启动完成 / 切到工作区视图 / 切到前台）→ 试一次，**不看 `/status`**：
+///   连接状态未知、甚至已知断了也要发 —— 否则 `/status` 失败时点开工作区是「没树也没报错」，
+///   比旧行为（照发一次、失败就写在面板里）还差。
+/// * **连接就绪**（`Down → Ready`）→ 补一次，断线恢复那条路。后面还停在这一轮 armed 里，
+///   所以「已刷过」要能挡住它；而 `Down` 会把这一格清零，恢复时照样能补。
+/// * 一直 `Ready` 不算新连接（`Fetching` 沿用上一帧）—— 没有轮询。
+#[must_use]
+fn workspace_refresh_step(
+    prev: WorkspaceRefreshGate,
+    next: WorkspaceRefreshGate,
+) -> (bool, WorkspaceRefreshGate) {
+    let fire = should_fire(prev, next);
+    let fired = next_fired(prev, next, fire);
+    (fire, WorkspaceRefreshGate { fired, ..next })
+}
+
+/// 这一帧该不该发（纯判定）。
+#[must_use]
+fn should_fire(prev: WorkspaceRefreshGate, next: WorkspaceRefreshGate) -> bool {
+    if !next.armed() {
+        return false;
+    }
+    if !prev.armed() {
+        return true;
+    }
+    if next.conn != ConnState::Ready || prev.conn == ConnState::Ready {
+        return false;
+    }
+    !prev.fired
+}
+
+/// 「这一轮可刷里已经刷过」的记账：掉出可刷或连接落 `Down` 都清零 —— 下一轮 / 恢复后要能再刷。
+#[must_use]
+fn next_fired(prev: WorkspaceRefreshGate, next: WorkspaceRefreshGate, fire: bool) -> bool {
+    if !next.armed() || next.conn == ConnState::Down {
+        return false;
+    }
+    fire || (prev.armed() && prev.fired)
+}
+
+/// 变得可刷、连接就绪时拉取一次（冷启动、切视图 / 切 lane、断线恢复都经它）。
 ///
 /// **只让前台那条 lane 跑**：`side_panel_view` 是窗口级信号，每条 lane 的这条 Effect
 /// 都订阅着它 —— 不过这道门，一次「切到工作区视图」会扇出 N 次刷新（N 条 lane 各刷
 /// 一次）。`phase` 一起进依赖：切到这条 lane（变前台）时也会刷新一次。
+/// 重复触发由 `lane_fetch` 的票兜住（旧票自动过期，收尾归最新那张）。
 pub(in crate::app) fn wire_workspace_refresh_when_visible(
     side_panel_view: RwSignal<SidePanelView>,
     initialized: RwSignal<bool>,
     phase: RwSignal<crabmate_client_api::lane_phase::LanePhase>,
+    status_fetch_phase: RwSignal<StatusFetchPhase>,
     refresh_workspace: Arc<dyn Fn() + Send + Sync>,
 ) {
-    let refresh_state = StoredValue::new(WorkspaceVisibleRefreshState::default());
+    let gate = StoredValue::new(WorkspaceRefreshGate::default());
     Effect::new({
         let refresh_workspace = Arc::clone(&refresh_workspace);
         move |_| {
-            let mut state = refresh_state.get_value();
-            let fire = workspace_visible_refresh_decision(
+            let prev = gate.get_value();
+            let observed = WorkspaceRefreshGate::observe(
                 initialized.get(),
                 matches!(side_panel_view.get(), SidePanelView::Workspace),
                 phase.get().is_foreground(),
-                &mut state,
+                conn_settled(status_fetch_phase.get(), prev.conn),
             );
-            refresh_state.set_value(state);
+            let (fire, stored) = workspace_refresh_step(prev, observed);
+            gate.set_value(stored);
             if fire {
                 refresh_workspace();
             }
@@ -160,66 +220,136 @@ pub(in crate::app) fn wire_workspace_refresh_when_visible(
 }
 
 #[cfg(test)]
-mod workspace_visible_refresh_tests {
-    use super::{
-        WorkspaceVisibleRefreshState, take_workspace_visible_auto_refresh,
-        workspace_visible_refresh_decision,
-    };
+mod workspace_refresh_gate_tests {
+    use super::{ConnState, WorkspaceRefreshGate, conn_settled, workspace_refresh_step};
 
-    #[test]
-    fn skips_first_workspace_fetch_when_already_open_at_init() {
-        let mut state = WorkspaceVisibleRefreshState::default();
-        assert!(!take_workspace_visible_auto_refresh(
-            false, true, &mut state
-        ));
-        assert!(!take_workspace_visible_auto_refresh(true, true, &mut state));
-        assert!(!take_workspace_visible_auto_refresh(
-            true, false, &mut state
-        ));
-        assert!(take_workspace_visible_auto_refresh(true, true, &mut state));
+    use crate::app::shell::status::fetch_state::StatusFetchPhase;
+
+    /// 一帧观察值：本地桶已物化 / 侧栏看着工作区 / 前台 / 连接状态（顺序见 [`observe`]）。
+    fn gate(
+        initialized: bool,
+        panel_visible: bool,
+        foreground: bool,
+        conn: ConnState,
+    ) -> WorkspaceRefreshGate {
+        WorkspaceRefreshGate::observe(initialized, panel_visible, foreground, conn)
     }
 
-    #[test]
-    fn refreshes_when_workspace_opened_after_init() {
-        let mut state = WorkspaceVisibleRefreshState::default();
-        assert!(!take_workspace_visible_auto_refresh(
-            false, false, &mut state
-        ));
-        assert!(!take_workspace_visible_auto_refresh(
-            true, false, &mut state
-        ));
-        assert!(take_workspace_visible_auto_refresh(true, true, &mut state));
-    }
-
-    /// 一条「在后台完成初始化」的 lane：第一次切到前台必须真的刷。
+    /// 冷启动（侧栏本来就是工作区）：可刷那一刻发一次，随后 `/status` 的 `Ready` 边沿被去重。
     ///
-    /// 回归锁：门控若放在状态机**之前**，这次会被误判成冷启动（`skip_cold_start_fetch`）
-    /// 而吃掉刷新 —— 工作区面板空着，得再切一次视图才有数据。
+    /// 回归锁：这里曾是「冷启动已是 Workspace 就跳过首次拉取」，于是 desktop 一连上
+    /// 工作区面板总是空的，得手点刷新或切一次视图。
     #[test]
-    fn a_lane_initialized_in_the_background_still_refreshes_on_its_first_foreground_turn() {
-        let mut state = WorkspaceVisibleRefreshState::default();
-        // 后台完成初始化：状态机推进（记下 `was_initialized`），但不发请求。
-        assert!(!workspace_visible_refresh_decision(
-            true, true, false, &mut state
-        ));
-        // 第一次切到前台：必须刷（不能被判成冷启动）。
-        assert!(workspace_visible_refresh_decision(
-            true, true, true, &mut state
-        ));
+    fn a_cold_start_already_on_the_workspace_panel_fetches_once() {
+        let (fire, armed) = workspace_refresh_step(
+            WorkspaceRefreshGate::default(),
+            gate(true, true, true, ConnState::Unknown),
+        );
+        assert!(fire, "冷启动完成那一刻就发");
+        let (fire, ready) = workspace_refresh_step(armed, gate(true, true, true, ConnState::Ready));
+        assert!(!fire, "同一次启动的 Ready 边沿不再发第二遍");
+        let (fire, _) = workspace_refresh_step(ready, gate(true, true, true, ConnState::Ready));
+        assert!(!fire);
+        assert!(ready.fired);
     }
 
-    /// 后台那条 lane 一次都不刷（窗口级视图切换只该唤醒前台那条）。
+    /// `/status` 失败时点开工作区视图**仍要**试一次 —— 否则面板没树也没报错。
+    ///
+    /// 回归锁：门控一度要求「连接已 Ready」才发，等于把这条旧路径吃掉了。
     #[test]
-    fn a_background_lane_never_fires_even_when_the_view_switches() {
-        let mut state = WorkspaceVisibleRefreshState::default();
-        assert!(!workspace_visible_refresh_decision(
-            true, true, false, &mut state
-        ));
-        assert!(!workspace_visible_refresh_decision(
-            true, true, false, &mut state
-        ));
-        assert!(workspace_visible_refresh_decision(
-            true, true, true, &mut state
-        ));
+    fn opening_the_workspace_view_still_tries_once_when_status_is_down() {
+        let (fire, hidden) = workspace_refresh_step(
+            WorkspaceRefreshGate::default(),
+            gate(false, true, true, ConnState::Down),
+        );
+        assert!(!fire, "还没物化就不发");
+        let (fire, down) = workspace_refresh_step(hidden, gate(true, true, true, ConnState::Down));
+        assert!(fire, "/status 挂了也要试一次");
+        assert!(!down.fired, "已知断了不算刷过：恢复后还要能再刷");
+    }
+
+    /// 断线恢复（`Down → Ready`）要补一次 —— 这正是 `online` / 回前台那条路。
+    #[test]
+    fn a_recovered_connection_fires_again() {
+        let (_, armed) = workspace_refresh_step(
+            WorkspaceRefreshGate::default(),
+            gate(true, true, true, ConnState::Unknown),
+        );
+        let (fire, down) = workspace_refresh_step(armed, gate(true, true, true, ConnState::Down));
+        assert!(!fire, "已 armed 时断掉不发");
+        let (fire, _) = workspace_refresh_step(down, gate(true, true, true, ConnState::Ready));
+        assert!(fire);
+    }
+
+    /// 连上之后 `/status` 再刷（`Ready → Fetching → Ready`）不再当成新连接。
+    #[test]
+    fn a_polling_status_refresh_does_not_refire() {
+        let (_, armed) = workspace_refresh_step(
+            WorkspaceRefreshGate::default(),
+            gate(true, true, true, ConnState::Unknown),
+        );
+        let (_, ready) = workspace_refresh_step(armed, gate(true, true, true, ConnState::Ready));
+        assert_eq!(
+            conn_settled(StatusFetchPhase::Fetching, ConnState::Ready),
+            ConnState::Ready
+        );
+        let (fire, _) = workspace_refresh_step(ready, gate(true, true, true, ConnState::Ready));
+        assert!(!fire);
+    }
+
+    /// 相位映射：`Failed` 是「已知断了」，`Idle` 只是「还没落定」。
+    #[test]
+    fn failed_and_idle_are_not_the_same_connection_state() {
+        assert_eq!(
+            conn_settled(StatusFetchPhase::Failed, ConnState::Ready),
+            ConnState::Down
+        );
+        assert_eq!(
+            conn_settled(StatusFetchPhase::Idle, ConnState::Ready),
+            ConnState::Unknown
+        );
+    }
+
+    /// 离开再回到工作区视图：再刷一次。
+    #[test]
+    fn reopening_the_workspace_view_fires_again() {
+        let (_, armed) = workspace_refresh_step(
+            WorkspaceRefreshGate::default(),
+            gate(true, true, true, ConnState::Ready),
+        );
+        let (fire, away) = workspace_refresh_step(armed, gate(true, false, true, ConnState::Ready));
+        assert!(!fire);
+        assert!(!away.fired);
+        let (fire, _) = workspace_refresh_step(away, gate(true, true, true, ConnState::Ready));
+        assert!(fire);
+    }
+
+    /// 后台 lane 连上时一次都不刷；它第一次切到前台才刷。
+    #[test]
+    fn a_background_lane_fires_only_on_its_first_foreground_turn() {
+        let (fire, bg) = workspace_refresh_step(
+            WorkspaceRefreshGate::default(),
+            gate(true, true, false, ConnState::Ready),
+        );
+        assert!(!fire);
+        let (fire, _) = workspace_refresh_step(bg, gate(true, true, false, ConnState::Ready));
+        assert!(!fire);
+        let (fire, _) = workspace_refresh_step(bg, gate(true, true, true, ConnState::Ready));
+        assert!(fire);
+    }
+
+    /// 本地桶还没物化、或侧栏没看着工作区：连接再就绪也不发请求。
+    #[test]
+    fn nothing_fires_before_init_or_while_the_panel_is_hidden() {
+        let (fire, _) = workspace_refresh_step(
+            WorkspaceRefreshGate::default(),
+            gate(false, true, true, ConnState::Ready),
+        );
+        assert!(!fire);
+        let (fire, _) = workspace_refresh_step(
+            WorkspaceRefreshGate::default(),
+            gate(true, false, true, ConnState::Ready),
+        );
+        assert!(!fire);
     }
 }
