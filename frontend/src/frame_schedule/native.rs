@@ -20,6 +20,11 @@ impl FrameCoalescer {
         Self::default()
     }
 
+    /// wasm 侧的「隐藏期延后」在 host 上没有意义（没有可见性），同名 API 即可。
+    pub(crate) fn new_deferring_hidden(_lane: &'static str) -> Self {
+        Self::default()
+    }
+
     pub(crate) fn request(&self, task: impl FnOnce() + 'static) {
         if self.lane.borrow_mut().try_request().is_none() {
             return;

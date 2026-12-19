@@ -11,7 +11,6 @@
 
 use gloo_timers::callback::Timeout;
 use leptos::prelude::*;
-use leptos_dom::helpers::request_animation_frame;
 
 use crate::app::chat::scroll::shell::{ChatScrollShellSignals, stick_pin, stick_unpin};
 use crate::app::session::ops::messages_scroller_has_non_collapsed_selection;
@@ -24,6 +23,8 @@ thread_local! {
     /// 合并成一次；失焦 / 隐藏时的换通道与兜底由 `frame_schedule` 负责，这里不再自己
     /// 维护去重标志 / 代次 / 哨兵。
     static FOLLOW_SNAP: FrameCoalescer = FrameCoalescer::new("follow_snap");
+    /// 滚顶 lane：与贴底分开（Home 与跟底是相反意图，不能合并进同一次）。
+    static SCROLL_TOP: FrameCoalescer = FrameCoalescer::new("scroll_top");
 }
 
 fn snap_to_bottom(shell: ChatScrollShellSignals) {
@@ -43,18 +44,6 @@ fn snap_to_bottom_if_following(shell: ChatScrollShellSignals) {
     }
 }
 
-/// 滚底：rAF 等布局完成；setTimeout 作 Tauri 失焦兜底。
-fn scroll_to_bottom(shell: ChatScrollShellSignals) {
-    request_animation_frame(move || {
-        snap_to_bottom_if_following(shell);
-        // Tauri/WebKitGTK 失焦时 rAF 可能不触发，setTimeout 兜底
-        Timeout::new(100, move || {
-            snap_to_bottom_if_following(shell);
-        })
-        .forget();
-    });
-}
-
 /// 延迟贴底：同帧多次调用合并为一次（通道与失焦自愈见 `frame_schedule`）。
 ///
 /// 任务幂等（`frame_schedule` 的 I5）：`snap_to_bottom_if_following` 每次都重查
@@ -63,26 +52,23 @@ fn schedule_follow_snap(shell: ChatScrollShellSignals) {
     FOLLOW_SNAP.with(|snap| snap.request(move || snap_to_bottom_if_following(shell)));
 }
 
+/// 滚顶（Home）：同帧多次触发合并一次，通道与失焦自愈见 `frame_schedule`。
+///
+/// 幂等：滚到 0 再滚一次还是 0。
 fn scroll_to_top(shell: ChatScrollShellSignals) {
-    request_animation_frame(move || {
-        if let Some(el) = shell.messages_scroller.get() {
-            el.set_scroll_top(0);
-        }
-        Timeout::new(50, move || {
-            if let Some(el) = shell.messages_scroller.get() {
+    SCROLL_TOP.with(|lane| {
+        lane.request(move || {
+            if let Some(el) = shell.messages_scroller.get_untracked() {
                 el.set_scroll_top(0);
             }
-        })
-        .forget();
+        });
     });
 }
 
 /// 用户发送 / End：进入 Pinned 并滚到底。
 ///
-/// setTimeout(0) + rAF + setTimeout(100) 三重确保：
-/// - setTimeout(0)：等 Leptos DOM 批处理完成后再 snap，避免提前读到旧 scrollHeight
-/// - rAF：布局完成后最终位置
-/// - setTimeout(100)：Tauri 失焦兜底
+/// setTimeout(0) 等 Leptos DOM 批处理完成后再 snap（避免提前读到旧 `scrollHeight`），
+/// 再经合帧 lane 补一次（通道 / 失焦自愈见 `frame_schedule`，不再自带 rAF + 兜底定时器）。
 pub(crate) fn engage_follow_and_scroll_bottom(shell: ChatScrollShellSignals) {
     stick_pin(shell);
     // setTimeout(0) 等 Leptos DOM 批处理完成后再 snap，
@@ -93,8 +79,7 @@ pub(crate) fn engage_follow_and_scroll_bottom(shell: ChatScrollShellSignals) {
         stick_pin(shell);
     })
     .forget();
-    // rAF + setTimeout 兜底
-    scroll_to_bottom(shell);
+    schedule_follow_snap(shell);
 }
 
 /// Home 键：关闭跟底并滚到顶。

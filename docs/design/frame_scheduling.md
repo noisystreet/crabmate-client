@@ -50,8 +50,21 @@ rAF 是**不保证活性**的原语：WebKitGTK 在失焦 / 遮挡 / 隐藏时�
 - `e2e/specs/raf-stall-repro.spec.ts`：可挂起的 rAF 替身模拟失焦，断言 I3（气泡照常出现）、
   I2（停摆期间不攒回调）、I4（恢复后不补跑）。
 
-## 后续（另一 PR）
+## 第二批（同系列另一 PR）
 
-- 读流让步从「每 meaningful 帧一次」改成时间片；隐藏时只更新状态不画。
-- 其余一次性 rAF 站点（菜单 anchor / prepend 补偿 / `scroll_to_top` / codemirror 量测）
-  迁到同一调度器（它们现在只受「失焦时动作延后」影响，不是滞留问题）。
+- **读流让步按时间片**（`api/chat_stream/body_reader.rs`）：从「每 meaningful 帧让一次」改成
+  预算 `YIELD_SLICE_BUDGET_MS` —— 让步次数与**实际耗时**成正比。成批到达的帧不再把读流钉死。
+- **隐藏期不画**：`FrameCoalescer::new_deferring_hidden`（transcript lane 用）在
+  `document.hidden()` 时不排任何通道，只挂起；`visibilitychange` 回来那一次全量补上。
+- **一次性 rAF 站点迁入**：`scroll_to_bottom` / `scroll_to_top`（`chat/scroll/follow.rs`）、
+  prepend 视口补偿（`chat/scroll/shell.rs`）。后者的快照**不捕获进闭包**（合帧要求请求等价），
+  走 `PREPEND_ANCHOR` 槽位，只认合并窗口里最早那份。
+- 迁移后 `e2e/specs/raf-stall-repro.spec.ts` 的停摆断言收紧到 `pendingCount() === 0`。
+
+## 明确不迁
+
+- 菜单 anchor（`agent_role_menu` / `session_mode_seg` / `permission_chip` 的那一帧重锚定）
+- `sidebar_nav/mode_actions.rs` 的双 rAF、`ide/codemirror.rs` 的 `after_animation_frame`
+
+它们的 **rAF 次数本身是语义**（「两帧后」/「等微任务刷完 DOM 再挂载」），且不累积回调；
+失焦时延后到聚焦是可接受的。迁进来会把语义改成「下一次 flush」，反而错。

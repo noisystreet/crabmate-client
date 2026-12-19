@@ -53,6 +53,8 @@ struct Inner {
     handles: RefCell<Handles>,
     /// 已排任务的闭包。合并期间只保留**先到**的那一份（任务幂等 ⇒ 等价，见 [`FrameCoalescer::request`]）。
     task: RefCell<Option<Task>>,
+    /// 隐藏（最小化 / 切走）期间**不排任何通道**：等 `visibilitychange` 回来再画一次。
+    defer_hidden: bool,
     stats: Stats,
 }
 
@@ -65,10 +67,23 @@ pub(crate) struct FrameCoalescer {
 impl FrameCoalescer {
     /// `lane` 只用于读数（`__CM_FRAME_STATS__` 的键）。
     pub(crate) fn new(lane: &'static str) -> Self {
+        Self::with_options(lane, false)
+    }
+
+    /// 隐藏期延后：窗口不可见时**不画**（只挂起），回到可见的那一次 `flush_now()` 全量补上。
+    ///
+    /// 适合「重画成本高、且隐藏时用户看不见」的工作流（transcript DOM 同步）。仍然保证
+    /// I3：`visibilitychange` 必然到来，来时把挂起补跑掉。
+    pub(crate) fn new_deferring_hidden(lane: &'static str) -> Self {
+        Self::with_options(lane, true)
+    }
+
+    fn with_options(lane: &'static str, defer_hidden: bool) -> Self {
         let inner = Rc::new(Inner {
             lane: RefCell::new(FrameLane::default()),
             handles: RefCell::default(),
             task: RefCell::new(None),
+            defer_hidden,
             stats: Stats::default(),
         });
         register_lane(lane, &inner);
@@ -92,6 +107,11 @@ impl FrameCoalescer {
             return;
         };
         *self.inner.task.borrow_mut() = Some(Box::new(task));
+        if self.inner.defer_hidden && document_hidden() {
+            // 隐藏期不画：挂起留到 `visibilitychange`（订阅里 `flush_now()`）。不再排 rAF ——
+            // 那只会留下一个永远不会（或很晚才）跑的回调。
+            return;
+        }
         if focused_and_visible() {
             self.arm_raf(generation);
         } else {
@@ -218,6 +238,13 @@ fn focused_and_visible() -> bool {
         return false;
     }
     document.has_focus().unwrap_or(true)
+}
+
+/// 窗口是否不可见（最小化 / 切走标签）。拿不到 document 按「可见」处理。
+fn document_hidden() -> bool {
+    web_sys::window()
+        .and_then(|window| window.document())
+        .is_some_and(|document| document.hidden())
 }
 
 #[cfg(debug_assertions)]

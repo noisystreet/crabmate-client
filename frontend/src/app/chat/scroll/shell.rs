@@ -13,11 +13,22 @@
 //! **Unpin 只来自用户意图**（向上滚轮 / 指针拖离底 / Home / 查找跳转）；末尾哨兵 IntersectionObserver **仅** re-pin。
 //! **不再**用 `scrollTop` 下降判上滑（内容重写夹低 scrollTop 会误 unpin）。
 
+use std::cell::Cell;
+
 use leptos::html::Div;
 use leptos::prelude::*;
-use leptos_dom::helpers::request_animation_frame;
 
 use crate::app::app_signals::ChatComposerSignals;
+use crate::frame_schedule::FrameCoalescer;
+
+thread_local! {
+    /// prepend 补偿的合帧 lane（#762）。它的请求必须**彼此等价**（只捕获 `self`）——
+    /// 逐次变化的快照走 [`PREPEND_ANCHOR`] 槽位，不塞进闭包（合帧会丢弃后到的闭包）。
+    static PREPEND_COMPENSATE: FrameCoalescer = FrameCoalescer::new("prepend_compensate");
+    /// 合并窗口里**最早**那次 prepend 的快照：两次 prepend 落进同一帧时 `scroll_height()`
+    /// 已含两次内容，以最早那份为锚点一次算清 delta（拿中间那份会少补一截）。
+    static PREPEND_ANCHOR: Cell<Option<PrependScrollSnapshot>> = const { Cell::new(None) };
+}
 
 /// 视为「在底部」、可 re-pin 的最大 gap（px）。
 pub(crate) const STICK_NEAR_BOTTOM_GAP_PX: i32 = 4;
@@ -58,14 +69,38 @@ impl ChatScrollShellSignals {
     }
 
     /// prepend 更早历史后保持视口锚点（避免列表跳动）。
+    ///
+    /// 经合帧 lane（`frame_schedule`）：失焦时不再把补偿推迟到聚焦（#762）。
+    /// 快照放进 [`PREPEND_ANCHOR`] 槽位而不是捕获进闭包 —— 合帧丢弃后到的闭包，所以闭包必须
+    /// 等价（`frame_schedule` I5）；槽位只认窗口里最早那份，合并多次 prepend 时它才是正确锚点。
     pub fn compensate_after_prepend(self, snap: PrependScrollSnapshot) {
-        request_animation_frame(move || {
-            if let Some(el) = self.messages_scroller.get() {
-                let delta = el.scroll_height().saturating_sub(snap.scroll_height_before);
-                el.set_scroll_top(snap.scroll_top_before.saturating_add(delta));
-            }
+        PREPEND_ANCHOR.with(|slot| {
+            slot.set(Some(prepend_anchor_next(slot.get(), snap)));
+        });
+        PREPEND_COMPENSATE.with(|lane| {
+            lane.request(move || {
+                let Some(snap) = PREPEND_ANCHOR.with(Cell::take) else {
+                    return;
+                };
+                if let Some(el) = self.messages_scroller.get_untracked() {
+                    let delta = el.scroll_height().saturating_sub(snap.scroll_height_before);
+                    el.set_scroll_top(snap.scroll_top_before.saturating_add(delta));
+                }
+            });
         });
     }
+}
+
+/// 合并窗口里的锚点：**最早**那份胜出（已有锚点就保持不动）。
+///
+/// 纯函数只为钉住这条策略：两次 prepend 落进同一帧时 `scroll_height()` 已含两段新增内容，
+/// 只有以**最早**那份为锚点才能把两段的 delta 一次算清；拿后到那份会少补一截（#762）。
+#[must_use]
+fn prepend_anchor_next(
+    current: Option<PrependScrollSnapshot>,
+    incoming: PrependScrollSnapshot,
+) -> PrependScrollSnapshot {
+    current.unwrap_or(incoming)
 }
 
 /// prepend 前一帧的 `scrollTop` / `scrollHeight`。
@@ -157,6 +192,23 @@ pub(crate) fn on_messages_stick_scroll_event(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// 合并窗口里锚点只认最早那份：后到的不得覆盖。
+    #[test]
+    fn the_first_prepend_anchor_wins_the_coalescing_window() {
+        let first = PrependScrollSnapshot {
+            scroll_top_before: 100,
+            scroll_height_before: 4_000,
+        };
+        let second = PrependScrollSnapshot {
+            scroll_top_before: 900,
+            scroll_height_before: 8_000,
+        };
+        assert_eq!(prepend_anchor_next(None, first).scroll_top_before, 100);
+        let kept = prepend_anchor_next(Some(first), second);
+        assert_eq!(kept.scroll_top_before, 100, "锚点必须保持最早那份");
+        assert_eq!(kept.scroll_height_before, 4_000);
+    }
 
     #[test]
     fn gap_and_near_bottom() {
