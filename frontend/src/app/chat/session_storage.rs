@@ -127,6 +127,16 @@ pub fn wire_web_ui_config_once_after_init(
 }
 
 /// 会话或活动 id 变化时写回 **`PUT /user-data/workspaces/current/sessions`**（防抖）。
+///
+/// **不订阅 `stream_overlay_revision`**（#752 B 的拍板）：流式期间每个 delta 都 bump 它，
+/// 而一次落盘要把整份会话表序列化成 JSON 再 PUT（O(总文本)），每停顿 >400ms 就来一次。
+/// 流式正文因此改由两条兜底：
+/// 1. `persist_chat_sessions_at_stream_end` —— `on_done` 的 keepalive PUT；
+/// 2. **结构变更**（会话增删改名、工具行提交、终态收口写回 `sessions`）仍会触发本 Effect，
+///    并把当时的 overlay 一并合并落盘（中止 / 出错两条终态都走这条路）。
+///
+/// 代价（已知、已拍板）：流式中途崩溃 / 被杀丢本轮正文（服务端 conversation 仍在，
+/// 重载走水合）。**别**为了“更保险”把 revision 订阅加回来 —— 先看 #752 的取舍记录。
 pub fn wire_persist_chat_sessions(
     initialized: RwSignal<bool>,
     chat: ChatSessionSignals,
@@ -135,7 +145,6 @@ pub fn wire_persist_chat_sessions(
     let sessions = chat.sessions;
     let active_id = chat.active_id;
     let stream_text_overlay = chat.stream_text_overlay;
-    let stream_overlay_revision = chat.stream_overlay_revision;
     let debounce_tick = StoredValue::new(Arc::new(AtomicU64::new(0)));
     Effect::new(move |_| {
         if !initialized.get() {
@@ -144,7 +153,6 @@ pub fn wire_persist_chat_sessions(
         // 只建立依赖、不要值：`get()` 会克隆整份会话表（全部消息正文），`.with` 不克隆（#741 ③）。
         sessions.with(|_| ());
         let _ = active_id.get();
-        let _ = stream_overlay_revision.get();
         let ctr = debounce_tick.get_value();
         let prev = ctr.fetch_add(1, Ordering::Relaxed);
         let tick = prev.wrapping_add(1);
