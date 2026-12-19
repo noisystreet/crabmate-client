@@ -79,6 +79,8 @@ On release: move `[Unreleased]` entries into a new version section and tag (e.g.
 
 - **CI installs tauri-cli from the upstream prebuilt binary, saving ~5 min per run.**
 
+- **CI runs every mock spec by exclusion; 21 previously skipped specs now run.**
+
 ### Changed
 
 - **Thinking blocks and tool rows now take the answer body's font size, not a smaller one.**

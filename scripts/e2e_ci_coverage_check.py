@@ -1,22 +1,20 @@
 #!/usr/bin/env python3
-"""E2E spec ↔ CI 覆盖一致性门禁。
+"""E2E spec ↔ CI 覆盖一致性门禁（**排除式**，见 #776）。
 
-判据三条（都是精确相等，没有白名单）：
+背景：此前 CI 的 spec 名单是 workflow 里**手写**的 39 行，加一个 spec 得回头改 yml，
+漏了就静默不跑 —— 曾有 21 个 spec 挂着「本机跑绿、尚未进 CI」而从不进 CI（也就从不变红）。
+现在选择权在 `e2e/playwright.config.ts`：`chromium` project 用 `testIgnore` 排除
+`real-llm-*`（要真模型密钥，按设计只本机），CI 只写 `--project=chromium`。
 
-1. `e2e/specs/*.spec.ts` 里每个 spec，要么出现在
-   `.github/workflows/e2e-playwright.yml` 的显式列表里，要么登记在
-   `scripts/e2e_ci_pending.txt` 并写明理由。`real-llm-*` 除外 —— 它们按设计
-   只在本机跑（需要 `API_KEY`），CI 不跑是对的。
-2. `scripts/e2e_ci_pending.txt` 的每条都必须：文件真实存在、当前**不在** CI 列表、
-   且带非空理由。登记了却不说明为什么，等于没有登记；已经在 CI 里还登记着，
-   说明这张表在撒谎。
-3. CI 列表里的每个路径都必须真实存在（拼错路径会让 CI 静默少跑一个文件）。
+判据四条（都是精确相等，无白名单）：
 
-为什么要这道门禁：CI 的 spec 列表是按「Victauri 批次迁入」逐次**手写**的
-（workflow 的 git 历史可见），新增 spec 没人回头补，于是仓库里躺着 25 个
-从不进 CI 的 spec —— 其中 `mock-workspace-git-badge` 还被
-`docs/design/client_capability_matrix.md` 当作「DOM 层守卫」写进文档。
-文件存在 ≠ 有守卫：不进 CI 的 spec 在合并前不会变红。
+1. CI（`e2e-playwright.yml`）的**非注释行**里不得再出现 `specs/<x>.spec.ts` ——
+   手写名单一旦回来，本门禁就失去意义。
+2. CI 的 Playwright 命令必须带 `--project=chromium`（排除式选择的入口）。
+3. `e2e/playwright.config.ts` 必须：`chromium` project 带 `testIgnore: /real-llm-…/`，
+   且存在 `real-llm` project 带 `testMatch: /real-llm-…/` —— 否则「排除了谁」无从判断。
+4. `scripts/e2e_ci_pending.txt` 不得再登记任何 spec：该表已随 #776 删除，
+   文件回来且有条目即失败（防止「待纳入 CI」的口子悄悄复生）。
 """
 
 from __future__ import annotations
@@ -27,91 +25,84 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 WORKFLOW = ROOT / ".github" / "workflows" / "e2e-playwright.yml"
-SPECS_DIR = ROOT / "e2e" / "specs"
+CONFIG = ROOT / "e2e" / "playwright.config.ts"
 PENDING = ROOT / "scripts" / "e2e_ci_pending.txt"
+SPECS_DIR = ROOT / "e2e" / "specs"
 
-CI_RE = re.compile(r"specs/([A-Za-z0-9_.-]+\.spec\.ts)")
-PENDING_RE = re.compile(r"^([A-Za-z0-9_.-]+\.spec\.ts)\s*#\s*(\S.*)$")
-
-# 只本机跑（需要真实模型密钥），CI 不跑且**不**要求登记。
 LOCAL_ONLY_PREFIX = "real-llm-"
+SPEC_REF_RE = re.compile(r"specs/[A-Za-z0-9_.\-]+\.spec\.ts")
+# 配置里的两处判据（对源码文本做正则，不做 TS 解析）。
+CHROMIUM_IGNORE_RE = re.compile(
+    r'name:\s*"chromium"[\s\S]{0,400}?testIgnore:\s*/[^/]*real-llm-[^/]*/'
+)
+REAL_LLM_PROJECT_RE = re.compile(
+    r'name:\s*"real-llm"[\s\S]{0,400}?testMatch:\s*/[^/]*real-llm-[^/]*/'
+)
 
 
-def ci_specs() -> set[str]:
-    """workflow 里显式列出的 spec 文件名（跳过注释行）。"""
-    names: set[str] = set()
-    for raw in WORKFLOW.read_text(encoding="utf-8").splitlines():
-        if raw.lstrip().startswith("#"):
-            continue
-        for m in CI_RE.finditer(raw):
-            names.add(m.group(1))
-    return names
+def ci_non_comment_lines() -> list[str]:
+    return [
+        raw
+        for raw in WORKFLOW.read_text(encoding="utf-8").splitlines()
+        if not raw.lstrip().startswith("#")
+    ]
 
 
-def pending_entries() -> list[tuple[str, str, int]]:
-    """(文件名, 理由, 行号)；格式不合法直接失败。"""
-    entries: list[tuple[str, str, int]] = []
+def pending_entries() -> list[tuple[str, int]]:
+    if not PENDING.exists():
+        return []
+    out: list[tuple[str, int]] = []
     for lineno, raw in enumerate(PENDING.read_text(encoding="utf-8").splitlines(), 1):
         line = raw.strip()
         if not line or line.startswith("#"):
             continue
-        m = PENDING_RE.match(line)
-        if not m:
-            raise SystemExit(
-                f"错误: {PENDING.relative_to(ROOT)}:{lineno} 格式不合法（应为 "
-                f"`<name>.spec.ts  # <理由>`）：{line}"
-            )
-        entries.append((m.group(1), m.group(2).strip(), lineno))
-    return entries
+        out.append((line.split()[0], lineno))
+    return out
 
 
 def main() -> int:
     problems: list[str] = []
 
-    on_disk = {p.name for p in SPECS_DIR.glob("*.spec.ts")}
-    in_ci = ci_specs()
-    pending = pending_entries()
-    pending_names = {name for name, _, _ in pending}
-
-    # 判据 3：CI 列表不得指向不存在的文件。
-    for name in sorted(in_ci - on_disk):
+    # 判据 1 + 2
+    for lineno, raw in enumerate(
+        WORKFLOW.read_text(encoding="utf-8").splitlines(), 1
+    ):
+        if raw.lstrip().startswith("#"):
+            continue
+        for m in SPEC_REF_RE.finditer(raw):
+            problems.append(
+                f".github/workflows/e2e-playwright.yml:{lineno} 又出现了手写 spec 名单 "
+                f"`{m.group(0)}`（选择权应留在 e2e/playwright.config.ts 的排除式里）"
+            )
+    ci_text = "\n".join(ci_non_comment_lines())
+    if "--project=chromium" not in ci_text:
         problems.append(
-            f"CI 列表里的 `specs/{name}` 不存在（路径拼错会让 CI 静默少跑一个文件）"
+            "CI 的 Playwright 命令里没有 `--project=chromium`"
+            "（排除式选择的入口；没有它就跑不到 chromium project 的 testIgnore）"
         )
 
-    # 判据 1：磁盘上的每个 spec 都要有归属。
-    for name in sorted(on_disk):
-        if name.startswith(LOCAL_ONLY_PREFIX):
-            continue
-        if name in in_ci:
-            continue
-        if name in pending_names:
-            continue
+    # 判据 3
+    cfg = CONFIG.read_text(encoding="utf-8")
+    if not CHROMIUM_IGNORE_RE.search(cfg):
         problems.append(
-            f"`e2e/specs/{name}` 既不在 CI 列表里，也没登记到 "
-            f"scripts/e2e_ci_pending.txt（不进 CI 的 spec 在合并前不会变红）"
+            "e2e/playwright.config.ts 的 `chromium` project 缺 "
+            "`testIgnore: /…real-llm-…/`（排除式的前提）"
+        )
+    if not REAL_LLM_PROJECT_RE.search(cfg):
+        problems.append(
+            "e2e/playwright.config.ts 缺带 `testMatch: /…real-llm-…/` 的 "
+            "`real-llm` project（真模型用例的落点）"
         )
 
-    # 判据 2：登记表的每条都要有效。
-    for name, reason, lineno in pending:
-        if name not in on_disk:
-            problems.append(
-                f"scripts/e2e_ci_pending.txt:{lineno} 登记的 `{name}` 不存在（陈旧条目）"
-            )
-        if name in in_ci:
-            problems.append(
-                f"scripts/e2e_ci_pending.txt:{lineno} 的 `{name}` 已经在 CI 列表里"
-                f"（陈旧条目，应删除）"
-            )
-        if not reason:
-            problems.append(
-                f"scripts/e2e_ci_pending.txt:{lineno} 的 `{name}` 没有理由"
-            )
-        if name.startswith(LOCAL_ONLY_PREFIX):
-            problems.append(
-                f"scripts/e2e_ci_pending.txt:{lineno} 不该登记 `{name}`"
-                f"（`real-llm-*` 按设计只本机跑）"
-            )
+    # 判据 4
+    for name, lineno in pending_entries():
+        problems.append(
+            f"scripts/e2e_ci_pending.txt:{lineno} 又登记了 `{name}`"
+            "（排除式之后没有「待纳入 CI」这回事，应删除）"
+        )
+
+    on_disk = sorted(p.name for p in SPECS_DIR.glob("*.spec.ts"))
+    real_llm = [n for n in on_disk if n.startswith(LOCAL_ONLY_PREFIX)]
 
     if problems:
         print("E2E CI 覆盖门禁失败：", file=sys.stderr)
@@ -120,9 +111,8 @@ def main() -> int:
         return 1
 
     print(
-        f"e2e-ci-coverage: {len(in_ci)} 个 spec 在 CI，"
-        f"{len(pending)} 个登记待纳入，"
-        f"{sum(1 for n in on_disk if n.startswith(LOCAL_ONLY_PREFIX))} 个 real-llm 只本机跑"
+        f"e2e-ci-coverage: 排除式生效 —— CI 跑 {len(on_disk) - len(real_llm)} 个 spec"
+        f"（磁盘共 {len(on_disk)}，其中 {len(real_llm)} 个 real-llm-* 只本机）"
     )
     return 0
 

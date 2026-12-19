@@ -246,39 +246,15 @@ REAL_LLM_E2E=1 npx playwright test specs/real-llm-three-turn-scroll.spec.ts
 
 ## CI 集成
 
-GitHub Actions：本仓 `.github/workflows/e2e-playwright.yml`（PR → `main`；checkout Server 编纯 API `serve` + 本仓编 `crabmate-web` 回环托管 UI）。当前跑布局回归基线（流中采样）+ overlay：
+GitHub Actions：本仓 `.github/workflows/e2e-playwright.yml`（PR → `main`；checkout Server 编纯 API `serve` + 本仓编 `crabmate-web` 回环托管 UI）。
 
-- `specs/mock-overlay-timing.spec.ts`
-- `specs/mock-mid-process-commentary-duplicate.spec.ts`
-- `specs/mock-commentary-before-tool-order.spec.ts`
-- `specs/mock-empty-assistant-shell.spec.ts`
-- `specs/mock-real-tool-bubble-vanish.spec.ts`
-- `specs/mock-tool-call-scenarios.spec.ts`
-- `specs/mock-tool-only-turn-no-empty-diagnostic.spec.ts`
-- `specs/mock-approval-scenarios.spec.ts`
-- `specs/mock-multi-turn.spec.ts`
-- `specs/mock-storage-consistency.spec.ts`
-- `specs/mock-v2-multi-turn-boundaries.spec.ts`
-- `specs/mock-mobile-shell.spec.ts`
-- `specs/mock-hydrate-parse-failed.spec.ts`
-- `specs/mock-status-bar.spec.ts`（由 Victauri 迁入，#152）
-- `specs/mock-visible-messages.spec.ts`（由 Victauri 迁入，#152）
-- `specs/mock-prefs-theme.spec.ts`（由 Victauri 迁入，#152）
-- `specs/mock-session-crud.spec.ts`（由 Victauri 迁入，#152）
-- `specs/mock-settings-page.spec.ts`（由 Victauri 迁入，#152）
-- `specs/mock-keyboard-scroll.spec.ts`（由 Victauri 迁入，#152）
-- `specs/mock-sse-control.spec.ts`（由 Victauri 迁入，#152）
-- `specs/mock-ui-layout.spec.ts`（由 Victauri 迁入，#152）
-- `specs/mock-user-data-api.spec.ts`（由 Victauri 迁入，#152）
-- `specs/mock-turn-layout.spec.ts`（由 Victauri 迁入，#152）
-- `specs/mock-side-toolbar.spec.ts`（由 Victauri 迁入，#152）
-- `specs/mock-scroll-send.spec.ts`（由 Victauri 迁入，#152）
-- `specs/mock-conversation-pagination.spec.ts`（由 Victauri 迁入，#548；分页响应走 `page.route` mock，不需要 `CM_E2E_FIXTURES`）
-- `specs/mock-settings-model-registry.spec.ts`（由 Victauri 迁入，#548；新增模型预设 → 列表行 → 服务端 `saved_models` 不含明文密钥）
-- `specs/mock-last-round-thinking.spec.ts`（#715：收尾后末轮思考仍在思考段里、且落盘 `reasoning_text` 含它）
-- `specs/mock-stream-persist.spec.ts`（#752 B：流式中不整表落盘，收尾 / 出错各落一次）
-- `specs/mock-changelist-files.spec.ts`（#320：变更集弹窗的分区 / 点路径关弹窗进 IDE / 已删除不给链接 —— DOM 层守卫）
-- `specs/mock-tool-diff-hunk.spec.ts`（#323：工具卡 diff 逐行着色 + 超 40 行进原生 `<details>` 默认折叠）
+**CI 跑哪些 spec 由 `e2e/playwright.config.ts` 决定（排除式）**：`chromium` project =
+除 `real-llm-*` 以外的**全部** spec，CI 只写 `npx playwright test --project=chromium`。
+workflow 里**不**再维护名单 —— 手写名单曾漏掉 21 个「本机跑绿」的 spec（#776）。
+`real-llm-*`（要真实模型密钥）只本机：`npx playwright test --project=real-llm`。
+
+门禁 `scripts/check-e2e-ci-coverage.sh` 反过来盯三件事：排除式还在（`--project=chromium`
++ `testIgnore`）、手写名单没有回来、`scripts/e2e_ci_pending.txt` 没有被重新登记。
 
 本地全量 mock：`make frontend` 后 `./scripts/e2e-playwright.sh`（自动起纯 API serve + `crabmate-web`；或手动起两者后 `cd e2e && CRABMATE_API_BASE=http://127.0.0.1:8080 no_proxy=127.0.0.1,localhost npx playwright test`）。
 
