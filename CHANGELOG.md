@@ -15,6 +15,8 @@ On release: move `[Unreleased]` entries into a new version section and tag (e.g.
 
 - **Status bar: tabular digits, aligned labels, borderless read-only chips.**
 
+- **Stream errors now carry the HTTP status, conversation id and UTC time.**
+
 - **Status bar menu chips (perm / role / mode) share one dropdown look with a chevron.**
 
 - **The conversation chip leads with the usage share; tokens become a subtitle.**

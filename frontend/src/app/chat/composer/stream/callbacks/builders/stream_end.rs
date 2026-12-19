@@ -125,7 +125,11 @@ pub(in super::super) fn chat_stream_on_error_builder(
         stream_ctx.chat.clear_stream_resume_handles();
         let mid = stream_ctx.scratch.clone_assistant_id();
         let loc = stream_ctx.locale.get_untracked();
-        let friendly = build_stream_error_with_suggestion(&msg, loc);
+        // 排查尾巴：SSE error 事件没有 status；HTTP 路径已在 api 层拼过，这里只补缺。
+        let mut raw = msg;
+        let conv = stream_ctx.bound_session_server_conversation_id();
+        crate::api::error_diag::append_ui_error_diag(&mut raw, conv.as_deref());
+        let friendly = build_stream_error_with_suggestion(&raw, loc);
         stream_ctx.update_bound_session(|s| {
             let sid = stream_ctx.bound_stream_session_id.as_str();
             if let Some(idx) = s.messages.iter().position(|m| m.id == mid.as_str()) {

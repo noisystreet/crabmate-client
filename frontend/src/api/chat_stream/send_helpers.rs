@@ -4,6 +4,7 @@ use web_sys::Response;
 
 use crabmate::cm_sse_protocol::StreamEndReason;
 
+use crate::api::error_diag;
 use crate::i18n::Locale;
 
 use super::{
@@ -34,32 +35,50 @@ pub(super) fn chat_stream_fetch_retry_exhausted(
     attempt >= max_attempts
 }
 
+/// `/chat/stream` 非 2xx 的错误文案：`message (CODE) [request_id=…] [http=…] [conv=…] [at=…]`。
+///
+/// 尾三项是排查用的（见 [`error_diag`]）：serve 日志不带 request_id，能与日志对上的
+/// 只有发生时刻；`conv` 指明去查哪个会话；`http` 区分「409 直接被拒」与「流内 SSE
+/// error」两条路径（后者 200，走 `on_error` 闭包，那里没有 status）。
 pub(super) async fn chat_stream_http_error_message(
     resp: &Response,
     loc: Locale,
+    conversation_id: Option<&str>,
 ) -> Result<String, String> {
-    let msg = http_request::chat_stream_read_error_body(resp, loc).await?;
-    if let Ok(v) = serde_json::from_str::<serde_json::Value>(&msg) {
-        let text = v
-            .get("message")
-            .or_else(|| v.get("error"))
-            .and_then(|x| x.as_str())
-            .map(str::trim)
-            .filter(|s| !s.is_empty());
-        if let Some(m) = text {
-            let code = v.get("code").and_then(|x| x.as_str());
-            let request_id = v.get("request_id").and_then(|x| x.as_str());
-            let mut out = m.to_string();
-            if let Some(c) = code.map(str::trim).filter(|s| !s.is_empty()) {
-                out.push_str(&format!(" ({c})"));
-            }
-            if let Some(r) = request_id.map(str::trim).filter(|s| !s.is_empty()) {
-                out.push_str(&format!(" [request_id={r}]"));
-            }
-            return Ok(out);
-        }
+    let status = resp.status();
+    let body = http_request::chat_stream_read_error_body(resp, loc).await?;
+    let mut out = serde_json::from_str::<serde_json::Value>(&body)
+        .ok()
+        .and_then(|v| chat_stream_error_headline(&v))
+        .unwrap_or(body);
+    error_diag::append_error_diag(
+        &mut out,
+        Some(status),
+        conversation_id,
+        &error_diag::now_utc_second_iso(),
+    );
+    Ok(out)
+}
+
+/// 错误体 → `message (CODE) [request_id=…]`；认不出 `message` / `error` 就返回 `None`
+/// （调用方回退成原始 body）。
+fn chat_stream_error_headline(v: &serde_json::Value) -> Option<String> {
+    let text = str_field(v, "message").or_else(|| str_field(v, "error"))?;
+    let mut out = text.to_string();
+    if let Some(c) = str_field(v, "code") {
+        out.push_str(&format!(" ({c})"));
     }
-    Ok(msg)
+    if let Some(r) = str_field(v, "request_id") {
+        out.push_str(&format!(" [request_id={r}]"));
+    }
+    Some(out)
+}
+
+fn str_field<'a>(v: &'a serde_json::Value, key: &str) -> Option<&'a str> {
+    v.get(key)
+        .and_then(|x| x.as_str())
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
 }
 
 pub(super) enum ChatStreamConsumeOutcome {
@@ -121,13 +140,14 @@ pub(super) async fn run_chat_stream_http_round(
     signal: &web_sys::AbortSignal,
     last_event_id: &mut u64,
     loc: Locale,
+    conversation_id: Option<&str>,
 ) -> Result<ChatStreamRoundOutcome, String> {
     http_request::apply_chat_stream_response_headers(&resp, cbs, stream_resume_job_id);
     if resp.status() == 410 {
         return Err(crate::i18n::api_err_stream_gone(loc).to_string());
     }
     if !resp.ok() {
-        return Err(chat_stream_http_error_message(&resp, loc).await?);
+        return Err(chat_stream_http_error_message(&resp, loc, conversation_id).await?);
     }
     match consume_chat_stream_body_phase(
         resp,

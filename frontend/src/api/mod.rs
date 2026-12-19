@@ -10,6 +10,7 @@ pub(crate) mod client_llm_cache;
 pub(crate) mod client_llm_storage;
 mod connect_handoff;
 pub(crate) mod connection_scope;
+pub(crate) mod error_diag;
 mod github_oauth;
 pub(crate) mod github_secrets_local;
 mod http;

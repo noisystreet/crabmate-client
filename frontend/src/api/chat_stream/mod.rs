@@ -168,6 +168,7 @@ async fn chat_stream_one_attempt(
     ctx: &mut ChatStreamAttemptCtx<'_>,
     body_parts: http_request::ChatStreamPostBodyParts<'_>,
 ) -> Result<ChatStreamAttemptControl, String> {
+    let conversation_id = body_parts.conversation_id.clone();
     let body = http_request::build_chat_stream_post_body(body_parts)?;
     let body_json = serde_json::to_string(&body).map_err(|e| e.to_string())?;
     let req =
@@ -185,6 +186,7 @@ async fn chat_stream_one_attempt(
         ctx.signal,
         ctx.last_event_id,
         ctx.loc,
+        conversation_id.as_deref(),
     )
     .await?
     {
