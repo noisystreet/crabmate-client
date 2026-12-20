@@ -507,6 +507,7 @@ pub(crate) fn NavRailConnections(
 #[path = "lanes.rs"]
 mod lanes;
 use lanes::LaneRailGroup;
+mod lane_menu;
 
 #[path = "other_windows.rs"]
 mod other_windows;

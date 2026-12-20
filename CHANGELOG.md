@@ -13,6 +13,8 @@ On release: move `[Unreleased]` entries into a new version section and tag (e.g.
 
 ### Added
 
+- **Right-click a lane row to disconnect it; the status bar says which lane went.**
+
 - **Status bar: tabular digits, aligned labels, borderless read-only chips.**
 
 - **Stream errors now carry the HTTP status, conversation id and UTC time.**

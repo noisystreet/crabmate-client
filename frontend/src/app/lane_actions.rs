@@ -42,6 +42,9 @@ type LaneRailSignals = (
 /// 点左栏某一行时切过去。
 type SwitchToAction = Rc<dyn Fn(usize)>;
 
+/// 断开某条 lane（右键「断开连接」）。
+type DetachLaneAction = Rc<dyn Fn(usize)>;
+
 thread_local! {
     /// 本窗口的「新建 lane」动作；由 `App` 挂载时注册一次。
     static NEW_LANE: RefCell<Option<NewLaneAction>> = const { RefCell::new(None) };
@@ -49,6 +52,8 @@ thread_local! {
     static RAIL: RefCell<Option<LaneRailSignals>> = const { RefCell::new(None) };
     /// 点左栏某一行时切过去。
     static SWITCH_TO: RefCell<Option<SwitchToAction>> = const { RefCell::new(None) };
+    /// 断开某条 lane；由 `App` 挂载时注册一次。
+    static DETACH_LANE: RefCell<Option<DetachLaneAction>> = const { RefCell::new(None) };
 }
 
 /// 注册本窗口的「新建 lane」动作（`App` 调一次）。
@@ -86,6 +91,22 @@ pub(crate) fn rail() -> Option<LaneRailSignals> {
 /// 切到第 `index` 条 lane（未注册时静默返回）。
 pub(crate) fn switch_to(index: usize) {
     let action = SWITCH_TO.with(|cell| cell.borrow().clone());
+    if let Some(action) = action {
+        action(index);
+    }
+}
+
+/// 注册「断开一条 lane」的动作（`App` 调一次）。
+pub(crate) fn register_detach_lane(action: DetachLaneAction) {
+    DETACH_LANE.with(|cell| *cell.borrow_mut() = Some(action));
+}
+
+/// 断开第 `index` 条 lane（未注册时静默返回）。
+///
+/// 真正的收口（中止在途回合 / 摘容器 / 指针修位 / 卸载句柄）在 `LaneSet::detach_lane`，
+/// 那句「已断开 …」的提示也在那里写 —— 这里只是一层零捕获的入口。
+pub(crate) fn detach_lane(index: usize) {
+    let action = DETACH_LANE.with(|cell| cell.borrow().clone());
     if let Some(action) = action {
         action(index);
     }

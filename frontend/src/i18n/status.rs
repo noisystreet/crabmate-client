@@ -101,6 +101,32 @@ pub fn lane_rail_title(l: Locale) -> &'static str {
     }
 }
 
+/// lane 行右键菜单里的「断开连接」。
+///
+/// 与 TUI 的 `/lane detach` 同一个动作：**只摘本窗口这条连接**，serve 进程与 ctl 声明都不动。
+pub fn lane_ctx_disconnect(l: Locale) -> &'static str {
+    match l {
+        Locale::ZhHans => "断开连接",
+        Locale::En => "Disconnect",
+    }
+}
+
+/// 断开一条 lane 之后的那句提示（窗口级 `notice`，在状态栏停几秒）。
+pub fn lane_detached_notice(l: Locale, name: &str) -> String {
+    match l {
+        Locale::ZhHans => format!("已断开「{name}」"),
+        Locale::En => format!("Disconnected {name}"),
+    }
+}
+
+/// 只剩一条 lane 时不许断 —— 与 TUI `/lane detach` 同一句口径（「这是唯一的连接，不能摘掉」）。
+pub fn lane_detach_last_lane(l: Locale) -> &'static str {
+    match l {
+        Locale::ZhHans => "这是唯一的连接，不能断开",
+        Locale::En => "This is the only connection; it can't be disconnected",
+    }
+}
+
 /// 左栏「其它窗口」分组：只有壳侧还挂着别的 Desktop 窗口时才出现（单窗口多 lane 的常态下没有）。
 pub fn other_windows_label(l: Locale) -> &'static str {
     match l {

@@ -39,6 +39,22 @@ impl LaneSlots {
         slots[index] = Some(el);
     }
 
+    /// 只在第 `index` 格**还空着**时登记（`App` 那条 Effect 用）。
+    ///
+    /// 不能无条件 `set_slot(0, …)`：lane 0 可能已经被「断开连接」摘掉 —— 那时它的 slot 已从本
+    /// vec 里移除、后面几条前移，再写回去就会把**活着的那条**顶出 vec（此后 `apply_active`
+    /// 管不到它 → 两条 lane 同时可见）。`lane0_slot` 这个 NodeRef 在元素被摘掉之后仍是
+    /// `Some`，所以只能靠本 vec 判「还该不该登记」。
+    pub(crate) fn set_slot_if_absent(&self, index: usize, el: web_sys::HtmlElement) {
+        let mut slots = self.slots.borrow_mut();
+        if slots.len() <= index {
+            slots.resize_with(index + 1, || None);
+        }
+        if slots[index].is_none() {
+            slots[index] = Some(el);
+        }
+    }
+
     /// 只改 class：`lane-slot--active` 挂到当前前台那一条上，其余保持隐藏。
     ///
     /// 这是 S3 的全部「切换」动作 —— 没有任何重建、没有重新 request。
@@ -70,5 +86,32 @@ impl LaneSlots {
         let el: web_sys::HtmlElement = slot.unchecked_into();
         self.set_slot(index, el.clone());
         Some(el)
+    }
+
+    /// 摘掉第 `index` 条 lane 的 slot（断开连接时；与 `LaneSet::detach_lane` 同一个 index）。
+    ///
+    /// 三件事：把那个 `div` 从 DOM 里摘掉、从本 vec 里移除、把后面几条的 `data-lane`
+    /// 重新编号 —— 那个属性写着「第几条 lane」，不重编号就和 `lanes` 的下标对不上了。
+    ///
+    /// 本方法的调用方随后要再调 [`Self::apply_active`]：`slots` 的 vec 已经移位，而
+    /// `lane-slot--active` 还是按旧下标挂着的。
+    pub(crate) fn remove_slot(&self, index: usize) {
+        let removed = {
+            let mut slots = self.slots.borrow_mut();
+            if index < slots.len() {
+                slots.remove(index)
+            } else {
+                None
+            }
+        };
+        if let Some(el) = removed {
+            el.remove();
+        }
+        let slots = self.slots.borrow();
+        for (i, slot) in slots.iter().enumerate() {
+            if let Some(el) = slot {
+                let _ = el.set_attribute("data-lane", &i.to_string());
+            }
+        }
     }
 }
