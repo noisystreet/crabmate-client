@@ -11,7 +11,7 @@
  *     npx playwright test specs/real-llm-bubble-layout.spec.ts
  */
 
-import { test, expect } from "@playwright/test";
+import { test, expect } from "../fixtures/diagnostics";
 import * as fs from "fs";
 import * as path from "path";
 import {

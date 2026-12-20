@@ -8,7 +8,7 @@
  *
  * 选择器走默认主列 TUI transcript（与 Tauri 同源），不用旧气泡 chat-message-row。
  */
-import { expect, test } from "@playwright/test";
+import { test, expect } from "../fixtures/diagnostics";
 import { seedSession, sendMessage } from "../fixtures/helpers";
 
 const STREAM_CHUNK_DELAY_MS = 280;

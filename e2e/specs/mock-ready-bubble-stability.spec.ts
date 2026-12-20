@@ -2,7 +2,7 @@
  * TUI 主列：已定稿 assistant 段在后续工具/流式过程中不得消失或改文。
  * （旧版依赖 chat-message-row；默认主列已是 chat-tui-transcript。）
  */
-import { expect, test } from "@playwright/test";
+import { test, expect } from "../fixtures/diagnostics";
 import { seedSession, sendMessage } from "../fixtures/helpers";
 
 const STREAM_CHUNK_DELAY_MS = 350;

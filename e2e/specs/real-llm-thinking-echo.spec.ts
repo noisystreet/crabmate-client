@@ -22,7 +22,7 @@
  *     npx playwright test specs/real-llm-thinking-echo.spec.ts
  */
 
-import { test, expect } from "@playwright/test";
+import { test, expect } from "../fixtures/diagnostics";
 import {
   apiUrl,
   ensureRealLlmModelCredential,

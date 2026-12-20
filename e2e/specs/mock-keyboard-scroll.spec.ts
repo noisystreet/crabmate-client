@@ -5,7 +5,7 @@
  * 原用例靠 `eval_js` 轮询 `scrollTop` 与注入 SSE 存根，都是页面行为。
  */
 
-import { test, expect } from "@playwright/test";
+import { test, expect } from "../fixtures/diagnostics";
 import type { Page } from "@playwright/test";
 import {
   seedSession,

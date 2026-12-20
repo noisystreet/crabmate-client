@@ -17,7 +17,7 @@
  *   - 而期待：用户行 + 4 个独立助手气泡 = 5 行
  */
 
-import { test, expect } from "@playwright/test";
+import { test, expect } from "../fixtures/diagnostics";
 import {
   apiUrl,
   homeUrlWithOptionalWebBearer,

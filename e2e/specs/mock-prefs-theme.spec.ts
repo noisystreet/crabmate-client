@@ -6,7 +6,7 @@
  * `.side-column` 宽度 —— 纯页面行为，不需要壳。
  */
 
-import { test, expect } from "@playwright/test";
+import { test, expect } from "../fixtures/diagnostics";
 import { seedSession } from "../fixtures/helpers";
 
 test("prefs 里的 dark 主题在加载后落到 data-theme", async ({ page }) => {

@@ -24,7 +24,7 @@
  * 运行：
  *   ./scripts/e2e-playwright.sh specs/mock-tool-only-turn-no-empty-diagnostic.spec.ts
  */
-import { expect, test } from "@playwright/test";
+import { test, expect } from "../fixtures/diagnostics";
 import { installMockSse, seedSession, sendMessage } from "../fixtures/helpers";
 
 const CONV_ID = "e2e-tool-only-turn-no-empty-diagnostic";

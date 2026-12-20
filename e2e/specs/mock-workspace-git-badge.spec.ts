@@ -19,7 +19,8 @@
  *   cd e2e && npx playwright test specs/mock-workspace-git-badge.spec.ts
  */
 
-import { test, expect, type Page, type Route } from "@playwright/test";
+import { test, expect } from "../fixtures/diagnostics";
+import type { Page, Route } from "@playwright/test";
 
 import { seedSession } from "../fixtures/helpers";
 

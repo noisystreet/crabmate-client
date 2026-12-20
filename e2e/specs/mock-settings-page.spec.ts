@@ -12,7 +12,7 @@
  * 弱存储并弹显式警告，键名单一来源由 `scripts/check-storage-scope.sh` 守住。
  */
 
-import { test, expect } from "@playwright/test";
+import { test, expect } from "../fixtures/diagnostics";
 import type { Page } from "@playwright/test";
 import {
   apiUrl,

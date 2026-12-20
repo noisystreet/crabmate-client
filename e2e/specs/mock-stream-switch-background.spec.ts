@@ -11,7 +11,8 @@
  *   cd e2e && npx playwright test specs/mock-stream-switch-background.spec.ts
  */
 
-import { test, expect, Page } from "@playwright/test";
+import { test, expect } from "../fixtures/diagnostics";
+import { Page } from "@playwright/test";
 import {
   apiUrl,
   applyWebApiBearerHeaders,

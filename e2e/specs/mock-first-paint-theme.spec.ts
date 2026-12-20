@@ -25,7 +25,8 @@
  *   cd e2e && npx playwright test specs/mock-first-paint-theme.spec.ts
  */
 
-import { test, expect, type Page } from "@playwright/test";
+import { test, expect } from "../fixtures/diagnostics";
+import type { Page } from "@playwright/test";
 
 import { readComputed } from "../fixtures/style";
 

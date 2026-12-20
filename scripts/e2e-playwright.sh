@@ -18,6 +18,7 @@
 #   CM_WEB_STATIC_DIR      UI dist（默认本仓 frontend/dist；经 --root 传给 crabmate-web）
 #   CM_E2E_BUILD_FRONTEND  为 1 且 dist 缺失时执行 make frontend
 #   E2E_DIR                Playwright 目录（默认 e2e/）
+#   E2E_LOG_DIR            serve / crabmate-web 日志目录（默认 e2e-logs/；失败时打印尾部）
 #
 # 鉴权隔离：serve 在 TOML/env 未设置 bearer 时会回读系统钥匙串（与桌面端同源），
 # 导致本机钥匙串残留 token 时 E2E 稳定 401。因此默认生成一次性
@@ -35,9 +36,18 @@ PORT="${CRABMATE_PORT:-8080}"
 WEB_PORT="${CRABMATE_WEB_PORT:-4173}"
 API_BASE="http://127.0.0.1:${PORT}"
 E2E_DIR="${E2E_DIR:-$ROOT/e2e}"
+LOG_DIR="${E2E_LOG_DIR:-$ROOT/e2e-logs}"
+SERVE_LOG="$LOG_DIR/serve.log"
+WEB_LOG="$LOG_DIR/crabmate-web.log"
 BACKEND_PID=""
 WEB_PID=""
 EXIT_CODE=0
+
+# 失败取证（#776）：serve / crabmate-web 的输出落盘，别只留在终端上一闪而过。
+mkdir -p "$LOG_DIR"
+: > "$SERVE_LOG"
+: > "$WEB_LOG"
+echo ">>> 日志: $SERVE_LOG · $WEB_LOG"
 
 resolve_server_dir() {
   if [[ -n "${CRABMATE_SERVER_DIR:-}" ]]; then
@@ -72,6 +82,14 @@ if [[ ! -f "${CM_WEB_STATIC_DIR}/index.html" ]]; then
 fi
 echo ">>> UI dist: ${CM_WEB_STATIC_DIR}"
 
+dump_logs() {
+  echo "!!! serve / crabmate-web 日志尾部（完整见 $LOG_DIR）:"
+  for f in "$SERVE_LOG" "$WEB_LOG"; do
+    echo "----- $f (tail 40) -----"
+    tail -n 40 "$f" 2>/dev/null || echo "(无此文件)"
+  done
+}
+
 cleanup() {
   if [[ -n "$WEB_PID" ]]; then
     echo ""
@@ -86,7 +104,17 @@ cleanup() {
     echo ">>> 后端已停止"
   fi
 }
-trap cleanup EXIT
+on_exit() {
+  local rc=$?
+  if [[ $rc -ne 0 ]] && [[ -s "$SERVE_LOG" || -s "$WEB_LOG" ]]; then
+    # 任何非零退出（起不来 / 端口占用 / 测试失败）都打日志尾部：serve 的输出已重定向，
+    # 不主动打印就等于消失了（#776）。
+    dump_logs
+  fi
+  cleanup
+  exit $rc
+}
+trap on_exit EXIT
 
 if command -v lsof &>/dev/null; then
   for p in "$PORT" "$WEB_PORT"; do
@@ -111,13 +139,13 @@ start_backend() {
   local serve_args=(serve --port "$PORT")
   if [[ -n "${CRABMATE_BIN:-}" ]]; then
     echo ">>> 启动后端 (CRABMATE_BIN=$CRABMATE_BIN)..."
-    "$CRABMATE_BIN" "${serve_args[@]}" &
+    "$CRABMATE_BIN" "${serve_args[@]}" > "$SERVE_LOG" 2>&1 &
     BACKEND_PID=$!
     return
   fi
   if command -v crabmate >/dev/null 2>&1; then
     echo ">>> 启动后端 (PATH crabmate)..."
-    crabmate "${serve_args[@]}" &
+    crabmate "${serve_args[@]}" > "$SERVE_LOG" 2>&1 &
     BACKEND_PID=$!
     return
   fi
@@ -126,14 +154,14 @@ start_backend() {
     "${SERVER_DIR:+$SERVER_DIR/target/release/crabmate}"; do
     if [[ -n "$cand" && -x "$cand" ]]; then
       echo ">>> 启动后端 ($cand)..."
-      "$cand" "${serve_args[@]}" &
+      "$cand" "${serve_args[@]}" > "$SERVE_LOG" 2>&1 &
       BACKEND_PID=$!
       return
     fi
   done
   if [[ -n "$SERVER_DIR" && -f "$SERVER_DIR/Cargo.toml" ]]; then
     echo ">>> 启动后端 (cargo run @ $SERVER_DIR)..."
-    (cd "$SERVER_DIR" && cargo run -- "${serve_args[@]}") &
+    (cd "$SERVER_DIR" && cargo run -- "${serve_args[@]}") > "$SERVE_LOG" 2>&1 &
     BACKEND_PID=$!
     return
   fi
@@ -199,7 +227,7 @@ start_web_host() {
   "$bin" --listen "127.0.0.1:${WEB_PORT}" \
     --root "$CM_WEB_STATIC_DIR" \
     --api-base "$API_BASE" \
-    --no-open &
+    --no-open > "$WEB_LOG" 2>&1 &
   WEB_PID=$!
 }
 

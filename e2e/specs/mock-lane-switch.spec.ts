@@ -23,7 +23,8 @@
  * 初始化脚本先于前端模块执行，等价于壳的 `initialization_script`。第二台 serve 用
  * `page.route` 顶替（`lane-b.test` 不需要能解析，路由在请求发出前就拦下了）。
  */
-import { test, expect, type Page } from "@playwright/test";
+import { test, expect } from "../fixtures/diagnostics";
+import type { Page } from "@playwright/test";
 
 import {
   apiBase,

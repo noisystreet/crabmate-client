@@ -9,7 +9,7 @@
  * 故凡是断言可见性 / 点击的用例都须展开右列（`sidePanelView: "workspace"`）。
  */
 
-import { test, expect } from "@playwright/test";
+import { test, expect } from "../fixtures/diagnostics";
 import { seedSession } from "../fixtures/helpers";
 
 test("页面加载后 footer 状态栏可见", async ({ page }) => {

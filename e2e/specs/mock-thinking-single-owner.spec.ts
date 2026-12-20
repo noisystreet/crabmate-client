@@ -12,7 +12,8 @@
  *   2. 批收尾（`turn_tool_phase_end`）之后再来思考 → **恰好 2 段**，正文各自独立
  *      （保住 `2706b30`「收尾后末轮思考不再丢失」）。
  */
-import { expect, test, type Page } from "@playwright/test";
+import { test, expect } from "../fixtures/diagnostics";
+import type { Page } from "@playwright/test";
 import {
   installDelayedMockSse,
   seedSession,

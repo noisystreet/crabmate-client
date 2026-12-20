@@ -22,7 +22,7 @@
  * 运行：
  *   ./scripts/e2e-playwright.sh specs/mock-post-tool-thinking.spec.ts
  */
-import { expect, test } from "@playwright/test";
+import { test, expect } from "../fixtures/diagnostics";
 import { seedSession, sendMessage } from "../fixtures/helpers";
 
 const STREAM_DELAY_MS = 120;

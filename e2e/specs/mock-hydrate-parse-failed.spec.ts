@@ -1,7 +1,8 @@
 /**
  * Issue #26：服务端 messages 非空但客户端解析为 0 条时须显示水合错误、保留本地时间线、可重试。
  */
-import { expect, type Page, test } from "@playwright/test";
+import { test, expect } from "../fixtures/diagnostics";
+import type { Page } from "@playwright/test";
 import { openSessionInRail, seedSession } from "../fixtures/helpers";
 
 const LOCAL_USER = "e2e-local-user-before-hydrate";

@@ -10,7 +10,7 @@
  * mock 一份就多一处漂移。放行时 `route.continue()` 打真实 serve（E2E 环境本就要求它）。
  */
 
-import { test, expect } from "@playwright/test";
+import { test, expect } from "../fixtures/diagnostics";
 import type { Page } from "@playwright/test";
 import { seedSession } from "../fixtures/helpers";
 

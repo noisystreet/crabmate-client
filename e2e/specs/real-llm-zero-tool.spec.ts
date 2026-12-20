@@ -15,7 +15,7 @@
  *     npx playwright test specs/real-llm-zero-tool.spec.ts
  */
 
-import { test, expect } from "@playwright/test";
+import { test, expect } from "../fixtures/diagnostics";
 import {
   apiUrl,
   ensureRealLlmModelCredential,

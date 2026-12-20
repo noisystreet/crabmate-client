@@ -23,7 +23,7 @@
  * 运行：
  *   ./scripts/e2e-playwright.sh specs/mock-last-round-thinking.spec.ts
  */
-import { expect, test } from "@playwright/test";
+import { test, expect } from "../fixtures/diagnostics";
 import {
   installDelayedMockSse,
   seedSession,

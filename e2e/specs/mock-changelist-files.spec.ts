@@ -16,7 +16,8 @@
  * 运行：
  *   cd e2e && no_proxy=127.0.0.1,localhost npx playwright test specs/mock-changelist-files.spec.ts
  */
-import { expect, test, type Page } from "@playwright/test";
+import { test, expect } from "../fixtures/diagnostics";
+import type { Page } from "@playwright/test";
 import { seedSession } from "../fixtures/helpers";
 
 /** 与 `domain/changelist.rs` 单测里的 `sample_body(true)` 同形。 */

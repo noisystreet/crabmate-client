@@ -1,4 +1,5 @@
-import { expect, Page, Route, test } from "@playwright/test";
+import { test, expect } from "../fixtures/diagnostics";
+import { Page, Route } from "@playwright/test";
 import {
   apiUrl,
   openSessionInRail,

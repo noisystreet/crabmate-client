@@ -8,7 +8,7 @@
  * 副产物）；这里用 V2 正文，断言真正的回复文本。
  */
 
-import { test, expect } from "@playwright/test";
+import { test, expect } from "../fixtures/diagnostics";
 import { seedSession, sendMessage, installMockSse } from "../fixtures/helpers";
 
 test("核心布局区域存在且侧栏默认收起", async ({ page }) => {

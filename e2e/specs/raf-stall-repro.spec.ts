@@ -1,4 +1,5 @@
-import { expect, test, type Page } from "@playwright/test";
+import { test, expect } from "../fixtures/diagnostics";
+import type { Page } from "@playwright/test";
 import {
   installDelayedMockSse,
   seedSession,
