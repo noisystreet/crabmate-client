@@ -734,7 +734,15 @@ export async function waitForReadyWhileApproving(
           const modal = document.querySelector(
             '[data-testid="approval-modal"]',
           );
-          if (modal && modal.getClientRects().length > 0) return true;
+          // 与 Playwright 的 `isVisible()` 同口径（有盒且不是 visibility:hidden）——
+          // 口径不一致会让这里立刻返回 true 而 `isVisible()` 仍为 false，白转整个 deadline。
+          if (
+            modal &&
+            modal.getClientRects().length > 0 &&
+            getComputedStyle(modal).visibility !== "hidden"
+          ) {
+            return true;
+          }
           const bar = document.querySelector('[data-testid="status-bar"]');
           return (bar?.textContent ?? "").includes("就绪");
         },
