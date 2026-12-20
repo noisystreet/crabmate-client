@@ -12,6 +12,7 @@ use crate::storage::ChatSession;
 use crate::stream_text_overlay::stream_overlay_append;
 
 use super::super::context::ChatStreamCallbackCtx;
+use super::turn_layout::TurnLayout;
 
 #[cfg(debug_assertions)]
 fn debug_assert_sse_session_binding(stream_ctx: &ChatStreamCallbackCtx, sid: &str) {
@@ -32,6 +33,13 @@ pub(super) fn append_stream_assistant_chunk(
     chunk: &str,
     to_reasoning: bool,
 ) {
+    // 思考段的 **owner 唯一**（#786）：工具批开着时归锚定的 `turn-think-{tcid}`，不再写 overlay
+    // —— 否则批中再来的思考会在 loading 尾泡里长出第二条 `think` 段（「前后各一条」）。
+    // 路由放在这**一个**收口点：两条入口都走这里（`REASONING_MESSAGE_CONTENT` 专用回调、
+    // 以及正文相前 / 未知车道的 `apply_chat_stream_text_delta`）。
+    if to_reasoning && TurnLayout::try_append_reasoning_to_anchor(stream_ctx, chunk) {
+        return;
+    }
     let lane = stream_ctx.chat.stream_session_lane();
     stream_ctx.chat.set_stream_overlay_display_mid(message_id);
     stream_overlay_append(

@@ -221,6 +221,8 @@ pub(super) fn chat_stream_on_delta_builder(
 /// 工具后第二轮 `assistant_answer_phase` 会把 lane 提前推到正文相，若仍按 lane 分流，
 /// 第二段思维链会被写进正文（`chat_export_20261007_171605.md` 的错位）。
 pub(super) fn apply_chat_stream_reasoning_delta(stream_ctx: &ChatStreamCallbackCtx, chunk: &str) {
+    // 「这笔思考写到哪个 owner」在 `append_stream_assistant_chunk` 里统一决定（#786）——
+    // 两条入口（本回调 / 正文相前的 Reasoning 车道）共用那一处，这里只管取尾泡 id。
     let mid = stream_ctx.scratch.borrow_assistant_id();
     stream_ctx.append_assistant_chunk(mid.as_str(), chunk, true);
 }

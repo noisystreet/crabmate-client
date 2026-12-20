@@ -13,6 +13,8 @@ On release: move `[Unreleased]` entries into a new version section and tag (e.g.
 
 ### Added
 
+- **A reasoning delta that lands while a tool batch is open joins the anchored think block.** (#786)
+
 - **Right-click a lane row to disconnect it; the status bar says which lane went.**
 
 - **Status bar: tabular digits, aligned labels, borderless read-only chips.**

@@ -246,6 +246,40 @@ impl TurnLayout {
         accum.clear_answer_delta_chars();
     }
 
+    /// 工具批开着时的 reasoning delta：**追加到本批锚定的 `turn-think-{tcid}` 行**，不写 overlay。
+    ///
+    /// 返回 `true` = 已处理（调用方别再往 overlay 追加）。理由：工具批一开，这段思考的
+    /// owner 就定了（`on_tool_call_declared` 已经把工具前的思考锚进那一行）—— 再往 overlay
+    /// 写，工具后就会长出**第二条** `turn-think` 段，与锚定行同时可见（用户看到「前后各一条
+    /// 思考，重复了」）。批关了（`turn_tool_phase_end` 之后）返回 `false`，仍走 overlay 另起
+    /// 一段（`2706b30` 保末轮思考）。
+    pub(crate) fn try_append_reasoning_to_anchor(
+        stream_ctx: &ChatStreamCallbackCtx,
+        chunk: &str,
+    ) -> bool {
+        let Some(tcid) = stream_ctx.scratch.reasoning_anchor_tool_call_id() else {
+            return false;
+        };
+        let mut wrote = false;
+        stream_ctx.update_bound_session(|s| {
+            let row_id = turn_row_queue::think_row_id(tcid.as_str());
+            // 锚定那一刻已经写进了工具前的思考：**追加**，别覆盖。
+            // 这里**不能**用 `merge_overlay_reasoning_into_stored`：那是给「整段 overlay 并入」写的，
+            // 里面有 `stored.contains(overlay)` 就直接 return 的幂等分支 —— 逐 delta 追加时，
+            // 只要这段碎片已在正文出现过（单字 / 标点 / 常用词）就会被当成重复**静默丢掉**。
+            // delta 不会重放（续走 `after_seq`），直接拼；只认**本回合**那一行（上一回合遗留的
+            // 同键行要等 upsert 里的归档才改名）。
+            let mut next =
+                turn_row_queue::current_turn_position(s.messages.as_slice(), row_id.as_str())
+                    .map(|idx| s.messages[idx].reasoning_text.clone())
+                    .unwrap_or_default();
+            next.push_str(chunk);
+            wrote =
+                TurnRowQueue::upsert_reasoning_before_tool(&mut s.messages, tcid.as_str(), next);
+        });
+        wrote
+    }
+
     /// `on_tool_call`：插入工具占位 → 空 loading 尾泡（Phase 9：正文仅经 `sync_web_projection` 落盘）。
     pub(crate) fn on_tool_call_declared(
         stream_ctx: &ChatStreamCallbackCtx,
@@ -279,6 +313,11 @@ impl TurnLayout {
             }
         });
         if anchored.into_inner() {
+            // 锚定成功 → 这段思考的 owner 定了：批开着期间再来的 reasoning delta 追加进这条
+            // `turn-think-{tcid}`（`try_append_reasoning_to_anchor`），不再写 overlay。
+            stream_ctx
+                .scratch
+                .set_reasoning_owner(tool_call_id.as_deref());
             stream_overlay_clear_reasoning_for_message(
                 stream_ctx.chat.stream_text_overlay,
                 stream_ctx.bound_stream_session_id.as_str(),
