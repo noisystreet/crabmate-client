@@ -31,6 +31,7 @@ use leptos::prelude::*;
 use leptos::task::spawn_local;
 
 use crate::api::{SendChatStreamParams, send_chat_stream};
+use crate::app::chat::hydrate::session::bump_session_hydrate_nonce;
 use crate::app::chat::turn_lifecycle::TurnLifecycleEvent;
 use crate::chat_session_state::ChatSessionSignals;
 use crate::i18n::Locale;
@@ -140,6 +141,13 @@ pub(super) fn make_attach_chat_stream(h: ComposerStreamHandles) -> AttachChatStr
                         return;
                     }
                     if crate::i18n::is_stream_stopped_error(&e) {
+                        crate::mobile_stream_keepalive::on_stream_attach_finished();
+                        return;
+                    }
+                    if crate::i18n::is_stream_gone_error(&e) {
+                        // #780：续流的 job 已不在服务端内存（那一轮跑完并落盘了 / serve 重启过）
+                        // ⇒ 以**服务端会话**为真相重灌（工具结果就在那条记录里），别弹「对话失败」。
+                        bump_session_hydrate_nonce(chat);
                         crate::mobile_stream_keepalive::on_stream_attach_finished();
                         return;
                     }
