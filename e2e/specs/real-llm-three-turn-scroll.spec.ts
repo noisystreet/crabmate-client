@@ -10,7 +10,8 @@
  * 未设 `REAL_LLM_E2E=1` 时跳过，避免 CI 意外产生真实调用费用。
  */
 
-import { expect, Page, test } from "@playwright/test";
+import { test, expect } from "../fixtures/diagnostics";
+import { Page } from "@playwright/test";
 import {
   ensureRealLlmModelCredential,
   resolveOptionalApiKeyFromEnvOrToml,

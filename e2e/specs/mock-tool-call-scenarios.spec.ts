@@ -10,7 +10,7 @@
  *   cd e2e && npx playwright test
  */
 
-import { test, expect } from "@playwright/test";
+import { test, expect } from "../fixtures/diagnostics";
 import { seedSession, sendMessage, installMockSse } from "../fixtures/helpers";
 
 const BASE_SID = "s_e2e_mock_tool";

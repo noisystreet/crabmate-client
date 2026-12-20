@@ -12,7 +12,7 @@
  * 本测试断言助手气泡数 = 2，且轮内容完整。
  */
 
-import { test, expect } from "@playwright/test";
+import { test, expect } from "../fixtures/diagnostics";
 import { seedSession, sendMessage, installMockSse } from "../fixtures/helpers";
 
 const TURN1_TEXT = "第一轮：分析项目结构。";

@@ -8,7 +8,7 @@
  * 运行：
  *   cd e2e && no_proxy=127.0.0.1,localhost npx playwright test specs/mock-assistant-content-blank.spec.ts
  */
-import { expect, test } from "@playwright/test";
+import { test, expect } from "../fixtures/diagnostics";
 import { seedSession, sendMessage } from "../fixtures/helpers";
 
 const STREAM_DELAY_MS = 100;

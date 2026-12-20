@@ -15,7 +15,8 @@
  *   4. 一级键命中 → **直接采用、不迁移**：它是「这个窗口最近一次连接」的值，没有锚就
  *      不替它认领一台 serve（`resolve_scoped_read` 对一级键返回 `backfill = false`）。
  */
-import { test, expect, type Page } from "@playwright/test";
+import { test, expect } from "../fixtures/diagnostics";
+import type { Page } from "@playwright/test";
 
 import { homeUrlWithOptionalWebBearer } from "../fixtures/helpers";
 

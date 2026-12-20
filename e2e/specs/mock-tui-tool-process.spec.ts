@@ -1,4 +1,4 @@
-import { expect, test } from "@playwright/test";
+import { test, expect } from "../fixtures/diagnostics";
 import { installMockSse, seedSession, sendMessage } from "../fixtures/helpers";
 
 const SID = "e2e-tui-tool-process";

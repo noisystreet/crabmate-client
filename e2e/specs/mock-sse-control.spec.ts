@@ -9,7 +9,7 @@
  * 断言意图保持不变。
  */
 
-import { test, expect } from "@playwright/test";
+import { test, expect } from "../fixtures/diagnostics";
 import type { Page } from "@playwright/test";
 import { seedSession, sendMessage } from "../fixtures/helpers";
 

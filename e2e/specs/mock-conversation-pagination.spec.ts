@@ -19,7 +19,8 @@
  * 运行：
  *   ./scripts/e2e-playwright.sh specs/mock-conversation-pagination.spec.ts
  */
-import { expect, type Page, test } from "@playwright/test";
+import { test, expect } from "../fixtures/diagnostics";
+import type { Page } from "@playwright/test";
 import { openSessionInRail, seedSession } from "../fixtures/helpers";
 
 /** 会话总消息数（须大于一页，才能产生 `has_older`）。 */

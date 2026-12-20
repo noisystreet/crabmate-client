@@ -26,7 +26,8 @@
  *     npx playwright test specs/real-llm-stop-then-continue.spec.ts
  */
 
-import { test, expect, type Page } from "@playwright/test";
+import { test, expect } from "../fixtures/diagnostics";
+import type { Page } from "@playwright/test";
 import {
   ensureRealLlmModelCredential,
   resolveOptionalApiKeyFromEnvOrToml,

@@ -6,7 +6,7 @@
  * 这里用 `page.request` 直接发同样请求。
  */
 
-import { test, expect } from "@playwright/test";
+import { test, expect } from "../fixtures/diagnostics";
 import { apiUrl, resolveWebApiBearerToken } from "../fixtures/helpers";
 
 /** 跨 Origin 且 serve 启用 Bearer 时要带上（与页面内 fetch 同源口径）。 */

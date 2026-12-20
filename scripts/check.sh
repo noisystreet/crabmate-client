@@ -102,6 +102,9 @@ bash "$ROOT/scripts/check-e2e-skip-reason.sh"
 echo "[check] e2e no sleep (waitForTimeout ratchet; wait for a signal instead)"
 bash "$ROOT/scripts/check-e2e-no-sleep.sh"
 
+echo "[check] e2e diagnostics import (spec test/expect come from fixtures/diagnostics)"
+bash "$ROOT/scripts/check-e2e-diagnostics-import.sh"
+
 if command -v taplo >/dev/null 2>&1; then
   echo "[check] taplo format + lint"
   taplo format --check .

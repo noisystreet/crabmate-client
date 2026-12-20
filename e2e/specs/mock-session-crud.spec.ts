@@ -8,7 +8,7 @@
  * 一次写入多条，`active_session_id` 取自传入的 `sid`。
  */
 
-import { test, expect } from "@playwright/test";
+import { test, expect } from "../fixtures/diagnostics";
 import type { Page } from "@playwright/test";
 import { seedSession, openSessionInRail } from "../fixtures/helpers";
 

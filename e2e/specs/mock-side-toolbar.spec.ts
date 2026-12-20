@@ -5,7 +5,7 @@
  * 原用例覆盖 `window.fetch` 造 `/github/repo-context`，这里用 `page.route`。
  */
 
-import { test, expect } from "@playwright/test";
+import { test, expect } from "../fixtures/diagnostics";
 import type { Page } from "@playwright/test";
 import { seedSession } from "../fixtures/helpers";
 

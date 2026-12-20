@@ -21,7 +21,8 @@
  *   cd e2e && npx playwright test specs/mock-statusbar-context.spec.ts
  */
 
-import { test, expect, type Page } from "@playwright/test";
+import { test, expect } from "../fixtures/diagnostics";
+import type { Page } from "@playwright/test";
 import { stubJson } from "../fixtures/http";
 import {
   MOCK_SSE_CORS_EXPOSE,

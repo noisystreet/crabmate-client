@@ -1,4 +1,5 @@
-import { expect, test, type Page } from "@playwright/test";
+import { test, expect } from "../fixtures/diagnostics";
+import type { Page } from "@playwright/test";
 import { seedSession, sendMessage } from "../fixtures/helpers";
 
 // #780 回归：SSE 流**没有终态帧**就 EOF 时，不能被当成「回合完成」。

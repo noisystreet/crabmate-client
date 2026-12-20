@@ -7,7 +7,7 @@
  * （按 delay 逐帧喂），才能真的观察「流中是否保持贴底」。
  */
 
-import { test, expect } from "@playwright/test";
+import { test, expect } from "../fixtures/diagnostics";
 import type { Page } from "@playwright/test";
 import {
   seedSession,

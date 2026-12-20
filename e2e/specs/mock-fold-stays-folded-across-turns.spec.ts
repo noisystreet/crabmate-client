@@ -18,7 +18,7 @@
  *
  * 运行：cd e2e && no_proxy=127.0.0.1,localhost npx playwright test specs/mock-fold-stays-folded-across-turns.spec.ts
  */
-import { expect, test } from "@playwright/test";
+import { test, expect } from "../fixtures/diagnostics";
 import {
   installDelayedMockSse,
   openSessionInRail,

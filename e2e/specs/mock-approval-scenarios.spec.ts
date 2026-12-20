@@ -9,7 +9,8 @@
  *   cd e2e && npx playwright test specs/mock-approval-scenarios.spec.ts
  */
 
-import { test, expect, Page, Route } from "@playwright/test";
+import { test, expect } from "../fixtures/diagnostics";
+import { Page, Route } from "@playwright/test";
 import { seedSession, sendMessage } from "../fixtures/helpers";
 
 const BASE_SID = "s_e2e_mock_approval";

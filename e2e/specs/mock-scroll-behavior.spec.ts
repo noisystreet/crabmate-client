@@ -1,4 +1,5 @@
-import { expect, Page, test } from "@playwright/test";
+import { test, expect } from "../fixtures/diagnostics";
+import { Page } from "@playwright/test";
 import {
   installDelayedMockSse,
   openSessionInRail,

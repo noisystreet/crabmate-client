@@ -14,7 +14,7 @@
  * 反例（会红的情形）：给某个容器加 `overflow: hidden` / `overflow-anchor: none`，
  * 或者把内容根换成 `position: absolute` —— 那时折叠会让正在读的内容整体上移。
  */
-import { expect, test } from "@playwright/test";
+import { test, expect } from "../fixtures/diagnostics";
 
 const ROW_H = 72;
 const N_PROC = 12;

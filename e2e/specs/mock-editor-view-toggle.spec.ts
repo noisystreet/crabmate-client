@@ -15,7 +15,8 @@
  * 且有一个 `serve` 提供 `/user-data/*`，`CRABMATE_API_BASE` 指向它）：
  *   cd e2e && npx playwright test specs/mock-editor-view-toggle.spec.ts
  */
-import { expect, test, type Page } from "@playwright/test";
+import { test, expect } from "../fixtures/diagnostics";
+import type { Page } from "@playwright/test";
 import { seedSession } from "../fixtures/helpers";
 
 /** 编辑器 pane（`chat/column.rs` 的 `data-testid`）。 */

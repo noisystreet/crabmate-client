@@ -8,7 +8,8 @@
  * 运行：
  *   cd e2e && no_proxy=127.0.0.1,localhost npx playwright test specs/mock-commentary-no-duplicate.spec.ts
  */
-import { expect, Page, Route, test } from "@playwright/test";
+import { test, expect } from "../fixtures/diagnostics";
+import { Page, Route } from "@playwright/test";
 import { apiUrl, seedSession, sendMessage } from "../fixtures/helpers";
 
 const STREAM_DELAY_MS = 80;

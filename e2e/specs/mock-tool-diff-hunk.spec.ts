@@ -14,7 +14,8 @@
  * 运行：
  *   cd e2e && no_proxy=127.0.0.1,localhost npx playwright test specs/mock-tool-diff-hunk.spec.ts
  */
-import { expect, test, type Page } from "@playwright/test";
+import { test, expect } from "../fixtures/diagnostics";
+import type { Page } from "@playwright/test";
 import { openSessionInRail, seedSession } from "../fixtures/helpers";
 
 /** 与 `crabmate-tool-card` 的 `DIFF_COLLAPSE_MAX_LINES` 对齐（40）。 */

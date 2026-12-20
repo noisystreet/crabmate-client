@@ -12,6 +12,11 @@ export default defineConfig({
   reporter: [
     ["list"],
     ["html", { outputFolder: "playwright-report", open: "never" }],
+    // 失败取证（#776）：`github` 在 PR 里出内联注解，`json` 留一份机器可读的
+    // 结果（flake / 耗时统计的原料，随 artifact 上传）。本地不在 Actions 里时
+    // `github` reporter 不输出任何东西，不打扰。
+    ["github"],
+    ["json", { outputFile: "test-results/results.json" }],
   ],
   use: {
     // 页面由客户端自托管 crabmate-web 提供；API 走 CRABMATE_API_BASE（纯 API serve）。

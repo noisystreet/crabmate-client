@@ -10,7 +10,7 @@
  *   cd e2e && npx playwright test
  */
 
-import { test, expect } from "@playwright/test";
+import { test, expect } from "../fixtures/diagnostics";
 import { seedSession, sendMessage } from "../fixtures/helpers";
 
 test.describe("多轮对话回归", () => {

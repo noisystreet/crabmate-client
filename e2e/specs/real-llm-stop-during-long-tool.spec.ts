@@ -29,7 +29,8 @@
  *     npx playwright test specs/real-llm-stop-during-long-tool.spec.ts
  */
 
-import { test, expect, type Page } from "@playwright/test";
+import { test, expect } from "../fixtures/diagnostics";
+import type { Page } from "@playwright/test";
 import * as fs from "fs";
 import * as path from "path";
 import {

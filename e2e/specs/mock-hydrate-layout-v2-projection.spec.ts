@@ -17,7 +17,8 @@
  * 运行：
  *   ./scripts/e2e-playwright.sh specs/mock-hydrate-layout-v2-projection.spec.ts
  */
-import { expect, type Page, test } from "@playwright/test";
+import { test, expect } from "../fixtures/diagnostics";
+import type { Page } from "@playwright/test";
 import { apiUrl, openSessionInRail, seedSession } from "../fixtures/helpers";
 import { fetchPersistedSession } from "../fixtures/session_assertions";
 

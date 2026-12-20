@@ -11,7 +11,8 @@
  *   cd e2e && no_proxy=127.0.0.1,localhost,api.deepseek.com \
  *     npx playwright test specs/real-llm-tool-bubble-vanish.spec.ts
  */
-import { expect, test, type Page } from "@playwright/test";
+import { test, expect } from "../fixtures/diagnostics";
+import type { Page } from "@playwright/test";
 import * as fs from "fs";
 import * as path from "path";
 import {

@@ -76,6 +76,7 @@ e2e/
 ├── playwright.config.ts   — Playwright 配置（baseURL, 超时, reporter）
 ├── .gitignore
 ├── fixtures/
+│   ├── diagnostics.ts     — 扩展 test：失败时附 console / pageerror（spec 的 test 从这里导）
 │   └── helpers.ts         — 公共辅助函数
 └── specs/
     ├── mock-overlay-timing.spec.ts  — mock SSE 回归测试（CI 运行）
@@ -88,7 +89,9 @@ e2e/
 
 1. 在 `specs/` 下创建 `*.spec.ts`
 2. 引入 `fixtures/helpers.ts` 中的辅助函数
-3. 使用 Playwright 标准 `test` / `expect` API
+3. `test` / `expect` 从 `../fixtures/diagnostics` 导入（失败取证 fixture 挂在那个 `test` 上；
+   从 `@playwright/test` 导 `test` 会静默丢 console，门禁 `check-e2e-diagnostics-import` 会拦）。
+   `type Page` / `Route` 这类类型导入照旧从 `@playwright/test` 取
 
 ### 公共辅助函数
 
@@ -260,6 +263,17 @@ workflow 里**不**再维护名单 —— 手写名单曾漏掉 21 个「本机�
 **调用**计数必须 ≤ `scripts/e2e_no_sleep_budget.txt` 里该文件的 `max=`（棘轮：只减不增，
 清掉一处就把数字改小、清零就删条目；数字大于实际也失败）。要等就等信号 ——
 `expect(locator)` / `expect.poll(...)` / `page.waitForFunction(...)` / `waitForText(...)`。
+
+门禁 `scripts/check-e2e-diagnostics-import.sh` 盯**取证接线**：每个 spec 的 `test` 必须来自
+`../fixtures/diagnostics`，且 `e2e/` 里任何 `*.ts` 都不得从 `@playwright/test` 导 `test` ——
+失败取证（console / pageerror）挂在那扩展 `test` 的自动 fixture 上，裸导入会静默丢，
+且没有任何报错或红灯。
+
+**失败时的 artifact**（`playwright-report`，`if: always()`）：html 报告 + `test-results/`
+（失败截图、trace、`console-and-pageerror.txt`）+ `e2e-logs/`（`serve.log` /
+`crabmate-web.log`：workflow 与 `scripts/e2e-playwright.sh` 都把两者的 stdout/stderr 重定向
+到那里，失败时还会把尾部打进日志）。reporter：`list` + `html` + `github`（PR 内联注解）+
+`json`（`test-results/results.json`，flake / 耗时统计的原料）。
 
 本地全量 mock：`make frontend` 后 `./scripts/e2e-playwright.sh`（自动起纯 API serve + `crabmate-web`；或手动起两者后 `cd e2e && CRABMATE_API_BASE=http://127.0.0.1:8080 no_proxy=127.0.0.1,localhost npx playwright test`）。
 

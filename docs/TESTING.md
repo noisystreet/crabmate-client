@@ -11,7 +11,8 @@ make test            # frontend → tauri → tui → web-host
 真桌面症状（Chromium / Playwright 全绿但桌面上点了没反应）的取证：`bash scripts/probe-desktop-shell.sh`（xvfb + 真 WebKitGTK；把探针注入壳侧，panic 与「状态是否变化 / 元素是否被遮挡」POST 回本地收集端，有 panic 时退出码 1）。方法与坑见 `docs/design/desktop_shell_debugging.md`。
 Playwright（浏览器 UI，需纯 API `serve` + 客户端 `crabmate-web` 自托管）：`make e2e-playwright`。
 
-失败时先取 CI 的 `playwright-report` artifact —— 里面既有 html 报告，也有 `test-results/` 的失败截图与 trace。workflow 在开跑前会探活 `:8080/health` 与 `:4173/`，不可达时打印监听端口与进程存活情况，用来把「服务在测试前就已失联」与「测试自身失败」分开。页面就绪统一等 `domcontentloaded` + composer 选择器，**不要**用 `networkidle`：SPA 首屏后会挂水合 / 轮询请求，它永远等不到，超时错误还会盖住真正的原因。
+失败时先取 CI 的 `playwright-report` artifact —— 里面既有 html 报告，也有 `test-results/` 的失败截图、trace 与失败用例的 `console-and-pageerror.txt`（浏览器 console / pageerror，`e2e/fixtures/diagnostics.ts` 的自动 fixture 写入），外加 `e2e-logs/serve.log` 与 `e2e-logs/crabmate-web.log`（serve / UI 宿主输出；`if: failure()` 的步骤还会把尾部打进 job 日志）。
+workflow 在开跑前会探活 `:8080/health` 与 `:4173/`，不可达时打印监听端口与进程存活情况，用来把「服务在测试前就已失联」与「测试自身失败」分开。页面就绪统一等 `domcontentloaded` + composer 选择器，**不要**用 `networkidle`：SPA 首屏后会挂水合 / 轮询请求，它永远等不到，超时错误还会盖住真正的原因。
 
 ## pre-commit
 
@@ -50,6 +51,10 @@ pre-commit run --all-files
 | `ktlint-android` | 手改 Android Kotlin（`edu/crabmate`，排除 `generated/`）；需 **java**；首次下载钉死的 ktlint CLI 到缓存。格式化：`bash scripts/ktlint-android.sh --format` |
 | `typos` | 拼写 |
 | `e2e-format` / `e2e-lint` | Playwright：`cd e2e && npm run format:check` / `lint`（需先 `cd e2e && npm ci`） |
+| `check-e2e-ci-coverage` | CI 的 spec 集合是**排除式**：`e2e/playwright.config.ts` 的 `chromium` project 带 `testIgnore: /real-llm-…/`、`real-llm` project 带 `testMatch`，workflow 只写 `--project=chromium`；门禁反向盯四条（workflow 非注释行不得出现手写的 `specs/*.spec.ts`、命令必须带 `--project=chromium`、config 两处正则都在、已删的 `scripts/e2e_ci_pending.txt` 不得带条目复生）（`scripts/check-e2e-ci-coverage.sh`） |
+| `check-e2e-skip-reason` | `test.skip(` / `test.fixme(` 至少两个参数、第二个参数是非空字符串字面量（裸 skip 让用例无声消失；跨行解析，不靠 grep）（`scripts/check-e2e-skip-reason.sh`） |
+| `check-e2e-no-sleep` | `e2e/**/*.ts`（`node_modules` 除外）每个文件的 `.waitForTimeout(` 调用数必须 `<=` `scripts/e2e_no_sleep_budget.txt` 的 `max=`；未登记的新睡眠失败，预算数字大于实际也失败（棘轮，清零就删条目）。要等就等信号：`expect(...)` / `expect.poll(...)` / `page.waitForFunction(...)`（`scripts/check-e2e-no-sleep.sh`） |
+| `check-e2e-diagnostics-import` | 每个 spec 必须从 `../fixtures/diagnostics` 导入 `test`，且 `e2e/` 里任何 `*.ts` 都不得从 `@playwright/test` 导入 `test` —— 失败取证（console / pageerror）是挂在那个扩展 `test` 上的自动 fixture，裸导入会静默丢失；`expect` 与 `import type { Page }` 照旧（`scripts/check-e2e-diagnostics-import.sh`） |
 | `check-md-line-length` | Markdown **逐行**上限：任何一行都不得超过 `MAX_COLS` 显示列（东亚宽字符按 2 列，约 80 汉字）。唯一豁免是围栏代码块（折行会改语义），表格行同样受约束；`CHANGELOG.md` 整文件不计（条目单行 ≤800 字符、已发布段冻结）。`MAX_COLS` 当前 600，目标 160，**只许下调**（`--list` 按列数列出各文件最长行，便于挑下一档）（`scripts/check-md-line-length.sh`） |
 | `conventional-pre-commit` | commit-msg |
 
@@ -132,6 +137,8 @@ make frontend
 ```
 
 `serve` 解析顺序：`CRABMATE_BIN` → `PATH` 的 `crabmate` → 同级 Server `target/{debug,release}/crabmate` → 同级仓 `cargo run`。正式 CI checkout `noisystreet/CrabMate` 钉 git tag **`v0.8.0`**（Server 最新产品 tag，早于当前契约 rev `817157e0`，故 E2E 覆盖不到 `context_budget`；见 [`contract_pin.md`](design/contract_pin.md)）。
+
+**失败取证**：失败用例除 `test-results/` 的截图与 trace 外，还多一份 `console-and-pageerror.txt`（`page.on("console")` / `page.on("pageerror")` 的记录，每例最多 500 行）—— 代价只是 spec 的 `test` / `expect` 改成从 `e2e/fixtures/diagnostics.ts` 导入（门禁 `check-e2e-diagnostics-import` 会拦回 `@playwright/test` 的写法）。serve 与 crabmate-web 的输出落到 `e2e-logs/`（`E2E_LOG_DIR` 可改），脚本 / CI 在失败时打印尾部；CI 把 `e2e-logs/` 一并上传进 `playwright-report` artifact。reporter 是 `list` + `html` + `github`（PR 内联注解）+ `json`（`test-results/results.json`）。
 
 **UI 托管**：Server 默认纯 API（脚本/CI **不传 `--with-web`**）；SPA 由客户端自托管 `crabmate-web`（本仓 `web-host/`，默认 `127.0.0.1:4173`，`--api-base` 指向纯 API serve）。页面经 `#cm_api_base=` hash 交接把 API 指向 serve；serve 须经 `CM_WEB_CORS_ALLOWED_ORIGINS` 放行 web Origin（脚本自动追加 `http://127.0.0.1:$CRABMATE_WEB_PORT`）。跨 Origin 直连 API 与 `crabmate-web --api-base` 的真实使用路径一致。
 

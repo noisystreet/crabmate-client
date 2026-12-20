@@ -12,7 +12,7 @@
  *       持久化 / v2 投影回归由 mock-hydrate-layout-v2-projection / mock-mid-process-commentary-duplicate 覆盖。
  */
 
-import { test, expect } from "@playwright/test";
+import { test, expect } from "../fixtures/diagnostics";
 import { seedSession, sendMessage, installMockSse } from "../fixtures/helpers";
 
 const SID = "s_e2e_mock_overlay";

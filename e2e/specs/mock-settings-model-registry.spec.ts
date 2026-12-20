@@ -17,7 +17,8 @@
  * 运行：
  *   ./scripts/e2e-playwright.sh specs/mock-settings-model-registry.spec.ts
  */
-import { expect, type Page, test } from "@playwright/test";
+import { test, expect } from "../fixtures/diagnostics";
+import type { Page } from "@playwright/test";
 import {
   apiUrl,
   resolveWebApiBearerToken,

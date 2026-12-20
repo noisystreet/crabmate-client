@@ -9,7 +9,7 @@
  * 因为被投影剔除的行仍可能留在 DOM 里（`offsetParent === null`）。
  */
 
-import { test, expect } from "@playwright/test";
+import { test, expect } from "../fixtures/diagnostics";
 import type { Page } from "@playwright/test";
 import {
   seedSession,

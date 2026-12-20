@@ -7,7 +7,7 @@
  * AG-UI（V2），所以这里改写成 `TOOL_CALL_*` / `TOOL_CALL_RESULT` / `RUN_FINISHED`。
  */
 
-import { test, expect } from "@playwright/test";
+import { test, expect } from "../fixtures/diagnostics";
 import type { Page } from "@playwright/test";
 import {
   seedSession,
