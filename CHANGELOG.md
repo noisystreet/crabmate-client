@@ -127,6 +127,8 @@ On release: move `[Unreleased]` entries into a new version section and tag (e.g.
 
 - **A silent SSE gap (long tool) no longer ends the turn; tool rows stop saying "interrupted".**
 
+- **TUI no longer counts a stream that ends without its terminal frame as a finished turn.**
+
 - **Multi-line run_command scripts show the whole invocation in the row and detail.** (#767)
 
 - **Transcript and scroll sync no longer pile up frame callbacks while unfocused.** (#762)
