@@ -674,8 +674,30 @@ impl TurnLayout {
                 Some(stream_ctx.chat.stream_overlay_revision),
             );
         }
+        // 不变量 2 的**闸门**（`text_ownership` 模块头）：定稿后 overlay 不得与
+        // 本回合定稿行（旁白 / 终答）同文并行持有 —— 此前只有规则、没有断言，
+        // 于是「批开着时已定稿旁白被写回 overlay」只能靠真模型撞（#795）。
+        debug_assert!(
+            !overlay_duplicates_turn_row(stream_ctx),
+            "overlay answer must not duplicate a finalized turn row (invariant 2)"
+        );
         Self::pin_loading_tail(stream_ctx);
     }
+}
+
+/// 当前 overlay 正文是否与本回合定稿行（旁白 / 终答）同文（只读；不变量 2 的闸门）。
+fn overlay_duplicates_turn_row(stream_ctx: &ChatStreamCallbackCtx) -> bool {
+    let Some(o) = stream_ctx.chat.stream_text_overlay.get_untracked() else {
+        return false;
+    };
+    if o.session_id != stream_ctx.bound_stream_session_id || o.answer.trim().is_empty() {
+        return false;
+    }
+    stream_ctx
+        .read_bound_session(|s| {
+            text_ownership::overlay_duplicates_turn_row(&s.messages, o.answer.as_str())
+        })
+        .unwrap_or(false)
 }
 
 /// 说明块已落盘或无需 preview 时，可安全清空 loading 尾泡 overlay answer。
