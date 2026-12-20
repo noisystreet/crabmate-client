@@ -82,7 +82,8 @@ crates/
 | 模型密钥 | 本机 keyring → 回合注入 | 每轮请求体 `client_llm.{api_key,model,api_base}`（同 WASM UI 设置子集）；CLI/env 提供，缺省时 read-only 回退壳钥匙串 |
 | GitHub token | 现已请求作用域 | 头 `X-CrabMate-GitHub-Token` |
 
-> **HTTP / SSE 超时预算（TUI 侧）**：建连 10s、非流式请求（health / 审批 / JSON API）30s、取消 5s（`src/serve/client.rs`、`src/serve/json_api.rs`）；`/chat/stream` **不设**请求级总超时（长回合会被掐断），改由字节级空闲上限 90s（≈ serve `KeepAlive` 6 个心跳）判定 NAT / 代理黑洞，并在已拿 `x-stream-job-id` 时按上表「断线续传」自动续流（`src/serve/chat_stream.rs`）。
+> **HTTP / SSE 超时预算（TUI 侧）**：建连 10s、非流式请求（health / 审批 / JSON API）30s、取消 5s（`src/serve/client.rs`、`src/serve/json_api.rs`）；`/chat/stream` **不设**请求级总超时（长回合会被掐断），改由字节级空闲上限 90s（≈ serve `KeepAlive` 6 个心跳）判定 NAT / 代理黑洞，并在已拿 `x-stream-job-id` 时按上表「断线续传」自动续流（`src/serve/chat_stream.rs`）。**读到 EOF 不等于回合完成**：只有终态帧（`RUN_FINISHED` / `RUN_ERROR`）能宣布完成，没见到就按读失败处理（有 job 句柄时给 `InterruptedStream` 去续流）——与 Desktop 的 #780 是同一条不变量，TUI 这一侧由 #782 补上。
+> 两端空闲数不同是故意的：TUI 只数**字节**（90s，注释帧也会重置），Desktop 另有一条「久无 `data:` 负载」的回合级兜底（按服务端默认 3600s，见 `frontend/src/api/chat_stream/body_reader.rs`）。
 
 > **模型密钥 / Web Bearer（CLI/env + 壳钥匙串回退，P3 已落地）**：`crabmate-tui chat|repl` 支持 `--llm-api-key` / `--llm-model` / `--llm-api-base`（env 沿用 serve 侧模型 env 名：`CM_API_KEY` / `CM_MODEL` / `CM_API_BASE`），有任一非空时随 `POST /chat/stream` 发送 `client_llm.{api_key,model,api_base}`，语义同 WASM UI「设置 → API 密钥/模型」——供 bearer 鉴权且服务端未设 `API_KEY` 的 serve（如个人云）使用；密钥仅存进程内、不落盘。`--bearer` 仍是 Web Bearer（≠ 模型 API_KEY）。**`--bearer` / `--llm-api-key`（或对应 env）缺省时**，TUI read-only 回退读取桌面壳已写入同一系统钥匙串（service
 > `com.crabmate.credentials`）的槽位：`tauri_connect_web_api_bearer` / `tauri_client_llm_api_key`，不写壳槽位；`--no-keyring` 关闭回退（无条目或钥匙串不可用时静默跳过）。

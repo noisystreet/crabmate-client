@@ -185,6 +185,28 @@ fn prompt_tokens_from_line(line: &str) -> Option<TiktokenPromptTokensSnapshot> {
     let v: Value = serde_json::from_str(line).ok()?;
     tiktoken_from_ag_ui_object(&v).or_else(|| v.get("data").and_then(tiktoken_from_ag_ui_object))
 }
+/// 这一行是不是**回合终态帧**（`RUN_FINISHED` / `RUN_ERROR`）——共享解析器把它们归为
+/// `SseDispatch::StreamEnded`。
+///
+/// 单独开一个谓词的原因：`classify_line` 不消费这个 dispatch（TUI 只按渲染动作走），
+/// 而且带 `tiktokenPromptTokens` 的 `RUN_FINISHED` 会在 `classify_line` 入口就被短路成
+/// [`LineAction::PromptTokens`] —— 那一帧**同时也是终态**，不能因此漏记。
+///
+/// `RUN_ERROR` 在本文件里由 `classify_line` 的 `Err(TermError::RunError)` 收口（更早返回），
+/// 所以那边不依赖这个 flag；谓词仍把它算终态，是为了语义完整（它同样是回合的结束）。
+///
+/// #782：读到 EOF 却没见到终态帧说明流被截断，**不能**算回合完成。
+pub(crate) fn is_terminal_frame(line: &str) -> bool {
+    // 先做一次廉价子串预筛：`handle_sse_data` 是**逐行**（每个正文 delta 也算一行）调用，
+    // 而 `parse_with_collector` = serde_json 解析 + 整套 dispatch —— 正文是热路径，
+    // 别让每个 delta 都多一次解析。同 `prompt_tokens_from_line` 的做法。
+    // 命中子串不代表就是终态帧（正文里也可能出现这两个词），后面仍由解析器判定。
+    if !line.contains("RUN_FINISHED") && !line.contains("RUN_ERROR") {
+        return false;
+    }
+    parse_with_collector(line, &RefCell::new(Collected::default())) == SseDispatch::StreamEnded
+}
+
 /// 单行 AG-UI SSE → 终端动作。
 pub(crate) fn classify_line(line: &str) -> Result<LineAction, TermError> {
     dump_frame(line);
@@ -825,6 +847,43 @@ mod tests {
             }
             other => panic!("unexpected {other:?}"),
         }
+    }
+
+    /// #782：终态判定与 `classify_line` 的动作无关 —— 带 `tiktokenPromptTokens` 的
+    /// `RUN_FINISHED` 会被 `classify_line` 短路成 `PromptTokens`，但它**同样是终态**。
+    #[test]
+    fn terminal_frames_are_recognised_even_when_classified_as_prompt_tokens() {
+        assert!(is_terminal_frame(
+            r#"{"type":"RUN_FINISHED","threadId":"t","runId":"r"}"#
+        ));
+        let with_tiktoken = r#"{"type":"RUN_FINISHED","tiktokenPromptTokens":{"prompt_tokens":9}}"#;
+        assert!(is_terminal_frame(with_tiktoken));
+        assert!(matches!(
+            classify_line(with_tiktoken).unwrap(),
+            LineAction::PromptTokens(_)
+        ));
+        assert!(is_terminal_frame(
+            r#"{"type":"RUN_ERROR","error":{"message":"fail"}}"#
+        ));
+        // 非终态：正文 delta / 控制面事件 / 纯文本都不算
+        assert!(!is_terminal_frame(
+            r#"{"type":"TEXT_MESSAGE_CONTENT","delta":"hi"}"#
+        ));
+        assert!(!is_terminal_frame(
+            r#"{"type":"CUSTOM","customType":"timeline_log"}"#
+        ));
+        assert!(!is_terminal_frame("plain text"));
+    }
+
+    /// 预筛的边界：正文 / 控制面文本里**提到** `RUN_FINISHED` 不算终态帧（仍由解析器判定）。
+    #[test]
+    fn a_payload_mentioning_run_finished_is_not_a_terminal_frame() {
+        assert!(!is_terminal_frame(
+            r#"{"type":"TEXT_MESSAGE_CONTENT","delta":"协议要求先发 RUN_FINISHED"}"#
+        ));
+        assert!(!is_terminal_frame(
+            r#"{"type":"CUSTOM","customType":"timeline_log","detail":"RUN_ERROR 的处理"}"#
+        ));
     }
 
     #[test]

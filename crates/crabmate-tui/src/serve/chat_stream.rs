@@ -17,7 +17,7 @@ use serde_json::Value;
 use tokio::sync::watch;
 
 use crate::serve::approval::ApprovalGate;
-use crate::serve::chat_classify::classify_line;
+use crate::serve::chat_classify::{classify_line, is_terminal_frame};
 use crate::serve::chat_dispatch::dispatch_line_action;
 use crate::serve::client::ServeClient;
 use crate::serve::error::TermError;
@@ -34,6 +34,12 @@ pub struct ChatStreamOutcome {
     /// cancel 请求是否送达（`cancelled_by_user=true` 且此字段为 `false` 时 job 可能仍在跑，可续传）。
     pub cancel_acknowledged: bool,
     pub last_event_id: u64,
+    /// 见到过回合终态帧（`RUN_FINISHED` / `RUN_ERROR`）。
+    ///
+    /// #782：**只有终态帧能宣布本回合完成**。读到 EOF 却没见到它 ⇒ 流被截断，
+    /// `consume_sse_response` 会报错并（有 `job_id` 时）给 `InterruptedStream` 去续流，
+    /// 不再把「少了一段」的回合当成功收尾（Desktop 侧同族修正是 #780）。
+    pub saw_terminal: bool,
 }
 
 /// 随 `/chat/stream` 发送的 `client_llm` 覆盖（同 WASM UI「设置 → API 密钥/模型」的子集）。
@@ -385,6 +391,22 @@ fn stream_read_error(outcome: &ChatStreamOutcome, cause: &str) -> TermError {
     }
 }
 
+/// 读到 EOF 之后的收尾判据（#782）：**没有终态帧就不算完成**。
+///
+/// 流被截断（代理中断 / 服务端重启 / 上游掉线）时 HTTP 仍可能「干净」地结束 ——
+/// 只有 `RUN_FINISHED` / `RUN_ERROR` 能宣布本回合真的跑完。否则按读失败处理：
+/// 有 `job_id` 时 [`stream_read_error`] 给出 `TermError::InterruptedStream`（调用方据此自动 /
+/// 手动 `/resume` 续流），没有就是 `TermError::Stream`。
+fn require_terminal_frame(outcome: &ChatStreamOutcome) -> Result<(), TermError> {
+    if outcome.saw_terminal {
+        return Ok(());
+    }
+    Err(stream_read_error(
+        outcome,
+        "SSE stream ended without a terminal frame (RUN_FINISHED)",
+    ))
+}
+
 /// SSE 字节级空闲上限：serve 的 SSE 走 axum `KeepAlive::default()`（约 15s 一个注释帧），
 /// 正常回合不会静默这么久。超过即判定连接已被 NAT / 中间代理黑洞（TCP 未断但无数据），
 /// 中断本轮；已拿到 job 句柄时解析为 [`TermError::InterruptedStream`] 以便续流。
@@ -434,7 +456,9 @@ async fn consume_sse_response(
         buffer.push_str(&String::from_utf8_lossy(&chunk));
         drain_sse_buffer(client, opts, &mut buffer, outcome, sink, approval).await?;
     }
-    flush_sse_tail(client, opts, &mut buffer, outcome, sink, approval).await
+    flush_sse_tail(client, opts, &mut buffer, outcome, sink, approval).await?;
+    // #782：EOF 不等于「回合完成」——必须有终态帧；否则报错交回上层（续流 / 报错）。
+    require_terminal_frame(outcome)
 }
 
 /// 等待取消源：`cancel = None`（文本模式）监听 `ctrl_c` 信号；
@@ -541,7 +565,9 @@ async fn drain_sse_buffer(
         let Some(data) = block.data else {
             continue;
         };
-        handle_sse_data(client, opts, &data, sink, approval).await?;
+        if handle_sse_data(client, opts, &data, sink, approval).await? {
+            outcome.saw_terminal = true;
+        }
     }
     // 本 chunk 的帧都处理完了：通知攒批的实现方（全屏 TUI）把增量发出去。
     // 放在 drain 的末尾而不是每个 `handle_sse_data` 之后 —— 一批 = 一个 chunk，
@@ -550,25 +576,30 @@ async fn drain_sse_buffer(
     Ok(())
 }
 
+/// 返回 `true` 表示这段数据里出现了**回合终态帧**（`RUN_FINISHED` / `RUN_ERROR`，#782）。
 async fn handle_sse_data(
     client: &ServeClient,
     opts: &ChatStreamOptions,
     data: &str,
     sink: &mut dyn StreamSink,
     approval: &mut dyn ApprovalGate,
-) -> Result<(), TermError> {
+) -> Result<bool, TermError> {
     if is_sse_done_sentinel(data) {
-        return Ok(());
+        return Ok(false);
     }
+    let mut saw_terminal = false;
     for line in data.lines() {
         let line = line.trim();
         if line.is_empty() {
             continue;
         }
+        // 终态判定放在 `classify_line` 之外：带 `tiktokenPromptTokens` 的 `RUN_FINISHED`
+        // 会被它短路成 `PromptTokens`（那一帧同样是终态，不能因此漏记）。
+        saw_terminal |= is_terminal_frame(line);
         let action = classify_line(line)?;
         dispatch_line_action(client, &opts.approval_session_id, action, sink, approval).await?;
     }
-    Ok(())
+    Ok(saw_terminal)
 }
 
 fn write_out(out: &mut dyn Write, s: &str) -> Result<(), TermError> {
@@ -582,339 +613,5 @@ fn write_out(out: &mut dyn Write, s: &str) -> Result<(), TermError> {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-    use crate::serve::approval::{ApprovalDecision, AutoAllowOnce, CommandApprovalData};
-
-    struct CaptureGate {
-        seen: Vec<CommandApprovalData>,
-        decision: ApprovalDecision,
-    }
-
-    impl ApprovalGate for CaptureGate {
-        fn decide(&mut self, req: &CommandApprovalData) -> Result<ApprovalDecision, TermError> {
-            self.seen.push(req.clone());
-            Ok(self.decision)
-        }
-    }
-
-    /// 问卷答案只在**提交那一轮**出现；普通回合不带该键（服务端按键存在性解析）。
-    #[test]
-    fn clarify_answers_ride_only_the_submitting_turn() {
-        let plain = ChatStreamOptions {
-            message: "继续".into(),
-            ..ChatStreamOptions::default()
-        };
-        assert!(
-            chat_stream_body(&plain)
-                .get("clarify_questionnaire_answers")
-                .is_none(),
-            "普通回合不该带问卷答案"
-        );
-
-        let answering = ChatStreamOptions {
-            message: "（已回答澄清问卷）".into(),
-            clarify_questionnaire_answers: Some(serde_json::json!({
-                "questionnaire_id": "q-42",
-                "answers": {"name": "crabmate"}
-            })),
-            ..ChatStreamOptions::default()
-        };
-        let body = chat_stream_body(&answering);
-        assert_eq!(
-            body["clarify_questionnaire_answers"]["questionnaire_id"],
-            "q-42"
-        );
-        assert_eq!(
-            body["clarify_questionnaire_answers"]["answers"]["name"],
-            "crabmate"
-        );
-        // 题面本身不发回去：服务端按 `questionnaire_id` 认领，重发会撑大请求体。
-        assert!(
-            body["clarify_questionnaire_answers"]
-                .get("fields")
-                .is_none()
-        );
-    }
-
-    #[test]
-    fn auto_allow_once_gate() {
-        let mut g = AutoAllowOnce;
-        let req = CommandApprovalData {
-            command: "x".into(),
-            args: String::new(),
-            allowlist_key: None,
-            permission_level: None,
-        };
-        assert_eq!(g.decide(&req).unwrap(), ApprovalDecision::AllowOnce);
-    }
-
-    #[test]
-    fn capture_gate_records() {
-        let mut g = CaptureGate {
-            seen: Vec::new(),
-            decision: ApprovalDecision::Deny,
-        };
-        let req = CommandApprovalData {
-            command: "df".into(),
-            args: "-h".into(),
-            allowlist_key: Some("df".into()),
-            permission_level: None,
-        };
-        assert_eq!(g.decide(&req).unwrap(), ApprovalDecision::Deny);
-        assert_eq!(g.seen.len(), 1);
-    }
-
-    fn base_opts() -> ChatStreamOptions {
-        ChatStreamOptions {
-            message: "hi".into(),
-            approval_session_id: "a1".into(),
-            ..ChatStreamOptions::default()
-        }
-    }
-
-    #[test]
-    fn chat_body_includes_client_llm_fields() {
-        let body = chat_stream_body(&ChatStreamOptions {
-            conversation_id: Some("c1".into()),
-            client_llm: Some(ClientLlmFields {
-                api_key: Some(" sk-abc ".into()),
-                model: Some("gpt-x".into()),
-                api_base: None,
-                llm_thinking_mode: None,
-                llm_context_tokens: None,
-            }),
-            ..base_opts()
-        });
-        assert_eq!(body["message"], "hi");
-        assert_eq!(body["client_sse_protocol"], SSE_PROTOCOL_VERSION);
-        assert_eq!(body["client_llm"]["api_key"], "sk-abc");
-        assert_eq!(body["client_llm"]["model"], "gpt-x");
-        assert!(body["client_llm"].get("api_base").is_none());
-        assert!(body.get("stream_resume").is_none());
-    }
-
-    #[test]
-    fn chat_body_includes_thinking_mode_only_when_on_or_off() {
-        let body = chat_stream_body(&ChatStreamOptions {
-            client_llm: Some(ClientLlmFields {
-                llm_thinking_mode: Some(" on ".into()),
-                ..ClientLlmFields::default()
-            }),
-            ..base_opts()
-        });
-        assert_eq!(body["client_llm"]["llm_thinking_mode"], "on");
-
-        let body = chat_stream_body(&ChatStreamOptions {
-            client_llm: Some(ClientLlmFields {
-                model: Some("m".into()),
-                llm_thinking_mode: Some("off".into()),
-                ..ClientLlmFields::default()
-            }),
-            ..base_opts()
-        });
-        assert_eq!(body["client_llm"]["llm_thinking_mode"], "off");
-
-        for silent in [None, Some("server".to_string()), Some("".to_string())] {
-            let body = chat_stream_body(&ChatStreamOptions {
-                client_llm: Some(ClientLlmFields {
-                    model: Some("m".into()),
-                    llm_thinking_mode: silent,
-                    ..ClientLlmFields::default()
-                }),
-                ..base_opts()
-            });
-            assert!(
-                body["client_llm"].get("llm_thinking_mode").is_none(),
-                "server/空思考模式不发送"
-            );
-        }
-    }
-
-    #[test]
-    fn chat_body_top_level_temperature_when_valid_range() {
-        let body = chat_stream_body(&ChatStreamOptions {
-            temperature: Some(0.7),
-            ..base_opts()
-        });
-        assert_eq!(body["temperature"], 0.7);
-
-        let body = chat_stream_body(&ChatStreamOptions {
-            temperature: Some(2.0),
-            ..base_opts()
-        });
-        assert_eq!(body["temperature"], 2.0);
-
-        for t in [
-            None,
-            Some(-0.1),
-            Some(2.1),
-            Some(f64::NAN),
-            Some(f64::INFINITY),
-        ] {
-            let body = chat_stream_body(&ChatStreamOptions {
-                temperature: t,
-                ..base_opts()
-            });
-            assert!(
-                body.get("temperature").is_none(),
-                "非法/越界温度不发送 {t:?}"
-            );
-        }
-    }
-
-    #[test]
-    fn chat_body_context_tokens_only_positive_number() {
-        let body = chat_stream_body(&ChatStreamOptions {
-            client_llm: Some(ClientLlmFields {
-                model: Some("m".into()),
-                llm_context_tokens: Some(" 8000 ".into()),
-                ..ClientLlmFields::default()
-            }),
-            ..base_opts()
-        });
-        assert_eq!(body["client_llm"]["llm_context_tokens"], 8000);
-
-        // 0 / 非数字 / 空 → 键省略（client_llm 仍因 model 存在而发送）。
-        for silent in [Some("0".to_string()), Some("abc".to_string()), None] {
-            let body = chat_stream_body(&ChatStreamOptions {
-                client_llm: Some(ClientLlmFields {
-                    model: Some("m".into()),
-                    llm_context_tokens: silent.clone(),
-                    ..ClientLlmFields::default()
-                }),
-                ..base_opts()
-            });
-            assert!(
-                body["client_llm"].get("llm_context_tokens").is_none(),
-                "0/非数字/空不发送 {silent:?}"
-            );
-        }
-    }
-
-    #[test]
-    fn chat_body_readonly_ttl_secs_sends_zero_when_disabled() {
-        let body = chat_stream_body(&ChatStreamOptions {
-            readonly_tool_ttl_cache_secs: Some(0),
-            ..base_opts()
-        });
-        assert_eq!(body["readonly_tool_ttl_cache_secs"], 0);
-
-        let base = chat_stream_body(&base_opts());
-        assert!(base.get("readonly_tool_ttl_cache_secs").is_none());
-    }
-
-    #[test]
-    fn chat_body_omits_client_llm_when_empty() {
-        let base = chat_stream_body(&base_opts());
-        assert!(base.get("client_llm").is_none());
-
-        let blank = chat_stream_body(&ChatStreamOptions {
-            client_llm: Some(ClientLlmFields {
-                api_key: Some("   ".into()),
-                model: None,
-                api_base: Some(String::new()),
-                llm_thinking_mode: Some("server".into()),
-                llm_context_tokens: None,
-            }),
-            ..base_opts()
-        });
-        assert_eq!(blank, base);
-    }
-
-    #[test]
-    fn chat_body_includes_stream_resume() {
-        let body = chat_stream_body(&ChatStreamOptions {
-            conversation_id: Some("c1".into()),
-            stream_resume: Some(StreamResume {
-                job_id: 42,
-                after_seq: 7,
-            }),
-            ..base_opts()
-        });
-        assert_eq!(body["stream_resume"]["job_id"], 42);
-        assert_eq!(body["stream_resume"]["after_seq"], 7);
-        assert!(body.get("client_llm").is_none());
-    }
-
-    #[test]
-    fn chat_body_includes_agent_role_and_session_mode() {
-        let body = chat_stream_body(&ChatStreamOptions {
-            agent_role: Some(" coder ".into()),
-            session_mode: Some("plan".into()),
-            ..base_opts()
-        });
-        assert_eq!(body["agent_role"], "coder");
-        assert_eq!(body["session_mode"], "plan");
-    }
-
-    #[test]
-    fn chat_body_omits_mode_and_role_when_unset() {
-        let body = chat_stream_body(&ChatStreamOptions {
-            session_mode: Some("   ".into()),
-            ..base_opts()
-        });
-        assert!(body.get("agent_role").is_none());
-        assert!(body.get("session_mode").is_none());
-    }
-
-    #[test]
-    fn chat_body_carries_permission_level_intent_and_trims_it() {
-        let body = chat_stream_body(&ChatStreamOptions {
-            permission_level: Some(" read ".into()),
-            ..base_opts()
-        });
-        assert_eq!(body["permission_level"], "read");
-        // 空白 = 不表达意图（沿用会话持久值），不能发一个空串过去被当成非法档位。
-        let blank = chat_stream_body(&ChatStreamOptions {
-            permission_level: Some("   ".into()),
-            ..base_opts()
-        });
-        assert!(blank.get("permission_level").is_none());
-    }
-
-    #[test]
-    fn chat_body_default_omits_optional_blocks() {
-        let body = chat_stream_body(&base_opts());
-        assert!(body.get("client_llm").is_none());
-        assert!(body.get("agent_role").is_none());
-        assert!(body.get("session_mode").is_none());
-        assert!(body.get("stream_resume").is_none());
-    }
-
-    #[test]
-    fn stream_error_keeps_resume_point_when_job_known() {
-        let outcome = ChatStreamOutcome {
-            job_id: Some(9),
-            last_event_id: 3,
-            ..ChatStreamOutcome::default()
-        };
-        match stream_read_error(&outcome, "synthetic stream error") {
-            TermError::InterruptedStream {
-                job_id, after_seq, ..
-            } => {
-                assert_eq!(job_id, 9);
-                assert_eq!(after_seq, 3);
-            }
-            other => panic!("unexpected {other:?}"),
-        }
-    }
-
-    #[test]
-    fn parses_stream_job_id() {
-        assert_eq!(parse_stream_job_id(" 42 "), Some(42));
-        assert_eq!(parse_stream_job_id("12"), Some(12));
-        assert_eq!(parse_stream_job_id("abc"), None);
-        assert_eq!(parse_stream_job_id(""), None);
-    }
-
-    #[test]
-    fn stream_cancel_counts_first_then_force_quit() {
-        let c = StreamCancel::new();
-        assert_eq!(*c.rx.borrow(), 0);
-        c.cancel();
-        assert_eq!(*c.rx.borrow(), 1);
-        c.cancel();
-        assert_eq!(*c.rx.borrow(), 2);
-    }
-}
+#[path = "chat_stream_tests.rs"]
+mod tests;
