@@ -490,12 +490,13 @@ impl TurnRowQueue {
         if preview.trim().is_empty() {
             return String::new();
         }
-        if !turn.tool_phase_open() {
-            if let Some(final_row) = messages.iter().find(|m| m.id == FINAL_ANSWER_ROW_ID) {
-                if final_row.text.trim() == preview.trim() {
-                    return String::new();
-                }
-            }
+        // 已**定稿**的助手行（终答 / 旁白 commentary-*）已持有这段正文 → preview 置空，
+        // 尾泡不再画第二遍。原来只比 `turn-final-answer`（且只在批关着时），漏了
+        // `turn-commentary-*`：批开着时 `loading_preview_text` 回的正是 active commentary 的
+        // 文字，于是同一段旁白既画在 `turn-commentary-*` 行上、又被写回 overlay 画在尾泡上
+        //（用户看到「旁白气泡 → 思考 → 同样的旁白气泡」）。批关着时同样成立。
+        if super::text_ownership::live_text_owned(messages, preview.as_str()) {
+            return String::new();
         }
         if !turn.tool_phase_open()
             && let Some(load) = messages.iter().find(|m| is_loading_plain_assistant(m))

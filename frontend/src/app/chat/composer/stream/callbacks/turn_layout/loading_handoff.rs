@@ -6,7 +6,6 @@
 
 use leptos::prelude::GetUntracked;
 
-use crate::message_loading::is_loading_plain_assistant;
 use crate::storage::StoredMessage;
 use crate::stream_text_overlay::{
     stream_overlay_answer_for_message, stream_overlay_clear_answer_for_message,
@@ -14,7 +13,9 @@ use crate::stream_text_overlay::{
 
 use super::super::super::context::ChatStreamCallbackCtx;
 
-/// 除 `loading_idx` 外，是否已有定稿助手行持有与 `live_trim` 完全相同的正文。
+/// 除 `loading_idx` 外，是否已有定稿助手行持有与 `live_trim` 相同的正文。
+///
+/// 判定委托 [`super::text_ownership::live_text_owner`]（单一收口，fuzzy 比较）。
 pub(super) fn persisted_assistant_owns_live_text(
     messages: &[StoredMessage],
     loading_idx: usize,
@@ -23,12 +24,10 @@ pub(super) fn persisted_assistant_owns_live_text(
     if live_trim.is_empty() {
         return false;
     }
-    messages.iter().enumerate().any(|(i, m)| {
-        i != loading_idx
-            && m.role == "assistant"
-            && !m.is_tool
-            && !is_loading_plain_assistant(m)
-            && m.text.trim() == live_trim
+    super::text_ownership::live_text_owner(messages, live_trim).is_some_and(|owner| {
+        messages
+            .get(loading_idx)
+            .is_none_or(|load| !std::ptr::eq(owner, load))
     })
 }
 
@@ -37,16 +36,7 @@ pub(super) fn persisted_assistant_owns_live_text_any(
     messages: &[StoredMessage],
     live_text: &str,
 ) -> bool {
-    let live_trim = live_text.trim();
-    if live_trim.is_empty() {
-        return false;
-    }
-    messages.iter().any(|m| {
-        m.role == "assistant"
-            && !m.is_tool
-            && !is_loading_plain_assistant(m)
-            && m.text.trim() == live_trim
-    })
+    super::text_ownership::live_text_owned(messages, live_text)
 }
 
 /// 若 loading 尾泡 **stored** 正文已与某条定稿助手行同文，清空该尾泡 `text` 并返回 `true`。

@@ -139,6 +139,8 @@ On release: move `[Unreleased]` entries into a new version section and tag (e.g.
 
 ### Fixed
 
+- **A finalized commentary no longer reappears in the loading tail bubble.** (#795)
+
 - **A silent SSE gap (long tool) no longer ends the turn; tool rows stop saying "interrupted".**
 
 - **TUI no longer counts a stream that ends without its terminal frame as a finished turn.**

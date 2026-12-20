@@ -403,6 +403,7 @@ pub fn plan_tui_body_patch(prev: Option<&TuiBodyChunks>, next: &TuiBodyChunks) -
     };
     if !answer_tail_is_incremental(prev, next)
         || !think_head_match(prev.think.as_ref(), next.think.as_ref())
+        || answer_emptied(prev, next)
     {
         return TuiBodyPatch::ReplaceAll {
             chunks: next.clone(),
@@ -424,6 +425,19 @@ pub fn plan_tui_body_patch(prev: Option<&TuiBodyChunks>, next: &TuiBodyChunks) -
             open_plain,
         },
     }
+}
+
+/// 正文从「有」变成「空」（overlay 被清 / preview 置空）→ 必须整段替换。
+///
+/// 增量分支在「无正文增量」时是**维持现状**（`append_closed` 空 + `open_plain=None`
+/// → `return true` 不动 DOM），所以正文被清掉这一方向不走 ReplaceAll 就会把旧正文
+/// 留在 DOM 上：状态里 `textlen=0`、overlay 空，屏上却还画着那段（#795 的第二现场：
+/// 已定稿行 + 尾泡同文）。
+fn answer_emptied(prev: &TuiBodyChunks, next: &TuiBodyChunks) -> bool {
+    let empty = |c: &TuiBodyChunks| {
+        c.closed.is_empty() && c.open_plain.as_deref().is_none_or(str::is_empty)
+    };
+    !empty(prev) && empty(next)
 }
 
 /// 终答侧可增量：开关未翻转且 `prev.closed` 是 `next.closed` 的前缀。
@@ -612,6 +626,24 @@ mod tests {
                 assert_eq!(open_plain.as_deref(), Some("**ab"));
             }
             other => panic!("expected Incremental, got {other:?}"),
+        }
+    }
+
+    #[test]
+    fn answer_emptied_forces_replace_all() {
+        // 正文从「有」变「空」（overlay 被清 / preview 置空）：增量分支会「维持现状」，
+        // 旧正文就留在 DOM 上 —— 必须回落 ReplaceAll（#795 的第二现场）。
+        let a = parse_tui_body_chunks("hello", false);
+        let b = parse_tui_body_chunks("", false);
+        assert!(b.closed.is_empty());
+        assert!(
+            b.open_plain.as_deref().is_none_or(str::is_empty),
+            "got {:?}",
+            b.open_plain
+        );
+        match plan_tui_body_patch(Some(&a), &b) {
+            TuiBodyPatch::ReplaceAll { .. } => {}
+            other => panic!("expected ReplaceAll when the answer empties, got {other:?}"),
         }
     }
 
