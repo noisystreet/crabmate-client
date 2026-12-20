@@ -396,18 +396,16 @@ pub(crate) fn tool_process_body_html(
         // 实时输出（`/output` 增量累积）渲染由 `job_output_block_html` 承担（控制本函数 CCN）。
         job_output_html = job_output_block_html(job, locale);
     }
-    let emoji = i18n::tool_kind_emoji_curated(&id)
-        .map(|e| format!("<span class=\"chat-tui-tool-emoji\" aria-hidden=\"true\">{e}</span>"))
-        .unwrap_or_default();
     let open_file_bar = open_file_bar_html(open_file_path, locale);
+    // 工具行 = 状态符 + 名字 + one-line，**不带工具种类 emoji**（#788）：TUI 侧
+    // (`tui_mode/tool_summary.rs`) 也只有状态标记 + `标签: note` —— 种类 emoji 是
+    // Desktop 独有的一条冗余线索（名字与 one-line 已经说清是什么工具、在干什么）。
     let row_inner = format!(
         "<span class=\"chat-tui-tool-status\" aria-label=\"{aria}\" title=\"{aria}\">{status}</span>\
-         {emoji}\
          <span class=\"chat-tui-tool-name\" title=\"{id}\">{name}</span>\
          <span class=\"chat-tui-tool-one-line\">{one}</span>",
         aria = plaintext_to_safe_html(&fields.status_label),
         status = plaintext_to_safe_html(&fields.status),
-        emoji = emoji,
         id = plaintext_to_safe_html(&id),
         name = plaintext_to_safe_html(&label),
         one = plaintext_to_safe_html(&fields.one_line),
@@ -647,10 +645,10 @@ mod tests {
         assert_eq!(fields.one_line, "(working)");
         let html = tool_process_body_html(&m, Locale::ZhHans, None, None, None);
         assert!(html.contains("title=\"git_diff_stat\""), "{html}");
-        // 长尾工具无 curated emoji，避免随机哈希图标。
+        // 工具行不带「工具种类 emoji」（#788）——长尾 / 内置都一样。
         assert!(
             !html.contains("chat-tui-tool-emoji"),
-            "hashed emoji should be omitted: {html}"
+            "tool-kind emoji should be gone: {html}"
         );
         assert!(html.contains("(working)"), "{html}");
         assert!(html.contains("✅"), "{html}");
@@ -668,8 +666,10 @@ mod tests {
         let html = tool_process_body_html(&m, Locale::ZhHans, None, None, None);
         assert!(html.contains(">命令执行<"), "{html}");
         assert!(html.contains("title=\"run_command\""), "{html}");
-        assert!(html.contains("chat-tui-tool-emoji"), "{html}");
-        assert!(html.contains("⚡"), "{html}");
+        // 内置工具（run_command 曾配 ⚡）也不带种类 emoji；状态符仍是那一个槽。
+        assert!(!html.contains("chat-tui-tool-emoji"), "{html}");
+        assert!(!html.contains("⚡"), "{html}");
+        assert!(html.contains("chat-tui-tool-status"), "{html}");
         assert!(html.contains("cargo clippy --workspace"), "{html}");
     }
 

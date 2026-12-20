@@ -13,6 +13,8 @@ On release: move `[Unreleased]` entries into a new version section and tag (e.g.
 
 ### Added
 
+- **Tool rows drop the per-tool kind emoji; only the status mark stays (matches the TUI).** (#788)
+
 - **A reasoning delta that lands while a tool batch is open joins the anchored think block.** (#786)
 
 - **Right-click a lane row to disconnect it; the status bar says which lane went.**

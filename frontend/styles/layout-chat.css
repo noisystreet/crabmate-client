@@ -814,13 +814,6 @@
   line-height: 1.45;
 }
 
-.chat-tui-tool-emoji {
-  flex: 0 0 auto;
-  opacity: 0.72;
-  font-size: var(--text-sm);
-  line-height: 1;
-}
-
 .chat-tui-tool-name {
   flex: 0 0 auto;
   font-weight: var(--font-weight-label, 600);
