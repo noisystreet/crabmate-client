@@ -284,5 +284,8 @@ fn svg_common() -> (&'static str, &'static str, &'static str, &'static str, &'st
 
 ### 遗留（非本方案范围）
 
+- **已关闭（#788）**：工具卡的种类 emoji（`i18n::tool_cards::tool_kind_emoji_curated`）已从工具行
+  删除 —— 工具行只留状态符 + 名字 + one-line（与 TUI 的 `✓/✗/? + 标签: note` 同形）。
+  对应的 `.chat-tui-tool-emoji` 规则与那张约 70 条的表一并删掉；`▸` / `×` / ` ✓` 那几处原位保留。
 - **工具卡 emoji**（`i18n/tool_cards.rs` 按工具种类给彩色 emoji）与**原生 DOM 字符串路径的图标**（`▸` @ `tool_process.rs`、`×` @ `chat_image_lightbox.rs`、` ✓` @ `settings_mcp_status.rs`）：前者是独立视觉体系；后者在 Leptos 组件树之外，替换要么需要生命周期 hack、要么再造一份属性模板（见「第 3 步补」），均按判据保留，清单见第 3 步第 3、5 条。
 - **图标尺寸字面量已清零**：`frontend/styles` 内不再有图标尺寸的 px / rem 字面量（原 `.settings-page-back svg` 的 16px 已在审查阶段收进 `--icon-lg`）；第 2 步补收范围见上。
