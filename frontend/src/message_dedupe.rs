@@ -65,4 +65,37 @@ mod tests {
         let compact = "当前目录下有三个压缩包：\n1. **A** — x\n2. **B** — y";
         assert!(assistant_texts_fuzzy_duplicate(expanded, compact));
     }
+
+    fn row(id: &str, text: &str, loading: bool) -> StoredMessage {
+        use crate::storage::StoredMessageState;
+        StoredMessage {
+            id: id.into(),
+            role: "assistant".into(),
+            text: text.into(),
+            reasoning_text: String::new(),
+            image_urls: vec![],
+            state: loading.then_some(StoredMessageState::Loading),
+            is_tool: false,
+            tool_call_id: None,
+            tool_name: None,
+            created_at: 0,
+        }
+    }
+
+    #[test]
+    fn finalized_owner_table() {
+        // 成稿旁白持有同文（空白归一化后相等）→ 认它
+        let c = vec![row("c1", "旁白 正文。", false)];
+        assert_eq!(
+            finalized_assistant_owner(&c, "旁白\n正文。").map(|m| m.id.as_str()),
+            Some("c1")
+        );
+        // loading 尾泡不算 owner
+        let l = vec![row("load", "旁白 正文。", true)];
+        assert!(finalized_assistant_owner(&l, "旁白 正文。").is_none());
+        // 空 live 文本不判
+        assert!(finalized_assistant_owner(&c, "  ").is_none());
+        // 不同文本 → 无 owner
+        assert!(finalized_assistant_owner(&c, "这段正文。").is_none());
+    }
 }

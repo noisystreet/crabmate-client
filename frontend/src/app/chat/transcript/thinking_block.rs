@@ -16,6 +16,7 @@ use super::body_parse_cache::{
     TuiBodyParseCache, parse_think_chunks_full, parse_think_chunks_incremental,
 };
 use super::line_markdown::{THINK_TAIL_ATTR, ThinkBlock, render_open_active_html};
+use crate::storage::is_turn_projection_row_id;
 
 /// 与 [`crate::stream_text_overlay::message_text_for_display_including_stream_overlay`] 相同的
 /// 合并规则，但返回拆分后的（思维链, 终答），供折叠思考块渲染。
@@ -217,4 +218,32 @@ pub(super) fn update_think_section(
             .insert_adjacent_html("afterbegin", &section_html)
             .is_ok(),
     }
+}
+
+/// 这段 live 正文是否已由**本回合投影行**（旁白 `turn-commentary-*` / 终答 `turn-final-answer`）持有
+/// → 本行 answer 段藏起来，不画第二遍（#795 / #798 s2-b）。
+///
+/// 只读判定：不改状态、不清 overlay（清数据必须有接管方，见 #798 原则 3）。
+///
+/// 判据只认**本回合投影键**（复用 [`is_commentary_row_id`] / [`FINAL_ANSWER_ROW_ID`] 那一对，
+/// 别再复制第三份）：认全部成稿助手行会把「上一轮恰好说了同一句话」误判成 owner、把答案藏掉。
+/// 认不出来时**宁可不藏**（最坏回到「同文两个气泡」的旧行为，不丢内容）。
+///
+/// 预筛：本回合还没有任何投影行时直接 `false`，省掉每帧的展示正文解析（流式热路径）。
+pub(super) fn live_answer_owned_elsewhere(
+    message: &StoredMessage,
+    messages: &[StoredMessage],
+    ctx: &super::transcript_sync::TuiRenderCtx<'_>,
+) -> bool {
+    if !messages
+        .iter()
+        .any(|m| is_turn_projection_row_id(m.id.as_str()))
+    {
+        return false;
+    }
+    let (_, answer) =
+        message_think_answer_display_text(message, ctx.session_id, ctx.overlay, ctx.locale, true);
+    answer.trim().len() >= 8
+        && crate::message_dedupe::finalized_assistant_owner(messages, answer.as_str())
+            .is_some_and(|m| is_turn_projection_row_id(m.id.as_str()))
 }

@@ -26,9 +26,8 @@ use super::turn_row_queue::{FINAL_ANSWER_ROW_ID, is_commentary_row_id};
 /// 定稿行 = 非工具、非 loading 尾泡、正文非空；比较走 [`assistant_texts_fuzzy_duplicate`]
 /// （空白归一化后相等，或长含短）—— 空白 / 排版差异不再让「同文」判不出来。
 ///
-/// 三处共用，改这里就同时改到：`loading_preview_for_messages`（preview 置空）、
-/// `should_clear_preview_overlay_answer`（清 overlay）、`sync_turn_projection` 的
-/// `debug_assert`（不变量检查）。
+/// 三处共用，改这里就同时改到：`loading_preview_for_messages`、`should_clear_preview_overlay_answer`
+/// 与 `sync_turn_projection` 的不变量断言。
 #[must_use]
 pub(super) fn live_text_owner<'a>(
     messages: &'a [StoredMessage],
