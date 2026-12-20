@@ -13,6 +13,8 @@ On release: move `[Unreleased]` entries into a new version section and tag (e.g.
 
 ### Added
 
+- **E2E runs serve in a throwaway data dir; local runs stop touching real prefs.** (#793)
+
 - **E2E clears 4 more `waitForTimeout`: scroll-follow sampling and empty-shell sweep.** (#776)
 
 - **E2E clears 3 more `waitForTimeout`; ready-wait and rAF-stall now wait on signals.** (#776)

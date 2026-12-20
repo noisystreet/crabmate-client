@@ -140,6 +140,10 @@ make frontend
 
 **失败取证**：失败用例除 `test-results/` 的截图与 trace 外，还多一份 `console-and-pageerror.txt`（`page.on("console")` / `page.on("pageerror")` 的记录，每例最多 500 行）—— 代价只是 spec 的 `test` / `expect` 改成从 `e2e/fixtures/diagnostics.ts` 导入（门禁 `check-e2e-diagnostics-import` 会拦回 `@playwright/test` 的写法）。serve 与 crabmate-web 的输出落到 `e2e-logs/`（`E2E_LOG_DIR` 可改），脚本 / CI 在失败时打印尾部；CI 把 `e2e-logs/` 一并上传进 `playwright-report` artifact。reporter 是 `list` + `html` + `github`（PR 内联注解）+ `json`（`test-results/results.json`）。
 
+**数据隔离（#793）**：脚本起的 serve 跑在一次性的隔离域里 —— `XDG_DATA_HOME` / `XDG_CONFIG_HOME` / `XDG_STATE_HOME` 与 `CM_CONVERSATION_STORE_SQLITE_PATH` 全指到 `mktemp -d` 的临时目录（`CM_E2E_DATA_DIR` 可指定、`CM_E2E_KEEP_DATA=1` 跑完保留），跑完即删。
+不隔离时它与本机真实使用共用 `~/.local/share/crabmate`（prefs / 侧栏会话桶）与仓库根的 `.crabmate/conversations.db`：活着的 `serve` / desktop / tui 会把 e2e 刚 seed 的会话桶盖回自己的列表（`seedSession` 偶发读不到刚写的桶，本地约 1/95），而 e2e 的 `seedSession` 是整表 PUT，反过来又会把开发者真实的 prefs / 会话桶清掉。
+`XDG_CACHE_HOME` **不**隔离：Playwright 的浏览器就装在 `$XDG_CACHE_HOME/ms-playwright`。
+
 **UI 托管**：Server 默认纯 API（脚本/CI **不传 `--with-web`**）；SPA 由客户端自托管 `crabmate-web`（本仓 `web-host/`，默认 `127.0.0.1:4173`，`--api-base` 指向纯 API serve）。页面经 `#cm_api_base=` hash 交接把 API 指向 serve；serve 须经 `CM_WEB_CORS_ALLOWED_ORIGINS` 放行 web Origin（脚本自动追加 `http://127.0.0.1:$CRABMATE_WEB_PORT`）。跨 Origin 直连 API 与 `crabmate-web --api-base` 的真实使用路径一致。
 
 真实 LLM 规格仅本地：本机钥匙串/E2E 注入已有 `client_llm` 时可不必 `API_KEY`；启用 Web Bearer 时设 `CM_WEB_API_BEARER_TOKEN`。  

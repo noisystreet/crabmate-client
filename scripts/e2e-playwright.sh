@@ -19,6 +19,8 @@
 #   CM_E2E_BUILD_FRONTEND  为 1 且 dist 缺失时执行 make frontend
 #   E2E_DIR                Playwright 目录（默认 e2e/）
 #   E2E_LOG_DIR            serve / crabmate-web 日志目录（默认 e2e-logs/；失败时打印尾部）
+#   CM_E2E_DATA_DIR        e2e 的隔离域目录（默认 mktemp -d）；见下方「数据隔离」
+#   CM_E2E_KEEP_DATA=1     跑完不删隔离域（默认跑完删掉，保留现场时用）
 #
 # 鉴权隔离：serve 在 TOML/env 未设置 bearer 时会回读系统钥匙串（与桌面端同源），
 # 导致本机钥匙串残留 token 时 E2E 稳定 401。因此默认生成一次性
@@ -42,6 +44,37 @@ WEB_LOG="$LOG_DIR/crabmate-web.log"
 BACKEND_PID=""
 WEB_PID=""
 EXIT_CODE=0
+
+# 数据隔离（#793）：这一轮 e2e 的 serve 必须跑在自己的隔离域里。
+#
+# 不做隔离时它和「本机真实使用」共用同一批文件 —— `~/.local/share/crabmate`（prefs /
+# 侧栏会话桶）与仓库根的 `.crabmate/conversations.db`：本机活着的 `crabmate serve`、
+# desktop、tui 都在写它们。后果是双向的：
+#   - 它们随手把 e2e 刚 seed 的会话桶盖回自己的列表 → `seedSession` 回读/轮询看不到
+#     刚写的会话（#793 的两条症状）；
+#   - 反过来 e2e 的 `seedSession` 是**整表 PUT**，每次本地跑都在把开发者真实的
+#     prefs 与会话桶清掉。
+# CI 是干净 runner 所以看不出来 —— 只有本地会踩，且是偶发。
+#
+# 隔离靠三个 XDG 变量（user data / config / state）+ `CM_CONVERSATION_STORE_SQLITE_PATH`
+# （会话库默认按 cwd 解析，不隔离就会落在仓库根那个真实库上；长期记忆复用同一连接，跟着走）。
+# **不**隔离 XDG_CACHE_HOME：Playwright 的浏览器就装在 `$XDG_CACHE_HOME/ms-playwright`，
+# 一起改掉会变成 `browserType.launch: Executable doesn't exist`；`~/.cache/crabmate` 也只是
+# 模型缓存，共享无状态。
+# 不传 `--workspace`：工作区仍是仓库（只读查询类用例才不跑偏），写盘路径都已隔离。
+E2E_DATA_IS_TMP=0
+if [[ -z "${CM_E2E_DATA_DIR:-}" ]]; then
+  E2E_DATA_IS_TMP=1
+  CM_E2E_DATA_DIR="$(mktemp -d "${TMPDIR:-/tmp}/crabmate-e2e-XXXXXX")"
+fi
+E2E_DATA_DIR="$CM_E2E_DATA_DIR"
+export XDG_DATA_HOME="$E2E_DATA_DIR/data"
+export XDG_CONFIG_HOME="$E2E_DATA_DIR/config"
+export XDG_STATE_HOME="$E2E_DATA_DIR/state"
+export CM_CONVERSATION_STORE_SQLITE_PATH="$E2E_DATA_DIR/crabmate/conversations.db"
+mkdir -p "$XDG_DATA_HOME" "$XDG_CONFIG_HOME" "$XDG_STATE_HOME" \
+  "$(dirname "$CM_CONVERSATION_STORE_SQLITE_PATH")"
+echo ">>> 隔离域: $E2E_DATA_DIR（XDG data/config/state + 会话库；不碰本机真实 prefs / 会话桶）"
 
 # 失败取证（#776）：serve / crabmate-web 的输出落盘，别只留在终端上一闪而过。
 mkdir -p "$LOG_DIR"
@@ -112,7 +145,22 @@ on_exit() {
     dump_logs
   fi
   cleanup
+  drop_isolated_data
   exit $rc
+}
+
+# 隔离域是一次性的（#793）：默认跑完就删，`CM_E2E_KEEP_DATA=1` 保留现场。
+# 只删我们自己 mktemp 出来的那个 —— 调用方用 CM_E2E_DATA_DIR 指定的目录不碰。
+drop_isolated_data() {
+  if [[ "$E2E_DATA_IS_TMP" != "1" ]]; then
+    echo ">>> 隔离域（调用方指定）: $E2E_DATA_DIR"
+    return
+  fi
+  if [[ "${CM_E2E_KEEP_DATA:-0}" == "1" ]]; then
+    echo ">>> 隔离域保留: $E2E_DATA_DIR（CM_E2E_KEEP_DATA=1）"
+    return
+  fi
+  rm -rf "$E2E_DATA_DIR"
 }
 trap on_exit EXIT
 
