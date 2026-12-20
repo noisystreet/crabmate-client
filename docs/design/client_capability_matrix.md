@@ -209,7 +209,10 @@ window**: the container holds one runtime per lane (signals + wiring + chat shel
 a `lane-slot--active` class — never rebuilds, so in-flight streams, drafts and scroll positions stay put.
 Storage follows the lane (`<injected key>-l<n>`), since `localStorage` belongs to the origin, not the view.
 Keys are the TUI's table (`Alt+←/→`, `Ctrl+N`, `Alt+1..8`, `F4` jumps to the next lane waiting on an
-approval). **Degradation (route B, deliberate)**: the left rail's lane list covers **this window only** — how
+approval). **Closing a lane is wired**: right-click a lane row → 「断开连接」 — the TUI's `/lane detach`
+counterpart (same user-abort chain for an in-flight turn → drop the lane → fix the active pointer; the **last
+lane refuses** with a spelled-out notice, and the status bar says which lane went).
+**Degradation (route B, deliberate)**: the left rail's lane list covers **this window only** — how
 many lanes other windows hold is not visible here; switch windows first. The WASM `thread_local` singletons
 are still keyed by connection through `ScopeHolder`, which is what makes the single-window shape possible.
 

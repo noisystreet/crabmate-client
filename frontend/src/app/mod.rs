@@ -103,9 +103,14 @@ pub fn App() -> impl IntoView {
         let active = app_ctx.lanes.active_signal();
         // 前台下标一变就重挂 class。`lane0_slot.get()` 是响应式读：lane 0 的 slot 挂上之后
         // 这条 Effect 会再跑一次，把它登记进 `slots`。
+        //
+        // 用 `set_slot_if_absent` 而不是 `set_slot`：lane 0 可能已被「断开连接」摘掉 ——
+        // 那时它的 slot 已从 `slots` 移除、后面几条前移，而这个 NodeRef 仍是 `Some`；
+        // 无条件写回 0 会把**活着的那条**顶出 vec → `apply_active` 管不到它 → 两条 lane
+        // 同时可见（e2e `mock-lane-switch` 的「断开第 0 条后再新建一条并切换」在守这条）。
         Effect::new(move |_| {
             if let Some(el) = lane0_slot.get() {
-                slots.set_slot(0, el.unchecked_into());
+                slots.set_slot_if_absent(0, el.unchecked_into());
             }
             slots.apply_active(active.get());
         });
@@ -124,6 +129,25 @@ pub fn App() -> impl IntoView {
                 lanes.set_active(index);
             }),
         );
+    }
+    // 断开一条 lane（左栏 lane 行右键 → 「断开连接」）。收口在 `LaneSet::detach_lane`
+    // （中止在途 → 摘容器 → 指针修位 → 卸载句柄 → 状态栏那句提示）；这里只补这一层
+    // 独有的两件 DOM 事：把那条 lane 的 slot 摘掉、把 `lane-slot--active` 重新挂对。
+    {
+        let lanes = app_ctx.lanes.clone();
+        let slots_for_detach = slots.clone();
+        lane_actions::register_detach_lane(Rc::new(move |index: usize| {
+            let outcome = lanes.detach_lane(index);
+            if matches!(
+                outcome,
+                crate::app::app_signals::LaneDetachOutcome::Detached { .. }
+            ) {
+                slots_for_detach.remove_slot(index);
+                // `slots` 已经移位，而 `lane-slot--active` 还按旧下标挂着 —— 重挂一次。
+                // （`active` 的 Effect 也会跑，但它在 `remove_slot` 之前可能已经跑过了。）
+                slots_for_detach.apply_active(lanes.active_signal().get_untracked());
+            }
+        }));
     }
     // 左栏行尾「在途耗时」的窗口级心跳（#577）：**只在这里起一次**。放进 lane 接线里会变成
     // 每条 lane 一个定时器（8 条 = 每秒醒 8 次），而它们读的是同一个刻度。
@@ -215,6 +239,9 @@ fn register_new_lane_action(
                 return;
             };
             let ctx = ctx.clone();
+            // 挂载之后要把卸载句柄按 lane 下标存进容器（右键「断开连接」要靠它）——
+            // 上面那句 `ctx.clone()` 会被 `mount` 闭包吃掉，所以先另留一份容器句柄。
+            let lanes_for_disposer = ctx.lanes.clone();
             let mount = move || {
                 leptos::mount::mount_to(slot, move || {
                     // 行数据由 `add_lane` 一并推进容器（名字 + 基址），左栏立刻能看到这一条。
@@ -227,9 +254,11 @@ fn register_new_lane_action(
                 Some(owner) => owner.with(mount),
                 None => mount(),
             };
-            // 还没有「关 lane」入口，先放弃句柄（与 `mount_to_body` 同一取舍）。关 lane 落地时
-            // 改成把 handle 存进 `LaneSet`，关闭时 drop 以清理那条 lane 的反应式系统。
-            handle.forget();
+            // 把 `mount_to` 的句柄存进 `LaneSet`：断开这条 lane 时 drop 它，那条 lane 的
+            // 反应式系统（`Effect` / 信号）连 DOM 一起被清掉。
+            // 句柄类型是 `UnmountHandle<N::State>`（`N` = `app_body` 的返回类型，不可命名），
+            // 所以在这里擦成 `Box<dyn FnOnce()>`。
+            lanes_for_disposer.set_disposer(index, Box::new(move || drop(handle)));
         },
     ));
 }

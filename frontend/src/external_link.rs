@@ -48,14 +48,23 @@ pub(crate) fn register_external_link_notice(
     NOTICE.set(Some((notice, locale)));
 }
 
+/// 往窗口级 `notice` 写一句**一次性**提示，并按 TTL 自动清空 —— 唯一的写入口。
+///
+/// 不止外链在用（lane 行断开后的「已断开 …」也走这里），TTL 与「只在提示没被换掉时才清」
+/// 的规则因此只有一份。`notice` 是**窗口级**信号：多 lane 下前台任何一条都能看到它 ——
+/// 这也是它没复用 `StreamControlSignals::status_err`（lane 级「流式对话错误」位）的理由。
+pub(crate) fn show_transient_notice(notice: RwSignal<Option<String>>, text: String) {
+    notice.set(Some(text));
+    schedule_notice_clear(notice);
+}
+
 /// 白名单外的一次点击：不交给系统，但要说一句，否则用户看到的是「点了没反应」。
 pub(crate) fn notify_unsupported_external_link(scheme: &str) {
     if let Some((notice, locale)) = NOTICE.get() {
-        notice.set(Some(crate::i18n::external_link_unsupported(
-            locale.get_untracked(),
-            scheme,
-        )));
-        schedule_notice_clear(notice);
+        show_transient_notice(
+            notice,
+            crate::i18n::external_link_unsupported(locale.get_untracked(), scheme),
+        );
     }
 }
 

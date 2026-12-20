@@ -35,7 +35,9 @@ pub use ide_chrome::IdeChromeSignals;
 pub use ide_editor::IdeEditorSignals;
 pub use lane_signals::LaneSignals;
 // 窗口内的 lane 容器（#561 阶段 3）：crate 内可见 —— 壳层用它取「当前前台那条」。
-pub(crate) use lane_set::{LaneRailRow, LaneRuntime, LaneSet};
+pub(crate) use lane_set::{
+    LaneDetachOutcome, LaneRailRow, LaneRuntime, LaneSet, lane_display_name,
+};
 pub use llm_settings::LLMSettingsSignals;
 pub use modal::ModalSignals;
 pub use resize::ResizeSignals;

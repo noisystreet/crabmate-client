@@ -296,8 +296,9 @@ Web 侧没有「帧」，只有「挂载 / 卸载」，所以要先说清卸载�
 >    `tail_within` / `count_suffix`），TUI 的 `lane_list` 改为调用它 —— 两端同一份，否则窄栏下
 >    「TUI 留着耗时、Web 先丢它」这种偏差只在窗口变窄时才露头。desktop 侧的行数据是
 >    `LaneRailRow`（全 `Copy` 信号），由 `connection_report` 的同一批计算顺带写入（不再算第二遍）。
->    **尚未接上**：在途耗时（要 per-lane 回合起点 + 窗口级 1s ticker）与关闭 lane（`/lane detach`
->    等价物，要动 `UnmountHandle` 的所有权）。
+>    **关闭 lane（`/lane detach` 的等价物）已接上**：左栏 lane 行**右键 → 「断开连接」**
+>    （`LaneSet::detach_lane` —— 先走用户中止链路 → 摘容器 → 指针修位 → drop `mount_to` 的
+>    卸载句柄；**最后一条 lane 不许断**，提示写明）。在途耗时也已接上（#577）。
 
 **上限**：`MAX_LANES = 8`（`crabmate_client_api::lane_attach`，与 TUI 同源，也与 `Alt+1..8` 对齐）。
 满了之后新建动作直接拒绝 —— 不建 slot、不接线；每条 lane 都带一整套 Effect 与后台轮询，
@@ -568,7 +569,10 @@ next_unread = connection_unread_after(可见, busy, prev)
 
 选「立即 abort」时，还要照 TUI 的「最后一条 lane」特例：`client_capability_matrix.md` 记着
 「只有最后一条 lane 的后果要明说」—— 桌面这里对应「关掉最后一条 lane = 回到未连接 / 进设置页」，
-提示文案要写清，别留一个空壳。
+提示文案要写清，别留一个空壳。**落地**：入口是**左栏 lane 行的右键菜单「断开连接」**
+（`shell/rail/lane_menu.rs` → `lane_actions::detach_lane` → `LaneSet::detach_lane`）；最后一条
+lane 直接拒绝并提示（「这是唯一的连接，不能断开」），断开成功则写一句状态栏 `notice`
+（「已断开 `<名字>`」，窗口级、带 TTL）。
 
 ### 8.4 审批可见性
 

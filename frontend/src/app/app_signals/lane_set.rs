@@ -92,6 +92,66 @@ impl LaneRailRow {
     }
 }
 
+/// 断开一条 lane 的结果（纯数据 —— 文案由 [`lane_detach_notice`] 折算，便于单测）。
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) enum LaneDetachOutcome {
+    /// 已断开这一条；`label` 是它当时的显示名（提示文案用）。
+    Detached { label: String },
+    /// 只剩一条：不许断（与 TUI `/lane detach` 同一规则）。
+    RefusedLastLane,
+    /// 下标越界（理论上不可能：入口来自这一行本身的下标）。
+    OutOfRange,
+}
+
+/// 一行 lane 的显示名（**与左栏同一口径**）：名字非空 → 名字；否则 `host:port`；
+/// 基址也空（同 Origin）才说「同源」。
+///
+/// 抽出来是为了让「断开后的那句提示」和行上显示的是同一个名字 —— 两处各写一遍就会
+/// 出现「行上写着 A、提示说已断开 B」。
+#[must_use]
+pub(crate) fn lane_display_name(name: &str, api_base: &str, loc: crate::i18n::Locale) -> String {
+    if !name.trim().is_empty() {
+        return name.to_string();
+    }
+    let authority = api_base_authority(api_base);
+    if authority.is_empty() {
+        crate::i18n::status_chip_same_origin(loc).to_string()
+    } else {
+        authority
+    }
+}
+
+/// 摘掉第 `removed` 条（容器原有 `len_before` 条）之后，新的前台下标。
+///
+/// 照 TUI `detach_lane` 的指针修位规则：摘的是当前**之前**的 → 整体前移一格；摘的正好是
+/// **当前** → 停在原位置（= 原来那条的下一条）；摘的是**末尾那条当前** → 退回新的末尾。
+/// 少了这一步，「摘掉前台 lane」要么越界，要么指到别的 lane 上。
+#[must_use]
+fn active_after_detach(active: usize, removed: usize, len_before: usize) -> usize {
+    let len_after = len_before.saturating_sub(1);
+    if removed < active {
+        active - 1
+    } else if removed == active {
+        active.min(len_after.saturating_sub(1))
+    } else {
+        active
+    }
+}
+
+/// 断开结果 → 状态栏那一句提示（`None` = 越界这种不该发生的，静默）。
+#[must_use]
+fn lane_detach_notice(loc: crate::i18n::Locale, outcome: &LaneDetachOutcome) -> Option<String> {
+    match outcome {
+        LaneDetachOutcome::Detached { label } => {
+            Some(crate::i18n::lane_detached_notice(loc, label))
+        }
+        LaneDetachOutcome::RefusedLastLane => {
+            Some(crate::i18n::lane_detach_last_lane(loc).to_string())
+        }
+        LaneDetachOutcome::OutOfRange => None,
+    }
+}
+
 /// 在 lane 行里找 authority 命中的下标（纯函数，便于单测）。
 fn rail_index_for_base(rows: &[LaneRailRow], authority: &str) -> Option<usize> {
     if authority.is_empty() {
@@ -137,6 +197,10 @@ impl LaneRuntime {
     }
 }
 
+/// 每条 lane 的卸载句柄表（下标与 `lanes` 对齐）：`Option<Box<dyn FnOnce()>>` 是
+/// `mount_to` 的 `UnmountHandle` 擦掉类型之后的形状（见 [`LaneSet::set_disposer`]）。
+type LaneDisposers = Rc<RefCell<Vec<Option<Box<dyn FnOnce()>>>>>;
+
 /// 窗口内的 lane 集合 + 当前前台下标。
 #[derive(Clone)]
 pub(crate) struct LaneSet {
@@ -147,6 +211,15 @@ pub(crate) struct LaneSet {
     /// 方法」（S1 的 14 个信号构造方法都要按指定 lane 生成），而 `RefCell` 借用无法跨
     /// 多次调用持有；`Rc::clone` 是常数开销且不持借用。
     lanes: Rc<RefCell<Vec<Rc<LaneRuntime>>>>,
+    /// 每条 lane 的**卸载句柄**（`mount_to` 的返回值，擦成 `Box<dyn FnOnce()>`）。
+    ///
+    /// 「断开连接」要把这条 lane 的整棵反应式系统清掉：`UnmountHandle` 一 drop 就 unmount +
+    /// 清 owner —— 那条 lane 的 `Effect`、信号、DOM 一起走。从前这条路径没有入口，
+    /// `mount_to` 的句柄是 `forget()` 掉的（见 `frontend/src/app/mod.rs` 的注释）；现在
+    /// 右键「断开连接」要它，所以按 lane 下标存起来。
+    ///
+    /// 下标与 `lanes` 对齐；lane 0（由响应式树挂的那条）没有句柄 → `None`。
+    disposers: LaneDisposers,
     /// 当前前台下标。**唯一真源**：所有「我现在看的是哪条」都从这里读（现在恒 0）。
     active: RwSignal<usize>,
     /// 左栏每行要显示的读数；下标与 `lanes` 对齐（`rail_rows[i]` 描述 `lanes[i]`）。
@@ -180,6 +253,7 @@ impl LaneSet {
             active: RwSignal::new(0),
             rail_rows: RwSignal::new(vec![row]),
             busy_now: RwSignal::new(0.0),
+            disposers: Rc::new(RefCell::new(vec![None])),
         }
     }
 
@@ -282,7 +356,98 @@ impl LaneSet {
         let runtime = Rc::new(LaneRuntime::new(signals, wiring));
         self.lanes.borrow_mut().push(Rc::clone(&runtime));
         self.rail_rows.update(|rows| rows.push(row));
+        // 卸载句柄留空位：`mount_to` 的返回值由 `App` 侧（`register_new_lane_action`）
+        // 紧接着 `set_disposer(index, …)` 填进来 —— 那时 index 与这里 push 的对齐。
+        self.disposers.borrow_mut().push(None);
         (runtime, row)
+    }
+
+    /// 记下第 `index` 条 lane 的卸载句柄（`App` 在 `mount_to` 之后立刻调）。
+    ///
+    /// 越界时静默丢弃 —— 只可能是「挂载期间这条 lane 已经被断开了」这种竞态，这时连
+    /// 句柄本身都该被 drop（传进来的 `dispose` 在这里被丢弃即等于立即卸载）。
+    pub(crate) fn set_disposer(&self, index: usize, dispose: Box<dyn FnOnce()>) {
+        let mut disposers = self.disposers.borrow_mut();
+        match disposers.get_mut(index) {
+            Some(slot) => *slot = Some(dispose),
+            None => drop(dispose),
+        }
+    }
+
+    /// 断开第 `index` 条 lane（左栏 lane 行的右键「断开连接」）。
+    ///
+    /// 语义按已拍板的 `docs/design/desktop_single_window_lanes.md` §8.3：关闭 = **复用用户中止
+    /// 链路**（就是「停止」按钮那一条 `trigger_stop` → `apply_user_abort_of_inflight_stream`），
+    /// 不引入第三种关闭语义；**最后一条 lane 不能断**（与 TUI `/lane detach` 同规则，提示写明）。
+    ///
+    /// 顺序是刻意的：
+    /// 1. 先停它正在跑的回合（没有在途时那一步是 no-op）；
+    /// 2. 再从容器摘掉（`lanes` / `rail_rows` / `disposers` 三个 vec 同步按 index 移除）；
+    /// 3. 指针修位并走既有的 [`Self::set_active`]（阶段 + `ACTIVE` holder + 下标一起改）；
+    /// 4. **最后**才 drop 卸载句柄：unmount 期间若有人读容器，看到的必须是收口后的样子。
+    ///
+    /// 结果的一句提示由 [`lane_detach_notice`] 折算、写进**窗口级** `notice`（状态栏）。
+    pub(crate) fn detach_lane(&self, index: usize) -> LaneDetachOutcome {
+        let len = self.len();
+        if index >= len {
+            return LaneDetachOutcome::OutOfRange;
+        }
+        if len <= 1 {
+            let outcome = LaneDetachOutcome::RefusedLastLane;
+            self.show_detach_notice(&outcome);
+            return outcome;
+        }
+        let loc = self.window.shell_ui.locale.get_untracked();
+        // 先取运行时句柄与显示名：下面会把这条从两个 vec 里摘掉（读不到就晚了）。
+        let (runtime, label) = {
+            let lanes = self.lanes.borrow();
+            let rows = self.rail_rows.get_untracked();
+            (
+                Rc::clone(&lanes[index]),
+                lane_display_name(
+                    &rows[index].name.get_untracked(),
+                    &rows[index].api_base.get_untracked(),
+                    loc,
+                ),
+            )
+        };
+        // 1) 在途回合走用户中止链路（`apply_user_abort_of_inflight_stream`）。借用已释放。
+        (runtime.chat_column.trigger_stop)();
+        // 2) 三个 vec 一起摘。
+        self.lanes.borrow_mut().remove(index);
+        self.rail_rows.update(|rows| {
+            if index < rows.len() {
+                rows.remove(index);
+            }
+        });
+        let disposer = {
+            let mut disposers = self.disposers.borrow_mut();
+            if index < disposers.len() {
+                disposers.remove(index)
+            } else {
+                None
+            }
+        };
+        // 3) 指针修位 + 阶段/ACTIVE 一起改。
+        let new_active = active_after_detach(self.active.get_untracked(), index, len);
+        if !self.set_active(new_active) {
+            self.active.set(new_active);
+        }
+        // 4) 卸载这条 lane 的整棵反应式系统（DOM 也随 slot 一起摘，见 `LaneSlots::remove_slot`）。
+        if let Some(dispose) = disposer {
+            dispose();
+        }
+        let outcome = LaneDetachOutcome::Detached { label };
+        self.show_detach_notice(&outcome);
+        outcome
+    }
+
+    /// 把 [`Self::detach_lane`] 的结果写成状态栏那**一句**提示（窗口级 `notice`，带 TTL）。
+    fn show_detach_notice(&self, outcome: &LaneDetachOutcome) {
+        let loc = self.window.shell_ui.locale.get_untracked();
+        if let Some(text) = lane_detach_notice(loc, outcome) {
+            crate::external_link::show_transient_notice(self.window.shell_ui.notice, text);
+        }
     }
 
     /// 当前前台下标（响应式句柄，给视图层的 `display` 切换订阅）。
@@ -384,7 +549,11 @@ fn lane_storage_label(base_key: Option<&str>, index: usize) -> Option<String> {
 
 #[cfg(test)]
 mod tests {
-    use super::{LaneRailRow, lane_storage_label, next_index, rail_index_for_base};
+    use super::{
+        LaneDetachOutcome, LaneRailRow, active_after_detach, lane_detach_notice, lane_display_name,
+        lane_storage_label, next_index, rail_index_for_base,
+    };
+    use crate::i18n::Locale;
     use crabmate_client_api::url::api_base_authority;
     // `set` 来自 `leptos::prelude::Set`；上面那行 `use leptos::prelude::*` 是模块私有的，
     // 不会被 `use super::…` 带进来。
@@ -464,5 +633,62 @@ mod tests {
         // 回合结束 → 起点清掉，读数整个消失。
         running.turn_started_at.set(None);
         assert_eq!(running.busy_secs(70_000.0), None);
+    }
+
+    /// 摘掉一条 lane 之后前台下标怎么修（TUI `detach_lane` 的指针修位规则）。
+    ///
+    /// 三条都是实际会踩到的：摘当前之前的要前移、摘当前要停在原位、摘末尾当前要退回新末尾 ——
+    /// 少一条就是「摘完整屏空白 / 指到别的 lane」。
+    #[test]
+    fn active_pointer_is_fixed_after_detaching_a_lane() {
+        // 摘当前之前的 → 整体前移一格
+        assert_eq!(active_after_detach(2, 0, 3), 1);
+        // 摘的正好是当前 → 停在原位置（= 原来那条的下一条）
+        assert_eq!(active_after_detach(1, 1, 3), 1);
+        // 摘的是末尾那条当前 → 退回新的末尾
+        assert_eq!(active_after_detach(2, 2, 3), 1);
+        // 摘当前之后的 → 不动
+        assert_eq!(active_after_detach(0, 2, 3), 0);
+        // 两条摘一条：无论如何都落在唯一合法的 0 上
+        assert_eq!(active_after_detach(0, 0, 2), 0);
+        assert_eq!(active_after_detach(1, 1, 2), 0);
+        assert_eq!(active_after_detach(1, 0, 2), 0);
+    }
+
+    /// 断开后的提示：断开就说断开（带被断那条的名字），最后一条就说不能断，越界不出声。
+    #[test]
+    fn detach_notice_text_names_the_lane_and_the_last_lane_refusal() {
+        let detached = LaneDetachOutcome::Detached {
+            label: "lane-b".to_string(),
+        };
+        let zh = lane_detach_notice(Locale::ZhHans, &detached).expect("应有提示");
+        assert!(zh.contains("lane-b"), "{zh}");
+        let en = lane_detach_notice(Locale::En, &detached).expect("应有提示");
+        assert!(en.contains("lane-b"), "{en}");
+
+        let refused = lane_detach_notice(Locale::ZhHans, &LaneDetachOutcome::RefusedLastLane);
+        assert_eq!(
+            refused.as_deref(),
+            Some(crate::i18n::lane_detach_last_lane(Locale::ZhHans)),
+            "最后一条的提示要明说「不能断开」"
+        );
+        assert!(lane_detach_notice(Locale::ZhHans, &LaneDetachOutcome::OutOfRange).is_none());
+    }
+
+    /// 行上的名字与「已断开 …」用的是同一个口径（名字 → host:port → 同源）。
+    #[test]
+    fn the_rail_label_and_the_notice_share_one_naming_rule() {
+        assert_eq!(
+            lane_display_name("lane-b", "http://127.0.0.1:8080", Locale::ZhHans),
+            "lane-b"
+        );
+        assert_eq!(
+            lane_display_name("  ", "http://127.0.0.1:8080", Locale::ZhHans),
+            "127.0.0.1:8080"
+        );
+        assert_eq!(
+            lane_display_name("", "", Locale::ZhHans),
+            crate::i18n::status_chip_same_origin(Locale::ZhHans)
+        );
     }
 }
