@@ -726,7 +726,25 @@ export async function waitForReadyWhileApproving(
       continue;
     }
     if ((await statusBar.textContent())?.includes("就绪")) return;
-    await page.waitForTimeout(250);
+    // 等的是「两个信号之一」：审批框出现、或状态栏变成「就绪」—— 不是睡 250 ms 再看。
+    // 上限 5 s 只为回到 `while` 判 deadline（`deadline - Date.now()` 更小时以它为准）。
+    await page
+      .waitForFunction(
+        () => {
+          const modal = document.querySelector(
+            '[data-testid="approval-modal"]',
+          );
+          if (modal && modal.getClientRects().length > 0) return true;
+          const bar = document.querySelector('[data-testid="status-bar"]');
+          return (bar?.textContent ?? "").includes("就绪");
+        },
+        undefined,
+        {
+          timeout: Math.min(5_000, Math.max(1, deadline - Date.now())),
+          polling: 100,
+        },
+      )
+      .catch(() => {}); // 超时 / 页面在导航：回到 while 再判一次 deadline
   }
   throw new Error(`流在 ${timeoutMs}ms 内未进入就绪状态`);
 }

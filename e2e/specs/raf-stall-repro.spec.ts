@@ -133,25 +133,29 @@ test("rAF 停摆期间气泡由兜底通道出现，且不攒回调、恢复后�
   );
   await sendMessage(page, "raf 停摆复现");
 
-  // 5. 停摆窗口：SSE 早已收完（4×120ms≈0.5s），兜底通道应已 flush——
-  // 气泡在停摆期间就必须出现（回归断言：修复前会卡到 resume 才出现）
-  await page.waitForTimeout(3000);
+  // 5. 停摆窗口：SSE 在停摆期间就全部到达（4×120ms≈0.5s），气泡必须由兜底通道出现
+  // （回归断言：修复前会卡到 resume 才出现）。等的是「气泡出现」这个信号，不是睡固定时长。
   const transcriptStalled = page.getByTestId("chat-tui-transcript");
   await expect(
     transcriptStalled,
-    "rAF 停摆 3 秒后助手气泡应已由兜底通道出现",
-  ).toContainText("第一段");
+    "rAF 停摆期间助手气泡应已由兜底通道出现（不得等到 resume）",
+  ).toContainText("第一段", { timeout: 10_000 });
 
   // 机制证据（I2 不滞留）：兜底跑完会把那条挂起的 rAF 取消掉，队列不该攒一串回调。
-  // 修复前：自愈每次复位标志却**不取消** rAF → 停摆 3 秒能攒下十几个。
-  const queued = await page.evaluate(() =>
-    (
-      window as unknown as { __cmRafTest: RafTestHook }
-    ).__cmRafTest.pendingCount(),
-  );
+  // 修复前：自愈每次复位标志却**不取消** rAF → 停摆期间攒下十几个，且不会自己降回 0。
   // 收紧到 0：一次性 rAF 站点（`scroll_to_bottom` 等）也迁进调度器后，停摆期间不该再
   // 留下任何挂起的合帧回调（兜底跑完会 cancel 掉那一条）。旧实现这里会攒到 3+。
-  expect(queued, "停摆期间不得留下挂起的合帧回调").toBe(0);
+  await expect
+    .poll(
+      () =>
+        page.evaluate(() =>
+          (
+            window as unknown as { __cmRafTest: RafTestHook }
+          ).__cmRafTest.pendingCount(),
+        ),
+      { timeout: 5_000, message: "停摆期间不得留下挂起的合帧回调" },
+    )
+    .toBe(0);
 
   const stalled = transcriptLane(await frameStats(page));
   expect(
@@ -175,7 +179,13 @@ test("rAF 停摆期间气泡由兜底通道出现，且不攒回调、恢复后�
     timeout: 10_000,
   });
 
-  await page.waitForTimeout(300);
+  // 恢复后等两帧（不是睡 300 ms）：要看的正是「真实帧跑过之后」有没有补跑风暴。
+  await page.evaluate(
+    () =>
+      new Promise<void>((resolve) => {
+        requestAnimationFrame(() => requestAnimationFrame(() => resolve()));
+      }),
+  );
   const resumed = transcriptLane(await frameStats(page));
   expect(
     resumed.runs - runsBeforeResume,
