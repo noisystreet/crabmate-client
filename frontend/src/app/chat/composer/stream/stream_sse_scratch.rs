@@ -153,6 +153,19 @@ impl StreamSseScratch {
             .try_apply_answer_state_transition(delta)
     }
 
+    /// 这段思考的 owner（`turn-think-{tcid}` 那条锚定行；见
+    /// [`TurnCanonicalState::reasoning_anchor_tool_call_id`]）。
+    #[inline]
+    pub(super) fn reasoning_anchor_tool_call_id(&self) -> Option<String> {
+        self.turn.borrow().reasoning_anchor_tool_call_id()
+    }
+
+    /// 锚定成功时记 owner / `None` 清（`on_tool_phase_end` 里清）。
+    #[inline]
+    pub(super) fn set_reasoning_owner(&self, tool_call_id: Option<&str>) {
+        self.turn.borrow_mut().set_reasoning_owner(tool_call_id);
+    }
+
     pub(super) fn closed_commentary_char_len(&self) -> usize {
         self.turn.borrow().closed_commentary_char_len()
     }

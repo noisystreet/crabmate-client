@@ -17,6 +17,13 @@ use crate::sse_dispatch::TurnSegmentStartInfo;
 pub(super) struct TurnCanonicalState {
     turn: Turn,
     new_round_answer_state: NewRoundAnswerState,
+    /// 工具批里**已锚定**那条思考行的 `tool_call_id`（`turn-think-{tcid}` 的 owner）。
+    ///
+    /// 只由 `on_tool_call_declared` 在 `upsert_reasoning_before_tool` 成功那一刻写、`on_tool_phase_end`
+    /// 清 —— **不靠 `steps.last()` 推断**：同批第二个工具、`on_tool_result_inserted` 补登记的
+    /// result-only 步都会让 `steps.last()` 飘到一条**没有** think 行的步上（那会让批中来的
+    /// 思考现建出第二条 `turn-think` =「前后各一条」）。
+    reasoning_owner: Option<String>,
 }
 
 /// `try_ingest_final_response_text` 的写入结果（阶段 2 起 canonical 不再被该路径写入）。
@@ -52,6 +59,7 @@ impl TurnCanonicalState {
         Self {
             turn: Turn::default(),
             new_round_answer_state: NewRoundAnswerState::Stable,
+            reasoning_owner: None,
         }
     }
 
@@ -151,6 +159,8 @@ impl TurnCanonicalState {
 
     pub(super) fn on_tool_phase_end(&mut self) {
         self.apply(TurnEvent::ToolPhaseEnd);
+        // 批收尾：锚定行的 owner 到这儿为止 —— 之后的思考是**新一轮**，走 overlay 另起一段。
+        self.reasoning_owner = None;
     }
 
     /// `tool_phase_end` 已发生但仍有 open 段时的兜底（流结束投影前）。
@@ -164,6 +174,20 @@ impl TurnCanonicalState {
             name: name.to_string(),
             summary: summary.to_string(),
         });
+    }
+
+    /// 这批里**已锚定**的那条思考行是哪个 `tool_call_id`（`turn-think-{tcid}` 的 owner）。
+    ///
+    /// `None` = 还没有锚定行（纯问答 / 工具批刚开始还没落锚定行 / `turn_tool_phase_end` 之后
+    /// 的新一轮思考）—— 那时 reasoning 仍走 overlay 另起一段（保 `2706b30`「收尾后末轮思考
+    /// 不再丢失」）。
+    pub(super) fn reasoning_anchor_tool_call_id(&self) -> Option<String> {
+        self.reasoning_owner.clone()
+    }
+
+    /// 锚定成功时记下 owner（`on_tool_call_declared` 调）；传 `None` 清掉。
+    pub(super) fn set_reasoning_owner(&mut self, tool_call_id: Option<&str>) {
+        self.reasoning_owner = tool_call_id.map(str::to_string);
     }
 
     /// canonical 是否已登记该 `tool_call_id` 的工具步（`tool_result` 补登记前的幂等判据）。
@@ -492,6 +516,41 @@ mod tests {
             turn.commentary_before_tool("tc_a").as_deref(),
             Some("好的，先解压。"),
             "重复的 ingest_pre_tool_commentary 应被去重"
+        );
+    }
+
+    /// reasoning delta 的 owner **只由锚定那一刻记**（`set_reasoning_owner`），`on_tool_phase_end` 清。
+    ///
+    /// 不跟 `steps` 走：同批第二个工具（它没有 `turn-think` 行）、`tool_result` 补登记的
+    /// result-only 步都会让 `steps.last()` 飘到一条没有 think 行的步上 —— 那会让批中来的思考
+    /// 现建出第二条 `turn-think`（「前后各一条」；e2e `mock-thinking-single-owner` 的
+    /// 「一批两个工具」在守这条）。
+    #[test]
+    fn reasoning_owner_is_recorded_at_anchor_not_inferred_from_steps() {
+        let mut turn = TurnCanonicalState::new();
+        assert!(
+            turn.reasoning_anchor_tool_call_id().is_none(),
+            "纯问答没有 owner"
+        );
+        // 批开了但还没锚（工具前没有思考）→ 仍然没有 owner：不能从 steps 推。
+        turn.on_tool_call("tc_a", "tool_a", "tool a");
+        assert!(turn.reasoning_anchor_tool_call_id().is_none());
+        turn.set_reasoning_owner(Some("tc_a"));
+        // 同批第二个工具：不夺 owner（它没有 `turn-think` 行）。
+        turn.on_tool_call("tc_b", "tool_b", "tool b");
+        assert_eq!(
+            turn.reasoning_anchor_tool_call_id().as_deref(),
+            Some("tc_a")
+        );
+        // 批收尾：之后的思考是新一轮 → 不归任何锚定行。
+        turn.on_tool_phase_end();
+        assert!(turn.reasoning_anchor_tool_call_id().is_none());
+        // 下一批重新锚定之后才有 owner。
+        turn.on_tool_call("tc_c", "tool_c", "tool c");
+        turn.set_reasoning_owner(Some("tc_c"));
+        assert_eq!(
+            turn.reasoning_anchor_tool_call_id().as_deref(),
+            Some("tc_c")
         );
     }
 
