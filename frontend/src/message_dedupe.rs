@@ -6,6 +6,31 @@ pub fn normalize_assistant_text_for_dedupe(s: &str) -> String {
     s.split_whitespace().collect::<Vec<_>>().join(" ")
 }
 
+/// 「这段 live 正文该由哪条**成稿**助手行显示」——单一收口（#798 s2-a）。
+///
+/// 成稿行 = 非工具 / 非 loading 尾泡 / 正文非空；比较走 [`assistant_texts_fuzzy_duplicate`]
+/// （空白归一化后再比）。返回 `Some` 表示「已有成稿行持有这段正文」，渲染侧据此**只画那一行**。
+///
+/// 注意：这里只做**读侧判定**，不负责清任何数据 —— 清 overlay 必须另有接管方（#798 原则 3）。
+#[must_use]
+pub fn finalized_assistant_owner<'a>(
+    messages: &'a [StoredMessage],
+    live_text: &str,
+) -> Option<&'a StoredMessage> {
+    let live = live_text.trim();
+    if live.is_empty() {
+        return None;
+    }
+    messages.iter().find(|m| {
+        m.role == "assistant"
+            && !m.is_tool
+            && !crate::message_loading::is_loading_plain_assistant(m)
+            && assistant_texts_fuzzy_duplicate(m.text.as_str(), live)
+    })
+}
+
+use crate::storage::StoredMessage;
+
 /// 两段助手正文是否语义重复（相等，或较长段包含较短段且短段足够长）。
 #[must_use]
 pub fn assistant_texts_fuzzy_duplicate(a: &str, b: &str) -> bool {

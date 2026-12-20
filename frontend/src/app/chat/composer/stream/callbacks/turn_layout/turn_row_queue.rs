@@ -490,13 +490,16 @@ impl TurnRowQueue {
         if preview.trim().is_empty() {
             return String::new();
         }
-        // 已**定稿**的助手行（终答 / 旁白 commentary-*）已持有这段正文 → preview 置空，
-        // 尾泡不再画第二遍。原来只比 `turn-final-answer`（且只在批关着时），漏了
-        // `turn-commentary-*`：批开着时 `loading_preview_text` 回的正是 active commentary 的
-        // 文字，于是同一段旁白既画在 `turn-commentary-*` 行上、又被写回 overlay 画在尾泡上
-        //（用户看到「旁白气泡 → 思考 → 同样的旁白气泡」）。批关着时同样成立。
-        if super::text_ownership::live_text_owned(messages, preview.as_str()) {
-            return String::new();
+        // 只比 `turn-final-answer`（且只在批关着时）——**不要**扩大成「任一已定稿行」。
+        // 扩大后 preview 会被置空 → `sync_stream_preview` 把空 preview 写进 overlay →
+        // 工具边界的 `commit_overlay_commentary_to_canonical` 读不到 overlay 正文，
+        // 旁白（普通消息气泡）整段丢失（#795 修过头踩到）。去重放在渲染层做。
+        if !turn.tool_phase_open() {
+            if let Some(final_row) = messages.iter().find(|m| m.id == FINAL_ANSWER_ROW_ID) {
+                if final_row.text.trim() == preview.trim() {
+                    return String::new();
+                }
+            }
         }
         if !turn.tool_phase_open()
             && let Some(load) = messages.iter().find(|m| is_loading_plain_assistant(m))
