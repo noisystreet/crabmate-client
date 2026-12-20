@@ -29,6 +29,7 @@ fn with_live(patch: TuiBodyPatch) -> TuiSyncPlan {
         patch,
         markdown_render: true,
         loading: true,
+        answer_hidden: None,
     });
     plan
 }
@@ -100,6 +101,7 @@ fn image_scan_covers_rebuilds_and_new_closed_blocks() {
                 patch: replace_all_patch(),
                 markdown_render: true,
                 loading: false,
+                answer_hidden: None,
             }],
             ..bare_plan()
         },

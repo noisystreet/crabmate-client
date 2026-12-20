@@ -218,3 +218,22 @@ pub(super) fn update_think_section(
             .is_ok(),
     }
 }
+
+/// 这段 live 正文是否已由**成稿**助手行持有（→ 本行 answer 段藏起来，不画第二遍）。
+///
+/// 只读判定：不改状态、不清 overlay（清数据必须有接管方，见 #798 原则 3）。
+pub(super) fn live_answer_owned_elsewhere(
+    message: &StoredMessage,
+    messages: &[StoredMessage],
+    ctx: &super::transcript_sync::TuiRenderCtx<'_>,
+) -> bool {
+    let (_, answer) = super::thinking_block::message_think_answer_display_text(
+        message,
+        ctx.session_id,
+        ctx.overlay,
+        ctx.locale,
+        true,
+    );
+    answer.trim().len() >= 8
+        && crate::message_dedupe::finalized_assistant_owner(messages, answer.as_str()).is_some()
+}

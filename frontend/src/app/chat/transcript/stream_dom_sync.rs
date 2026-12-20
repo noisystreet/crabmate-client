@@ -416,6 +416,10 @@ fn apply_tui_body_and_action_patches(
             return false;
         }
         sync_section_loading_class(&wrap, live.loading);
+        // #798 s2-b：正文已由成稿行持有 → 本行 answer 段藏起来（只动展示，不动状态）。
+        if let Some(hidden) = live.answer_hidden {
+            reconcile_answer_hidden(&wrap, hidden);
+        }
     }
 
     for refresh in refresh_bodies {
@@ -426,6 +430,9 @@ fn apply_tui_body_and_action_patches(
             return false;
         }
         sync_section_loading_class(&wrap, refresh.loading);
+        if let Some(hidden) = refresh.answer_hidden {
+            reconcile_answer_hidden(&wrap, hidden);
+        }
     }
 
     for actions in refresh_actions {
