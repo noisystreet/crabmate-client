@@ -30,7 +30,7 @@ dependencies = [
 
 [[package]]
 name = "crabmate-client-api"
-version = "0.9.1-alpha.0"
+version = "0.10.0-alpha.0"
 dependencies = [
  "crabmate",
  "crabmate-tool-card",
@@ -40,7 +40,7 @@ dependencies = [
 
 [[package]]
 name = "crabmate-tool-card"
-version = "0.9.1-alpha.0"
+version = "0.10.0-alpha.0"
 dependencies = [
  "serde_json",
 ]

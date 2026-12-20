@@ -11,6 +11,8 @@ On release: move `[Unreleased]` entries into a new version section and tag (e.g.
 
 ## [Unreleased]
 
+## [0.10.0-alpha.0] - 2026-12-20
+
 ### Added
 
 - **E2E runs serve in a throwaway data dir; local runs stop touching real prefs.** (#793)
