@@ -141,6 +141,16 @@ test("rAF 停摆期间气泡由兜底通道出现，且不攒回调、恢复后�
     "rAF 停摆期间助手气泡应已由兜底通道出现（不得等到 resume）",
   ).toContainText("第一段", { timeout: 10_000 });
 
+  // 停摆窗口的**前提**也要用真信号等齐（老实现靠睡 3 秒顺带等到）：两段 delta 都已渲染
+  // 完毕。否则后到的 delta 会在 `runsBeforeResume` 之后多跑一次合法的兜底 flush，把 I4
+  // 的「至多 +1」读成补跑风暴。
+  // 别在这里用 `waitForMockSseDone`：它的 `waitForFunction` 默认按 rAF 轮询，而本用例
+  // 正把 rAF 挂着（实测等到 20 s 超时）。`expect` 的断言轮询不依赖页面 rAF。
+  await expect(transcriptStalled.locator("strong")).toHaveText(
+    "第一段，第二段",
+    { timeout: 10_000 },
+  );
+
   // 机制证据（I2 不滞留）：兜底跑完会把那条挂起的 rAF 取消掉，队列不该攒一串回调。
   // 修复前：自愈每次复位标志却**不取消** rAF → 停摆期间攒下十几个，且不会自己降回 0。
   // 收紧到 0：一次性 rAF 站点（`scroll_to_bottom` 等）也迁进调度器后，停摆期间不该再
