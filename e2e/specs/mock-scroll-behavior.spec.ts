@@ -80,6 +80,52 @@ async function waitForScrollToBottom(page: Page, timeoutMs = 5_000) {
   );
 }
 
+/** 等浏览器走一帧（rAF）：用「一帧」排拍，不用墙钟睡眠。 */
+async function nextFrame(page: Page) {
+  await page.evaluate(
+    () =>
+      new Promise<void>((resolve) => requestAnimationFrame(() => resolve())),
+  );
+}
+
+/** 滚动容器的 scrollHeight（几何读数）。 */
+async function scrollerHeight(page: Page): Promise<number> {
+  return page.evaluate(() => {
+    const element = document.querySelector(
+      '[data-testid="chat-messages-scroller"]',
+    );
+    return element ? element.scrollHeight : -1;
+  });
+}
+
+/**
+ * 等滚动容器的高度连续 `stableFrames` 帧不变 —— 终态 Markdown 排版落定。
+ * 用「连续多少帧没变」表达稳定，而不是固定等一段墙钟。
+ */
+async function waitForLayoutQuiet(
+  page: Page,
+  stableFrames = 8,
+  timeoutMs = 5_000,
+) {
+  await page.waitForFunction(
+    (need: number) => {
+      const w = window as unknown as {
+        __cmScrollHeightQuiet?: { h: number; n: number };
+      };
+      const element = document.querySelector(
+        '[data-testid="chat-messages-scroller"]',
+      );
+      const h = element ? element.scrollHeight : -1;
+      const prev = w.__cmScrollHeightQuiet;
+      const next = prev && prev.h === h ? { h, n: prev.n + 1 } : { h, n: 0 };
+      w.__cmScrollHeightQuiet = next;
+      return next.n >= need;
+    },
+    stableFrames,
+    { timeout: timeoutMs },
+  );
+}
+
 async function scrollUp(page: Page, pixels = 320) {
   await page.evaluate((distance) => {
     const element = document.querySelector(
@@ -123,7 +169,10 @@ async function dragScrollbarUp(page: Page, pixels = 320) {
     element.scrollTop = Math.max(0, element.scrollTop - distance);
     element.dispatchEvent(new Event("scroll", { bubbles: true }));
   }, pixels);
-  await page.waitForTimeout(50);
+  // 按住 → 松手之间过一帧：`pointer_scroll_active` 在 pointerdown 里同步置位
+  //（`frontend/src/app/chat/column.rs`），一帧足够让 rAF / IntersectionObserver
+  // 那侧观察到；再派 pointerup 才是「按住拖动 → 松手」的真实时序。
+  await nextFrame(page);
   await page.evaluate(() => {
     document
       .querySelector('[data-testid="chat-messages-scroller"]')
@@ -144,7 +193,9 @@ async function waitForStreamDone(page: Page) {
   await expect(page.locator('[data-testid="status-bar"]')).toContainText(
     "就绪",
   );
-  await page.waitForTimeout(200);
+  // 终态 Markdown 的收尾排版是异步的：等滚动容器高度连续几帧不变再读几何量，
+  // 不再固定等一段墙钟（原先这里等 200ms）。
+  await waitForLayoutQuiet(page);
 }
 
 test("长内容分批生成过程中持续贴底且终态 Markdown 不上跳", async ({ page }) => {
@@ -265,7 +316,20 @@ test("生成期间手动滚回底部后 Observer 恢复自动跟随", async ({ p
     if (element) element.scrollTop = element.scrollHeight;
   });
   await waitForScrollToBottom(page);
-  await page.waitForTimeout(150);
+  // 滚回底部后 Observer 应重新接管跟随：等下一段 delta 把内容撑高，再确认仍然贴底
+  //（原先这里是固定等 150ms —— 只能证明「过了 150ms」，不能证明接管了）。
+  const heightBeforeResume = await scrollerHeight(page);
+  await page.waitForFunction(
+    (prev: number) => {
+      const element = document.querySelector(
+        '[data-testid="chat-messages-scroller"]',
+      );
+      return !!element && element.scrollHeight > prev;
+    },
+    heightBeforeResume,
+    { timeout: 5_000 },
+  );
+  await waitForScrollToBottom(page);
 
   await waitForStreamDone(page);
   await waitForScrollToBottom(page);

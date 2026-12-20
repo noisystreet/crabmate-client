@@ -297,6 +297,14 @@ repos:
         always_run: true
         stages: [pre-commit]
 
+      - id: check-e2e-no-sleep
+        name: e2e no sleep (waitForTimeout ratchet; wait for a signal instead)
+        entry: bash scripts/check-e2e-no-sleep.sh
+        language: system
+        pass_filenames: false
+        always_run: true
+        stages: [pre-commit]
+
       - id: taplo-format
         name: taplo format (check)
         entry: >-

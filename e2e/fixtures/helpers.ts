@@ -224,6 +224,10 @@ export async function installDelayedMockSse(
 ) {
   await page.evaluate(
     ({ events, delay, conversationId }) => {
+      // 「本轮 mock 流已送完」的标记（`waitForMockSseDone` 等它）：安装时复位，
+      // 最后一帧 enqueue 后置位 —— 与是否绘制无关，hidden 期间也能用。
+      (window as unknown as { __cmMockSseDone?: boolean }).__cmMockSseDone =
+        false;
       const originalFetch = window.fetch.bind(window);
       const mockedFetch: typeof window.fetch = async (input, init) => {
         const requestUrl =
@@ -248,6 +252,9 @@ export async function installDelayedMockSse(
             const pushNext = () => {
               if (index >= events.length) {
                 controller.close();
+                (
+                  window as unknown as { __cmMockSseDone?: boolean }
+                ).__cmMockSseDone = true;
                 return;
               }
               controller.enqueue(encoder.encode(events[index]));
@@ -269,6 +276,22 @@ export async function installDelayedMockSse(
       window.fetch = mockedFetch;
     },
     { events: sseEvents, delay: delayMs, conversationId: convId },
+  );
+}
+
+/**
+ * 等 `installDelayedMockSse` 装的那条流把**最后一帧**交出去（`__cmMockSseDone`）。
+ *
+ * 判「本轮流收尾」用它而不是 DOM 文本：`document.hidden` 时页面不绘制，
+ * 文本永远等不到，但 mock 的定时器照常送帧。
+ */
+export async function waitForMockSseDone(page: Page, timeoutMs = 20_000) {
+  await page.waitForFunction(
+    () =>
+      (window as unknown as { __cmMockSseDone?: boolean }).__cmMockSseDone ===
+      true,
+    undefined,
+    { timeout: timeoutMs },
   );
 }
 
