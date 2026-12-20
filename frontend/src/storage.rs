@@ -63,6 +63,13 @@ pub fn ensure_at_least_one(
     (sessions, id)
 }
 
+/// 本回合**投影行键**（旁白 `turn-commentary-*` / 终答 `turn-final-answer`）——单一判据；
+/// `turn_layout` 的投影判定与 `transcript` 的渲染去重都复用它（别再各写一份）。
+#[must_use]
+pub fn is_turn_projection_row_id(message_id: &str) -> bool {
+    message_id.starts_with(V2_COMMENTARY_ROW_ID_PREFIX) || message_id == V2_FINAL_ANSWER_ROW_ID
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

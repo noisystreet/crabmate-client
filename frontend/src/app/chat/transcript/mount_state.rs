@@ -90,6 +90,9 @@ pub(crate) struct LiveBodyPlan {
     pub patch: TuiBodyPatch,
     /// Incremental 应用时读取（与 [`TuiBodyChunks::markdown_render`] 同源，不放在 patch 里重复）。
     pub markdown_render: bool,
+    /// 答案段该不该藏（#795 / #798 s2-b）：这段 live 正文已由某条**成稿**助手行持有 →
+    /// 尾泡的 answer 段加 `chat-tui-turn--hidden`，**不动任何状态**。`None` = 本帧不判定。
+    pub answer_hidden: Option<bool>,
     /// 这条消息此刻**仍是 `Loading`** 吗（→ `<section>` 上的 `is-loading` 呼吸灯该不该留）。
     ///
     /// body 补丁只换 `.chat-tui-body` 的内容，**不碰** section 的 class；此前只有 promote
@@ -108,12 +111,14 @@ pub(crate) fn live_body_plan(
     markdown_render: bool,
     patch: TuiBodyPatch,
     loading: bool,
+    answer_hidden: Option<bool>,
 ) -> LiveBodyPlan {
     LiveBodyPlan {
         message_id: message_id.to_string(),
         patch,
         markdown_render,
         loading,
+        answer_hidden,
     }
 }
 

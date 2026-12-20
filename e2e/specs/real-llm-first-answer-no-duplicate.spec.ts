@@ -147,4 +147,28 @@ test("首轮带工具回答：同一段正文不得同时画在两个气泡上",
         )
         .join("\n"),
   ).toBeGreaterThanOrEqual(2);
+
+  // 一对断言：不重复 **且** 旁白 / 答案必须在。
+  // 上一版只断言「不重复」，结果 #796 把旁白整段清掉（中间过程只剩思考）也放过去了（#798）。
+  const visibleAnswers = await page.evaluate(() => {
+    const skip = [
+      "chat-tui-turn--think",
+      "chat-tui-turn--tool",
+      "chat-tui-turn--user",
+      "chat-tui-turn--hidden",
+    ];
+    return [
+      ...document.querySelectorAll<HTMLElement>("section.chat-tui-turn"),
+    ].filter((e) => {
+      const cls = e.className;
+      return (
+        skip.every((c) => cls.indexOf(c) < 0) &&
+        (e.textContent ?? "").trim().length >= 8
+      );
+    }).length;
+  });
+  expect(
+    visibleAnswers,
+    "至少要有一条可见的助手正文字泡（旁白 / 终答不得整段丢失）",
+  ).toBeGreaterThan(0);
 });

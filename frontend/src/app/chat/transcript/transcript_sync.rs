@@ -16,7 +16,7 @@ use super::fold_sync::{
     FOLDED_WRAP_CLASS, FoldStamp, frozen_fold_sets, plan_fold_ops, plan_runs, run_fold_sets,
 };
 use super::line_markdown::{TuiBodyChunks, TuiBodyPatch, plan_tui_body_patch};
-use super::thinking_block::THINK_SECTION_CLASS;
+use super::thinking_block::{THINK_SECTION_CLASS, live_answer_owned_elsewhere};
 use super::tool_process::tool_row_live_fields;
 use crate::domain::transcript_fold::AbortedTurnAnchor;
 
@@ -95,7 +95,18 @@ struct TurnSectionArgs<'a> {
     is_live: bool,
     /// 该行是某个折叠段的成员（成员隐藏，但 DOM 保留 → 展开即逐字还原）。
     folded: bool,
+    /// 这段正文已由**成稿**助手行持有（#798 s2-b）→ answer 段藏起来，不画第二遍。
+    answer_owned_elsewhere: bool,
     ctx: &'a TuiRenderCtx<'a>,
+}
+
+/// answer 段的隐藏类：正文为空，或这段正文已由**成稿**行持有（#798 s2-b）。
+fn answer_hidden_class(answer_html: &str, owned_elsewhere: bool) -> &'static str {
+    if answer_html.trim().is_empty() || owned_elsewhere {
+        " chat-tui-turn--hidden"
+    } else {
+        ""
+    }
 }
 
 fn turn_section_html(args: TurnSectionArgs<'_>) -> String {
@@ -104,6 +115,7 @@ fn turn_section_html(args: TurnSectionArgs<'_>) -> String {
         msg_idx,
         is_live,
         folded,
+        answer_owned_elsewhere,
         ctx,
     } = args;
     let locale = ctx.locale;
@@ -134,11 +146,7 @@ fn turn_section_html(args: TurnSectionArgs<'_>) -> String {
     let sections = if let Some(think) = &chunks.think {
         let answer_html = chunks.answer_to_inner_html();
         // 展示层去重可能剥空正文：正文段保留 DOM（供流式/增量定位）但隐藏，避免空气泡。
-        let answer_hidden = if answer_html.trim().is_empty() {
-            " chat-tui-turn--hidden"
-        } else {
-            ""
-        };
+        let answer_hidden = answer_hidden_class(&answer_html, answer_owned_elsewhere);
         format!(
             "<section class=\"chat-tui-turn {role_class} {THINK_SECTION_CLASS}{live_class}{loading_class}\" \
              data-tui-msg-id=\"{id_esc}\"{live_attr}>\
@@ -154,11 +162,7 @@ fn turn_section_html(args: TurnSectionArgs<'_>) -> String {
     } else {
         let answer_html = chunks.answer_to_inner_html();
         // 无思考且正文为空（如模型仅输出推理）时同样整段隐藏，避免空卡片。
-        let answer_hidden = if answer_html.trim().is_empty() {
-            " chat-tui-turn--hidden"
-        } else {
-            ""
-        };
+        let answer_hidden = answer_hidden_class(&answer_html, answer_owned_elsewhere);
         format!(
             "<section class=\"chat-tui-turn {role_class}{live_class}{loading_class}{answer_hidden}\" data-tui-msg-id=\"{id_esc}\"{live_attr}>\
              <div class=\"chat-tui-body chat-tui-body--answer\">{}</div>\
@@ -232,6 +236,8 @@ fn build_tui_transcript_html(
                 msg_idx,
                 is_live,
                 folded,
+                answer_owned_elsewhere: is_live
+                    && live_answer_owned_elsewhere(message, messages, ctx),
                 ctx,
             }));
             continue;
@@ -244,6 +250,7 @@ fn build_tui_transcript_html(
                 msg_idx,
                 is_live,
                 folded,
+                answer_owned_elsewhere: false,
                 ctx,
             })
         });
@@ -417,6 +424,7 @@ fn new_turn_sections(
             msg_idx,
             is_live: live_id == Some(message.id.as_str()),
             folded: false,
+            answer_owned_elsewhere: false,
             ctx,
         });
         match anchor {
@@ -451,6 +459,7 @@ fn plan_live_tool_patch(
                 detail: fields.detail,
             },
             loading,
+            None,
         );
     }
     live_body_plan(
@@ -460,6 +469,7 @@ fn plan_live_tool_patch(
             chunks: next_chunks.clone(),
         },
         loading,
+        None,
     )
 }
 
@@ -475,7 +485,7 @@ fn plan_live_text_patch(
         .filter(|_| prev.live_id.as_deref() == Some(id));
     let md = next_chunks.markdown_render;
     let patch = plan_tui_body_patch(prev_chunks, next_chunks);
-    live_body_plan(id, md, patch, loading)
+    live_body_plan(id, md, patch, loading, None)
 }
 
 fn plan_promote_body_patch(
@@ -498,6 +508,7 @@ fn plan_promote_body_patch(
         md,
         patch,
         stored_message_is_loading(message),
+        None,
     ))
 }
 
@@ -520,12 +531,11 @@ fn plan_live_patch(
         if message.is_tool && prev.live_id.as_deref() == Some(id) {
             return Some(plan_live_tool_patch(prev, message, id, next_chunks, ctx));
         }
-        return Some(plan_live_text_patch(
-            prev,
-            id,
-            next_chunks,
-            stored_message_is_loading(message),
-        ));
+        let mut plan =
+            plan_live_text_patch(prev, id, next_chunks, stored_message_is_loading(message));
+        // #798 s2-b：只在这里算一次「answer 段要不要藏」（只读判定，不动状态）。
+        plan.answer_hidden = Some(live_answer_owned_elsewhere(message, messages, ctx));
+        return Some(plan);
     }
     plan_promote_body_patch(prev, messages, promote_id?, ctx)
 }
@@ -560,6 +570,7 @@ fn plan_refresh_bodies(
                 md,
                 TuiBodyPatch::ReplaceAll { chunks },
                 stored_message_is_loading(message),
+                None,
             )
         })
         .collect()

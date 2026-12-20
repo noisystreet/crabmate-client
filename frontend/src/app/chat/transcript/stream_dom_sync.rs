@@ -416,6 +416,11 @@ fn apply_tui_body_and_action_patches(
             return false;
         }
         sync_section_loading_class(&wrap, live.loading);
+        // #798 s2-b：正文已由成稿行持有 → **强制隐藏**本行 answer 段。
+        // 只强制 `true`：`Some(false)` 会把「正文为空」那次隐藏撤销，露出空气泡。
+        if live.answer_hidden == Some(true) {
+            reconcile_answer_hidden(&wrap, true);
+        }
     }
 
     for refresh in refresh_bodies {
@@ -426,6 +431,9 @@ fn apply_tui_body_and_action_patches(
             return false;
         }
         sync_section_loading_class(&wrap, refresh.loading);
+        if refresh.answer_hidden == Some(true) {
+            reconcile_answer_hidden(&wrap, true);
+        }
     }
 
     for actions in refresh_actions {
