@@ -41,10 +41,18 @@ const POST_STREAM_ENDED_READ_TIMEOUT_MS: u32 = 25_000;
 /// 尚未收到 `stream_ended` 时，单次 `read()` 若长期无字节（断流、掉帧、代理挂起），会永远阻塞；设上限以便回落 busy。
 const PRE_STREAM_ENDED_READ_STALL_TIMEOUT_MS: u32 = 180_000;
 
-/// 两次「含 `data:` 的有效负载」之间的最大间隔（毫秒）。代理可能周期性下发不含 `data:` 的注释帧，
-/// 使 `read()` 频繁返回，从而永远不触发 [`PRE_STREAM_ENDED_READ_STALL_TIMEOUT_MS`]；此上限仍可结束悬挂流。
-/// 断线重连路径亦依赖此项（该路径的单次 read 上限与之同为 [`PRE_STREAM_ENDED_READ_STALL_TIMEOUT_MS`]）。
-const SSE_ANY_PAYLOAD_IDLE_TIMEOUT_MS: f64 = 180_000.0;
+/// 「久未等到**带 `data:` 的负载**」的回合级上限（毫秒）。
+///
+/// **它不是「回合结束」的判据**（#780）：服务端 axum `Sse::keep_alive(KeepAlive::default())`
+/// 只发注释帧（`:\n\n`，每 15 s 一帧）。工具跑 300 s 时注释帧照发、`data:` 一帧也没有 ——
+/// 旧实现把这段沉默当成「流正常结束」，于是 Loading 的工具行被盖上
+/// 「已中断（流已结束仍未收到该工具的返回）」，而服务端其实把整轮跑完了。
+///
+/// 现在只当「还没等到终态帧」的兜底：超了按**未结束**交回上层（重连 / 报错）。
+///
+/// 数值是**按服务端默认值取的常量**（`max_turn_duration_seconds` 默认 3600 s），不跟
+/// 服务端配置联动 —— 用户把那个上限调大时，这里仍会在 1 h 报错（报错而非假完成，可接受）。
+const SSE_NO_TERMINAL_PAYLOAD_CEILING_MS: f64 = 3_600_000.0;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct ChatStreamBodyConsumeResult {
@@ -55,6 +63,7 @@ pub struct ChatStreamBodyConsumeResult {
 enum ReadableChunkPoll {
     Chunk(wasm_bindgen::JsValue),
     /// 跳出读循环：`finished_normally` 与超时路径一致（`release_lock` 已在分支内执行）。
+    /// **有没有终态帧由 `saw_stream_ended` 决定**（#780）——没有终态帧的退出不叫「完成」。
     Break {
         stream_finished_normally: bool,
     },
@@ -101,7 +110,8 @@ async fn poll_readable_stream_chunk(
             Either::Right(((), _)) => {
                 reader.release_lock();
                 Ok(ReadableChunkPoll::Break {
-                    stream_finished_normally: true,
+                    // #780：读停顿 ≠ 流结束。没有终态帧就交回上层（重连 / 报错）。
+                    stream_finished_normally: false,
                 })
             }
         }
@@ -243,8 +253,10 @@ async fn process_stream_chunk_value(
         .and_then(|v| v.as_bool())
         .unwrap_or(true);
     if done {
+        // #780：读到 EOF 本身不说明「回合完成」——终态帧才说明（`finish_consume_stream_tail`
+        // 会用 `saw_stream_ended` 折算）。没有终态帧的 EOF 交回上层（重连 / 报错）。
         return Ok(StreamChunkLoop::Break {
-            stream_finished_normally: true,
+            stream_finished_normally: false,
         });
     }
     let value = js_sys::Reflect::get(chunk, &JsValue::from_str("value")).unwrap_or(JsValue::NULL);
@@ -267,13 +279,13 @@ async fn process_stream_chunk_value(
     Ok(StreamChunkLoop::Continue)
 }
 
-/// 未收到 `stream_ended` 且超过空闲上限（防连接挂死）。
-fn payload_idle_timeout_expired(
+/// 未收到终态帧、且已超过「久无 `data:` 负载」的回合级上限（兜底，不是完成判据）。
+fn no_terminal_payload_ceiling_exceeded(
     saw_stream_ended: bool,
     now: f64,
     last_meaningful_payload_ms: f64,
 ) -> bool {
-    !saw_stream_ended && now - last_meaningful_payload_ms > SSE_ANY_PAYLOAD_IDLE_TIMEOUT_MS
+    !saw_stream_ended && now - last_meaningful_payload_ms > SSE_NO_TERMINAL_PAYLOAD_CEILING_MS
 }
 
 /// 消费结束收尾：补 raw 残留字节、flush 尾部 SSE，并据 `saw_stream_ended` 归一化结束标志。
@@ -325,9 +337,11 @@ pub(super) async fn consume_chat_stream_response_body(
             });
         }
         let now = js_sys::Date::now();
-        if payload_idle_timeout_expired(saw_stream_ended, now, last_meaningful_payload_ms) {
+        if no_terminal_payload_ceiling_exceeded(saw_stream_ended, now, last_meaningful_payload_ms) {
             reader.release_lock();
-            stream_finished_normally = true;
+            // #780：没有终态帧就不是「完成」。交回上层：有 job id 会 `stream_resume` 续流，
+            // 没有就报错 —— 两者都比「假装流已结束」诚实（后者会给工具行盖「已中断」）。
+            stream_finished_normally = false;
             break;
         }
         let chunk: wasm_bindgen::JsValue =
@@ -378,7 +392,35 @@ pub(super) async fn consume_chat_stream_response_body(
 
 #[cfg(test)]
 mod tests {
-    use super::{YIELD_SLICE_BUDGET_MS, append_chunk_to_text_buffer, yield_budget_spent};
+    use super::{
+        SSE_NO_TERMINAL_PAYLOAD_CEILING_MS, YIELD_SLICE_BUDGET_MS, append_chunk_to_text_buffer,
+        no_terminal_payload_ceiling_exceeded, yield_budget_spent,
+    };
+
+    /// #780：这条上限只在**还没收到终态帧**时生效；它触发时代表「还没结束」。
+    #[test]
+    fn the_no_payload_ceiling_only_fires_before_the_terminal_frame() {
+        let now = 10_000_000.0;
+        assert!(no_terminal_payload_ceiling_exceeded(false, now, 0.0));
+        assert!(!no_terminal_payload_ceiling_exceeded(true, now, 0.0));
+        // 刚收到过 data: 负载就不该触发（阈值是「多久没有」，不是「跑了多久」）
+        assert!(!no_terminal_payload_ceiling_exceeded(
+            false,
+            now,
+            now - SSE_NO_TERMINAL_PAYLOAD_CEILING_MS + 1.0
+        ));
+    }
+
+    /// 上限必须**明显大于**服务端单次工具的上限（`command_timeout_secs` 默认 600 s）——
+    /// 否则一个正常跑着的长工具就会被判「该重连/该报错」（旧值 180 s 就是这么踩的，见 #780）。
+    #[test]
+    fn the_ceiling_sits_above_the_server_tool_timeout() {
+        let ceiling = SSE_NO_TERMINAL_PAYLOAD_CEILING_MS;
+        assert!(
+            ceiling > 600_000.0,
+            "上限须大于 command_timeout_secs（默认 600 s）"
+        );
+    }
 
     /// 刚开一片就让出 = 退回「每帧让一次」（旧 bug）：预算内不得让步。
     #[test]

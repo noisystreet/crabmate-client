@@ -126,6 +126,11 @@ pub(crate) fn spawn_foreground_stream_resume(args: ForegroundStreamResumeArgs) {
             Err(e)
                 if user_cancelled_flag(&shell_for_stream)
                     || crate::i18n::is_stream_stopped_error(&e) => {}
+            Err(e) if crate::i18n::is_stream_gone_error(&e) => {
+                // #780：job 已不在服务端内存（那轮跑完并落盘了 / serve 重启过）⇒ 不弹错误，
+                // 直接以服务端会话为真相重灌（工具结果就在服务端那条记录里）。
+                bump_session_hydrate_nonce(chat);
+            }
             Err(e) => {
                 shell_for_stream.stream.status_err.set(Some(e.clone()));
                 on_error_spawn(e);

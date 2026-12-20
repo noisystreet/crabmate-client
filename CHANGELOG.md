@@ -125,6 +125,8 @@ On release: move `[Unreleased]` entries into a new version section and tag (e.g.
 
 ### Fixed
 
+- **A silent SSE gap (long tool) no longer ends the turn; tool rows stop saying "interrupted".**
+
 - **Multi-line run_command scripts show the whole invocation in the row and detail.** (#767)
 
 - **Transcript and scroll sync no longer pile up frame callbacks while unfocused.** (#762)

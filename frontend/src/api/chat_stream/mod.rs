@@ -160,7 +160,13 @@ struct ChatStreamAttemptCtx<'a> {
     cbs: &'a ChatStreamCallbacks,
     stream_resume_job_id: &'a mut Option<u64>,
     last_event_id: &'a mut u64,
-    attempt: &'a mut u32,
+    /// fetch 失败重试计数（`chat_stream_fetch_or_backoff` / `chat_stream_fetch_retry_exhausted`）。
+    fetch_attempt: &'a mut u32,
+    /// 连续「零进展」的续流轮数（见 [`next_resume_attempt`]）。
+    ///
+    /// **与 `fetch_attempt` 分开**：前者数的是「连接/读取失败了几次」，后者数的是
+    /// 「续了几轮还一帧新东西都没拿到」—— 两本账的语义与清零时机都不同，别再用一个变量兼。
+    resume_rounds: &'a mut u32,
     loc: Locale,
 }
 
@@ -169,13 +175,16 @@ async fn chat_stream_one_attempt(
     body_parts: http_request::ChatStreamPostBodyParts<'_>,
 ) -> Result<ChatStreamAttemptControl, String> {
     let conversation_id = body_parts.conversation_id.clone();
+    // 本轮开始时的 SSE 序号：这一轮若把它推进了，就算「有进展」（见 `next_resume_attempt`）。
+    let event_id_before = *ctx.last_event_id;
     let body = http_request::build_chat_stream_post_body(body_parts)?;
     let body_json = serde_json::to_string(&body).map_err(|e| e.to_string())?;
     let req =
         http_request::build_chat_stream_fetch_request(&body_json, ctx.signal, *ctx.last_event_id)
             .await?;
     let Some(resp) =
-        chat_stream_fetch_or_backoff(ctx.w, &req, *ctx.stream_resume_job_id, ctx.attempt).await?
+        chat_stream_fetch_or_backoff(ctx.w, &req, *ctx.stream_resume_job_id, ctx.fetch_attempt)
+            .await?
     else {
         return Ok(ChatStreamAttemptControl::Retry);
     };
@@ -193,13 +202,20 @@ async fn chat_stream_one_attempt(
         ChatStreamRoundOutcome::Completed => Ok(ChatStreamAttemptControl::Completed),
         ChatStreamRoundOutcome::ResumeReconnect => {
             if ctx.stream_resume_job_id.is_none() {
-                return Err(crate::i18n::api_err_no_response_body(ctx.loc).to_string());
+                // #780：没有 job id 就续不上 —— 说清楚是「没收到终态帧」，别再报「无响应体」。
+                return Err(crate::i18n::api_err_stream_unterminated(ctx.loc).to_string());
             }
-            *ctx.attempt = ctx.attempt.saturating_add(1);
-            if *ctx.attempt >= 6 {
+            // 有进展（这一轮收到过带 `id:` 的帧）= 连接是好的：把 fetch 重试账也归零；
+            // 续流轮数按「连续零进展」推进（合法长回合不该被整轮累计次数误杀，#780）。
+            let made_progress = *ctx.last_event_id > event_id_before;
+            if made_progress {
+                *ctx.fetch_attempt = 0;
+            }
+            *ctx.resume_rounds = next_resume_attempt(*ctx.resume_rounds, made_progress);
+            if *ctx.resume_rounds >= MAX_RESUME_ROUNDS {
                 return Err(crate::i18n::api_err_request_failed(ctx.loc).to_string());
             }
-            http_request::sleep_chat_stream_retry_backoff(*ctx.attempt).await;
+            http_request::sleep_chat_stream_retry_backoff(*ctx.resume_rounds).await;
             Ok(ChatStreamAttemptControl::Retry)
         }
     }
@@ -224,7 +240,9 @@ pub async fn send_chat_stream(p: SendChatStreamParams<'_>) -> Result<(), String>
     } = p;
     let w = super::browser::window().ok_or_else(|| "no window".to_string())?;
     let mut last_event_id: u64 = stream_resume_after_seq.unwrap_or(0);
-    let mut attempt: u32 = 0;
+    // 两本账分开记（#780）：连接/fetch 失败的次数 vs「连续零进展的续流轮数」。
+    let mut fetch_attempt: u32 = 0;
+    let mut resume_rounds: u32 = 0;
     loop {
         if signal.aborted() {
             return Ok(());
@@ -248,7 +266,8 @@ pub async fn send_chat_stream(p: SendChatStreamParams<'_>) -> Result<(), String>
                 cbs: &cbs,
                 stream_resume_job_id: &mut stream_resume_job_id,
                 last_event_id: &mut last_event_id,
-                attempt: &mut attempt,
+                fetch_attempt: &mut fetch_attempt,
+                resume_rounds: &mut resume_rounds,
                 loc,
             },
             body_parts,
@@ -258,5 +277,52 @@ pub async fn send_chat_stream(p: SendChatStreamParams<'_>) -> Result<(), String>
             ChatStreamAttemptControl::Completed => return Ok(()),
             ChatStreamAttemptControl::Retry => {}
         }
+    }
+}
+
+/// 连续多少轮「零进展」的重连才放弃（沿用旧值 6）。
+const MAX_RESUME_ROUNDS: u32 = 6;
+
+/// 续流预算的推进（#780）：**有进展就清零**，只在连续零进展时累加。
+///
+/// 旧写法是「整轮累计次数、永不归零」—— 合法长回合（工具静默几分钟、审批等待）
+/// 会按每轮 180 s 被判死；真正该放弃的是「连续好几轮一点新帧都没收到」。
+fn next_resume_attempt(attempt: u32, made_progress: bool) -> u32 {
+    if made_progress {
+        0
+    } else {
+        attempt.saturating_add(1)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{MAX_RESUME_ROUNDS, next_resume_attempt};
+
+    /// 只要还在收帧，重连预算永远用不完（长回合不该被误杀，见 #780）。
+    #[test]
+    fn progress_keeps_resetting_the_resume_budget() {
+        let mut attempt = 0_u32;
+        for _ in 0..(MAX_RESUME_ROUNDS * 4) {
+            attempt = next_resume_attempt(attempt, true);
+            assert!(attempt < MAX_RESUME_ROUNDS);
+        }
+    }
+
+    /// 连续零进展才累加，累到上限就该放弃（防「无限重连」）。
+    #[test]
+    fn consecutive_rounds_without_progress_reach_the_cap() {
+        let mut attempt = 0_u32;
+        for _ in 0..MAX_RESUME_ROUNDS {
+            attempt = next_resume_attempt(attempt, false);
+        }
+        assert!(attempt >= MAX_RESUME_ROUNDS);
+    }
+
+    /// 一次进展就能把已经累起来的计数清零（而不是只停一次）。
+    #[test]
+    fn one_progress_clears_an_accumulated_budget() {
+        assert_eq!(next_resume_attempt(5, true), 0);
+        assert_eq!(next_resume_attempt(5, false), 6);
     }
 }

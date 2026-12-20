@@ -160,6 +160,9 @@ pub(super) async fn run_chat_stream_http_round(
     .await?
     {
         ChatStreamConsumeOutcome::Finished { saw_stream_ended } => {
+            // #780 不变量：`Finished && !saw_stream_ended` 现在只剩「用户中止
+            // （`signal.aborted()`）」这一条路 —— 没有终态帧的其它出口都返回
+            // `ResumeReconnect`（有 job id 就续流，没有就报错），不再假造「完成」。
             dispatch_finished_round_callbacks(
                 saw_stream_ended,
                 || (cbs.on_stream_ended)(StreamEndReason::Completed.to_string(), None),
