@@ -39,6 +39,20 @@ function atBottom(page: Page) {
   }, SCROLLER);
 }
 
+/** 已到达的 delta 段数（每段一行 `STREAM-E2E-LINE-nn`）—— 用来等「下一段到了」。 */
+function arrivedLines(page: Page) {
+  return page.evaluate(
+    () => document.body.innerText.match(/STREAM-E2E-LINE-\d\d/g)?.length ?? 0,
+  );
+}
+
+/** 最后一段 delta 是否已到（流式跟读用例的收尾信号）。 */
+function lastLineSeen(page: Page) {
+  return page.evaluate(() =>
+    document.body.innerText.includes("STREAM-E2E-LINE-27"),
+  );
+}
+
 /** 播种 N 条消息，撑出可滚动区域。 */
 async function seedScrollable(page: Page, sid: string, count: number) {
   const messages = Array.from({ length: count }, (_, i) => ({
@@ -126,19 +140,28 @@ test("流式增长时始终保持在跟读阈值内", async ({ page }) => {
 
   await expect(page.getByText(/STREAM-E2E-LINE-00/).first()).toBeVisible();
 
-  // 流式过程中反复采样：距底不得超过跟读阈值
-  let sawLast = false;
-  for (let i = 0; i < 120 && !sawLast; i += 1) {
+  // 流式过程中反复采样：距底不得超过跟读阈值。
+  // 采样节奏挂在「下一段 delta 到了」这个信号上（`expect.poll`），不是睡 80 ms 猜。
+  let seen = await arrivedLines(page);
+  for (let i = 0; i < 120 && !(await lastLineSeen(page)); i += 1) {
     const gap = await scrollGap(page);
     expect(gap, `流式第 ${i} 次采样距底超阈值`).toBeLessThanOrEqual(
       FOLLOW_GAP_MAX_PX,
     );
-    sawLast = await page.evaluate(() =>
-      document.body.innerText.includes("STREAM-E2E-LINE-27"),
-    );
-    if (!sawLast) await page.waitForTimeout(80);
+    await expect
+      .poll(() => arrivedLines(page), {
+        timeout: 5_000,
+        message: "流应继续推进：等到下一段 delta 再采样",
+      })
+      .toBeGreaterThan(seen);
+    seen = await arrivedLines(page);
   }
-  expect(sawLast, "应等到最后一段 delta").toBe(true);
+  await expect
+    .poll(() => lastLineSeen(page), {
+      timeout: 10_000,
+      message: "应等到最后一段 delta",
+    })
+    .toBe(true);
 
   await expect.poll(() => atBottom(page)).toBe(true);
 });
@@ -163,8 +186,7 @@ test("流式中上滚后不再强制跟底", async ({ page }) => {
       }),
     );
   }, SCROLLER);
-  await page.waitForTimeout(300);
-
+  // 不睡固定时长：下面等 `STREAM-E2E-LINE-20` 可见，本身就是「后续 delta 继续到达」的信号。
   await expect(page.getByText(/STREAM-E2E-LINE-20/).first()).toBeVisible();
 
   const gap = await scrollGap(page);
