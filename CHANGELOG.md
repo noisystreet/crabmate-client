@@ -77,6 +77,8 @@ On release: move `[Unreleased]` entries into a new version section and tag (e.g.
 
 - **Four E2E specs join CI, plus a gate that flags specs missing from it.**
 
+- **E2E forbids new `waitForTimeout`; a ratchet gate, and three specs wait on signals.**
+
 - **CI installs tauri-cli from the upstream prebuilt binary, saving ~5 min per run.**
 
 - **CI runs every mock spec by exclusion; 21 previously skipped specs now run.**

@@ -3,6 +3,7 @@ import {
   installDelayedMockSse,
   sendMessage,
   seedSession,
+  waitForMockSseDone,
 } from "../fixtures/helpers";
 
 // 通道选择的回归守卫（#762；实现见 `frontend/src/frame_schedule`）。
@@ -91,8 +92,13 @@ test("失焦但可见时改走 MessageChannel 宏任务，不再排 rAF", async 
   await installDelayedMockSse(page, SSE_EVENTS, 120);
   await sendMessage(page, "失焦通道");
 
-  await page.waitForTimeout(2500);
-  await expect(page.getByTestId("chat-tui-transcript")).toContainText("第一段");
+  // 等本轮的两段正文都渲染出来、且 mock 把 4 帧送完（`__cmMockSseDone`）再读
+  // 通道读数，不再固定等 2.5s；通道计数取自 `__CM_FRAME_STATS__` 的累计值。
+  await expect(page.getByTestId("chat-tui-transcript")).toContainText(
+    "第二段",
+    { timeout: 15_000 },
+  );
+  await waitForMockSseDone(page);
 
   const after = transcriptLane(await frameStats(page));
   expect(
@@ -148,7 +154,10 @@ test("hidden 期间不画（挂起），visibilitychange 回来后补一次", as
 
   await installDelayedMockSse(page, SSE_EVENTS, 120);
   await sendMessage(page, "隐藏期不画");
-  await page.waitForTimeout(2500);
+  // 隐藏期不画 ⇒ 不能靠 DOM 文本判「流收尾」：等 mock 把 4 帧全送完
+  //（`__cmMockSseDone`，与绘制无关）。这样下面「一帧都没跑」的断言覆盖的是
+  // **整条流**，而不是「送第一帧之前」那段。
+  await waitForMockSseDone(page);
 
   const hidden = transcriptLane(await frameStats(page));
   expect(
@@ -168,7 +177,12 @@ test("hidden 期间不画（挂起），visibilitychange 回来后补一次", as
   await setHidden(false);
   const transcript = page.getByTestId("chat-tui-transcript");
   await expect(transcript).toContainText("第一段");
-  await page.waitForTimeout(300);
+  // 等收尾 barrier 真的把挂起帧消费掉（`flush_now` 增加），不再固定等 300ms。
+  await expect
+    .poll(async () => transcriptLane(await frameStats(page)).flush_now, {
+      timeout: 5_000,
+    })
+    .toBeGreaterThan(hidden.flush_now);
 
   const resumed = transcriptLane(await frameStats(page));
   expect(

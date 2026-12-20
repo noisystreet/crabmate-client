@@ -34,8 +34,13 @@ const DELTA_COUNT = 8;
  */
 async function installSessionPutCounter(page: Page) {
   await page.addInitScript((path: string) => {
-    const w = window as unknown as { __cmSessionPuts?: number };
+    const w = window as unknown as {
+      __cmSessionPuts?: number;
+      __cmSessionLastPutAt?: number;
+    };
     w.__cmSessionPuts = 0;
+    // 性能时钟上的「上一次落盘时刻」：`settledPutCount` 用它判「安静了多久」。
+    w.__cmSessionLastPutAt = performance.now();
     const originalFetch = window.fetch.bind(window);
     window.fetch = ((input: RequestInfo | URL, init?: RequestInit) => {
       const url =
@@ -49,6 +54,7 @@ async function installSessionPutCounter(page: Page) {
       ).toUpperCase();
       if (method === "PUT" && url.includes(path)) {
         w.__cmSessionPuts = (w.__cmSessionPuts ?? 0) + 1;
+        w.__cmSessionLastPutAt = performance.now();
       }
       return originalFetch(input as RequestInfo, init);
     }) as typeof window.fetch;
@@ -63,47 +69,53 @@ async function sessionPutCount(page: Page): Promise<number> {
 }
 
 /**
- * 等 PUT 计数稳定下来（`settleMs` 内不再变）再返回读数。
+ * 等 PUT 计数稳定下来（`settleMs` 内没有新的落盘）再返回读数。
  *
- * 取基线得用它而不是固定 `waitForTimeout`：发送那次的 400ms 防抖落盘是异步的，
+ * 取基线得用它而不是固定睡眠：发送那次的 400ms 防抖落盘是异步的，
  * 慢机器上会把「还没到的结构落盘」当成流中的违规增长（假红）。
+ * 判据是「上一次落盘距今 ≥ settleMs」，在页内按性能时钟判，不做墙钟轮询。
+ *
+ * 到 `timeoutMs` 还在落盘就抛错（旧实现到点返回最后读数）—— 拿一个仍在变的计数
+ * 当基线，只会让后面「流式中不得整表落盘」那条断言假绿。
+ * 另注：`__cmSessionLastPutAt` 在页面脚本执行时就置过一次 `performance.now()`，
+ * 所以「页面已活了 > settleMs 且一次都没 PUT」时这里会立刻返回（那时确实没东西在等）。
  */
 async function settledPutCount(page: Page, settleMs = 600, timeoutMs = 8_000) {
-  const deadline = Date.now() + timeoutMs;
-  let last = await sessionPutCount(page);
-  let stableFor = 0;
-  while (Date.now() < deadline) {
-    await page.waitForTimeout(120);
-    const now = await sessionPutCount(page);
-    if (now !== last) {
-      last = now;
-      stableFor = 0;
-      continue;
-    }
-    stableFor += 120;
-    if (stableFor >= settleMs) break;
-  }
-  return last;
+  await page.waitForFunction(
+    (settle) => {
+      const w = window as unknown as { __cmSessionLastPutAt?: number };
+      return performance.now() - (w.__cmSessionLastPutAt ?? 0) >= settle;
+    },
+    settleMs,
+    { timeout: timeoutMs },
+  );
+  return sessionPutCount(page);
+}
+
+/** 采样窗口的左端：这一段 delta 可见之后才算「流式中」。 */
+const SAMPLE_FROM = 3;
+
+/** 一段正文 delta 的可见文本（`PERSIST-GATE-LINE-NN`）。 */
+function gateLine(index: number): string {
+  return `PERSIST-GATE-LINE-${String(index).padStart(2, "0")}`;
 }
 
 /**
- * 采 PUT 计数**直到流走到末段 delta**：窗口的起止由 DOM（末段是否已出现）决定，
- * 不用帧间隔做墙钟算术。返回窗口内峰值与样本数。
+ * 采 PUT 计数**直到流走到末段 delta**：窗口两端都由 DOM 决定 —— 从 `from` 段可见起，
+ * 逐段等下一段 delta 渲染出来，不按墙钟轮询。
+ *
+ * 只留峰值、不再连续采样：`__cmSessionPuts` 是累计计数（单调不减），
+ * 所以即便某一段的检测有滞后，读到的值也不会低于窗口内任何一个中途读数。
  */
-async function samplePutsWhileStreaming(page: Page) {
-  const lastLine = new RegExp(
-    `PERSIST-GATE-LINE-${String(DELTA_COUNT - 1).padStart(2, "0")}`,
-  );
+async function samplePutsWhileStreaming(page: Page, from = SAMPLE_FROM) {
   let max = await sessionPutCount(page);
-  let samples = 0;
-  const deadline = Date.now() + 20_000;
-  while (Date.now() < deadline) {
-    if (await page.getByText(lastLine).first().isVisible()) break;
+  for (let i = from + 1; i < DELTA_COUNT; i += 1) {
+    await expect(page.getByText(gateLine(i)).first()).toBeVisible({
+      timeout: 15_000,
+    });
     max = Math.max(max, await sessionPutCount(page));
-    samples += 1;
-    await page.waitForTimeout(80);
   }
-  return { max, samples };
+  return max;
 }
 
 /** 服务端桶里该会话的 messages（经页面 fetch，走当前 API 基址 + Bearer）。 */
@@ -141,7 +153,7 @@ test("流式期间不整表落盘，收尾落一次", async ({ page }) => {
   await installDelayedMockSse(page, multiChunkFrames(), FRAME_GAP_MS);
   await sendMessage(page, "e2e stream persist gate");
 
-  await expect(page.getByText(/PERSIST-GATE-LINE-00/).first()).toBeVisible({
+  await expect(page.getByText(gateLine(0)).first()).toBeVisible({
     timeout: 15_000,
   });
 
@@ -153,11 +165,12 @@ test("流式期间不整表落盘，收尾落一次", async ({ page }) => {
 
   // 从第 4 段起一直采到末段出现（窗口起止由 DOM 决定，不看墙钟算术）：
   // 旧行为在这段窗口里每个 700ms 停顿落一次整表，新行为必须一次都不落。
-  await expect(page.getByText(/PERSIST-GATE-LINE-03/).first()).toBeVisible({
+  await expect(page.getByText(gateLine(SAMPLE_FROM)).first()).toBeVisible({
     timeout: 15_000,
   });
-  const { max, samples } = await samplePutsWhileStreaming(page);
-  expect(samples, "采样窗口必须真的覆盖流式中段").toBeGreaterThan(5);
+  // 窗口必须真的跨过中段：此刻末段还没渲染出来（否则窗口退化成一个瞬间）。
+  await expect(page.getByText(gateLine(DELTA_COUNT - 1)).first()).toBeHidden();
+  const max = await samplePutsWhileStreaming(page);
   expect(
     max,
     `流式中不得整表落盘（#752 B）：基线 ${baseline}，窗口内峰值 ${max}`,
@@ -167,7 +180,7 @@ test("流式期间不整表落盘，收尾落一次", async ({ page }) => {
   await expect(page.getByTestId("status-bar")).toContainText("就绪", {
     timeout: 30_000,
   });
-  const finalLine = `PERSIST-GATE-LINE-${String(DELTA_COUNT - 1).padStart(2, "0")}`;
+  const finalLine = gateLine(DELTA_COUNT - 1);
   await expect
     .poll(
       async () =>

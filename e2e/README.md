@@ -256,6 +256,11 @@ workflow 里**不**再维护名单 —— 手写名单曾漏掉 21 个「本机�
 门禁 `scripts/check-e2e-ci-coverage.sh` 反过来盯三件事：排除式还在（`--project=chromium`
 + `testIgnore`）、手写名单没有回来、`scripts/e2e_ci_pending.txt` 没有被重新登记。
 
+门禁 `scripts/check-e2e-no-sleep.sh` 盯固定睡眠：`e2e/**/*.ts` 里 `.waitForTimeout(` 的
+**调用**计数必须 ≤ `scripts/e2e_no_sleep_budget.txt` 里该文件的 `max=`（棘轮：只减不增，
+清掉一处就把数字改小、清零就删条目；数字大于实际也失败）。要等就等信号 ——
+`expect(locator)` / `expect.poll(...)` / `page.waitForFunction(...)` / `waitForText(...)`。
+
 本地全量 mock：`make frontend` 后 `./scripts/e2e-playwright.sh`（自动起纯 API serve + `crabmate-web`；或手动起两者后 `cd e2e && CRABMATE_API_BASE=http://127.0.0.1:8080 no_proxy=127.0.0.1,localhost npx playwright test`）。
 
 权威 workflow：`.github/workflows/e2e-playwright.yml`（本仓 UI + checkout `noisystreet/CrabMate` 编纯 API `serve` + 本仓 `crabmate-web`）。
