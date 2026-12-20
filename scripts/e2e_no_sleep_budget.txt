@@ -1,10 +1,8 @@
 # E2E `waitForTimeout` 剩余额度（棘轮，#776）。格式：`<e2e 下相对路径> max=<n>`。
 # 只减不增：清掉一处就把对应数字改小（清零就删掉这条）；条目的数字大于实际也失败。
 # 判据见 scripts/e2e_no_sleep_check.py。
-e2e/fixtures/helpers.ts max=1
 e2e/specs/mock-empty-assistant-shell.spec.ts max=2
 e2e/specs/mock-scroll-send.spec.ts max=2
-e2e/specs/raf-stall-repro.spec.ts max=2
 e2e/specs/real-llm-tool-bubble-vanish.spec.ts max=2
 e2e/specs/mock-assistant-content-blank.spec.ts max=1
 e2e/specs/mock-connectivity-recovery.spec.ts max=1
