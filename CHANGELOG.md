@@ -139,7 +139,7 @@ On release: move `[Unreleased]` entries into a new version section and tag (e.g.
 
 ### Fixed
 
-- **A finalized commentary no longer reappears in the loading tail bubble.** (#795)
+- **Commentary bubbles are back: the #795 dedupe no longer blanks the live preview.** (#798)
 
 - **A silent SSE gap (long tool) no longer ends the turn; tool rows stop saying "interrupted".**
 

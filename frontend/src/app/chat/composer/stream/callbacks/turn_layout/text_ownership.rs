@@ -17,8 +17,6 @@
 //! 3. **`loading_handoff` 仅为兼容**：主路径旁白不写 `loading.text`；仅当残留非空 `loading.text`
 //!    与定稿行同文时清空，并计入 `commentary_handoff`。
 
-use crate::message_dedupe::assistant_texts_fuzzy_duplicate;
-use crate::message_loading::is_loading_plain_assistant;
 use crate::storage::StoredMessage;
 
 use super::turn_row_queue::{FINAL_ANSWER_ROW_ID, is_commentary_row_id};
@@ -36,16 +34,7 @@ pub(super) fn live_text_owner<'a>(
     messages: &'a [StoredMessage],
     live_text: &str,
 ) -> Option<&'a StoredMessage> {
-    let live = live_text.trim();
-    if live.is_empty() {
-        return None;
-    }
-    messages.iter().find(|m| {
-        m.role == "assistant"
-            && !m.is_tool
-            && !is_loading_plain_assistant(m)
-            && assistant_texts_fuzzy_duplicate(m.text.as_str(), live)
-    })
+    crate::message_dedupe::finalized_assistant_owner(messages, live_text)
 }
 
 /// [`live_text_owner`] 的布尔形态（既有调用点保留此名，避免大面积改签名）。
