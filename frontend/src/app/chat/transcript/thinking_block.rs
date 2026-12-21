@@ -234,7 +234,7 @@ pub(super) fn live_answer_owned_elsewhere(
     messages: &[StoredMessage],
     ctx: &super::transcript_sync::TuiRenderCtx<'_>,
 ) -> bool {
-    matches!(
+    let owned = matches!(
         answer_hide(
             messages,
             ctx.session_id,
@@ -242,5 +242,11 @@ pub(super) fn live_answer_owned_elsewhere(
             ctx.answer_claim
         ),
         AnswerHide::HideOwned(_)
-    )
+    );
+    // #801 读数：claim 在、却判不出接管方（换会话 / 换了 live 行 / 接管方行没了或空了）
+    // → 这一次是 fail-open 不藏。没有它，「为什么又画了两遍」只能靠读代码。
+    if !owned && ctx.answer_claim.is_some() {
+        crate::layout_debug_counters::note_answer_claim_ignored();
+    }
+    owned
 }
