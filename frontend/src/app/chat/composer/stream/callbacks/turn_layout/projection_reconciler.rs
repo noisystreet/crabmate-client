@@ -38,11 +38,14 @@ pub(super) fn reconcile_web_projection(
     overlay_answer: Option<&str>,
     overlay_reasoning: Option<&str>,
     allow_final_answer: bool,
-) {
+) -> Option<String> {
     let projection = project_turn_projection(turn.turn_ref());
-    reconcile_finalized_commentary(messages, &projection);
+    let commentary_owner = reconcile_finalized_commentary(messages, &projection);
+    // 终答路径优先：它写的正文就是 overlay（= live 行正在显示的那一份）。它「动了」
+    // （含把正文并进既有行）就不再退回旁白接管方 —— 否则 claim 会指向一条并没有
+    // 存着这段正文的行（#801：claim 必须是身份）。
     if allow_final_answer {
-        reconcile_final_answer_from_overlay(
+        return reconcile_final_answer_from_overlay(
             messages,
             turn,
             loading_tail_id,
@@ -50,13 +53,18 @@ pub(super) fn reconcile_web_projection(
             overlay_reasoning,
         );
     }
+    commentary_owner
 }
 
 /// 将投影中的已关闭 commentary 行 upsert 到锚定工具前。
+///
+/// 返回**最后一条**真写下去的旁白行 id（`None` = 这一帧没写旁白行）——调用方据此
+/// 记 #801 的 `AnswerClaim`（「这段 live 正文归它画」）。
 pub(super) fn reconcile_finalized_commentary(
     messages: &mut Vec<StoredMessage>,
     projection: &TurnProjection,
-) {
+) -> Option<String> {
+    let mut owner = None;
     for row in &projection.finalized_rows {
         if row.kind != ASSISTANT_COMMENTARY {
             continue;
@@ -64,32 +72,31 @@ pub(super) fn reconcile_finalized_commentary(
         let Some(tool_call_id) = row.tool_call_id.as_deref() else {
             continue;
         };
-        let _ =
-            TurnRowQueue::upsert_commentary_before_tool(messages, tool_call_id, row.text.clone());
+        if TurnRowQueue::upsert_commentary_before_tool(messages, tool_call_id, row.text.clone()) {
+            owner = Some(commentary_row_id(tool_call_id));
+        }
     }
+    owner
 }
 
-/// 锚定 open 旁白：写入 `turn-commentary-*`（工具可尚未存在）。
+/// 锚定 open 旁白：写入 `turn-commentary-*`（工具可尚未存在）。返回落下的行 id。
 pub(super) fn try_reconcile_active_anchored_commentary(
     messages: &mut Vec<StoredMessage>,
     projection: &TurnProjection,
     loading_tail_id: Option<&str>,
-) -> bool {
-    let Some(active) = projection.active_row.as_ref() else {
-        return false;
-    };
+) -> Option<String> {
+    let active = projection.active_row.as_ref()?;
     if active.kind != ASSISTANT_COMMENTARY {
-        return false;
+        return None;
     }
-    let Some(tcid) = active.before_tool_call_id.as_deref() else {
-        return false;
-    };
+    let tcid = active.before_tool_call_id.as_deref()?;
     TurnRowQueue::upsert_streaming_anchored_commentary(
         messages,
         tcid,
         active.text.clone(),
         loading_tail_id,
     )
+    .then(|| commentary_row_id(tcid))
 }
 
 /// 工具批结束后 upsert `turn-final-answer`（位于 loading 尾泡之前）。
@@ -97,25 +104,23 @@ pub(super) fn try_reconcile_active_anchored_commentary(
 /// 从 overlay 读取终答正文与**思考快照**（#715：`reasoning_text` 也要落在这一行，
 /// 否则末轮思考随 overlay 一起被清掉）。
 /// 调用方须已确认允许落盘终答（post-tool / on_done）。
+/// 返回这段正文落到了哪条行（`turn-final-answer`，或 detach 留下的那条同文普通行）；
+/// `None` = 这一帧没动（工具相还开着 / 旁白还没投影完 / 没有正文）。调用方据此记 #801 的
+/// `AnswerClaim` —— 非投影键的行渲染侧会判无效（fail-open，不比文本）。
 pub(super) fn reconcile_final_answer_from_overlay(
     messages: &mut Vec<StoredMessage>,
     turn: &TurnCanonicalState,
     loading_tail_id: Option<&str>,
     overlay_answer: Option<&str>,
     overlay_reasoning: Option<&str>,
-) {
+) -> Option<String> {
     if turn.tool_phase_open() {
-        return;
+        return None;
     }
     if commentary_projection_pending_in_messages(messages, turn) {
-        return;
+        return None;
     }
-    let text = overlay_answer
-        .filter(|t| !t.trim().is_empty())
-        .map(str::to_string);
-    let Some(text) = text else {
-        return;
-    };
+    let text = overlay_answer.filter(|t| !t.trim().is_empty())?;
     // 若已有普通 assistant 行内容相同（由 detach_final_answer_projection 产生），
     // 不再重复创建 FINAL_ANSWER_ROW，避免消息双倍；但思考要并进那一行（同样不能丢）。
     if let Some(dup_idx) = messages.iter().position(|m| {
@@ -126,16 +131,17 @@ pub(super) fn reconcile_final_answer_from_overlay(
             && m.text.trim() == text.trim()
     }) {
         super::merge_reasoning_opt(&mut messages[dup_idx].reasoning_text, overlay_reasoning);
-        return;
+        return Some(messages[dup_idx].id.clone());
     }
     let insert_idx = insert_index_for_final_row(messages, loading_tail_id);
     TurnRowQueue::upsert_assistant_row(
         messages,
         FINAL_ANSWER_ROW_ID,
-        text,
+        text.to_string(),
         overlay_reasoning,
         insert_idx,
     );
+    Some(FINAL_ANSWER_ROW_ID.to_string())
 }
 
 /// 若 FINAL_ANSWER_ROW 缺失，从给定正文补建（Phase C `drain` 兜底）。
@@ -557,7 +563,9 @@ mod ownership_tests {
         turn.on_tool_call("tc_a", "t", "t");
 
         let mut messages = vec![tool("t1", "tc_a"), loading("load")];
-        reconcile_web_projection(&mut messages, &turn, Some("load"), None, None, false);
+        let owner = reconcile_web_projection(&mut messages, &turn, Some("load"), None, None, false);
+        // #801：接管方就是那条旁白行（claim 的身份来源）。
+        assert_eq!(owner, Some(commentary_row_id("tc_a")));
         assert!(
             text_ownership::duplicate_commentary_row_ids(&messages).is_empty(),
             "single commentary key"
@@ -575,7 +583,7 @@ mod ownership_tests {
         let mut turn = TurnCanonicalState::new();
         turn.on_tool_phase_end();
         let mut messages = vec![loading("load")];
-        reconcile_web_projection(
+        let owner = reconcile_web_projection(
             &mut messages,
             &turn,
             Some("load"),
@@ -583,6 +591,8 @@ mod ownership_tests {
             None,
             true,
         );
+        // #801：终答路径报出的接管方就是 `turn-final-answer`。
+        assert_eq!(owner, Some(FINAL_ANSWER_ROW_ID.to_string()));
         assert_eq!(text_ownership::final_answer_row_count(&messages), 1);
         assert!(
             messages

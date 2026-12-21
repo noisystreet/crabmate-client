@@ -8,6 +8,7 @@ use crate::stream_text_overlay::{
 };
 
 use super::super::super::context::ChatStreamCallbackCtx;
+use super::TurnLayout;
 use super::projection_reconciler;
 use super::turn_row_queue::FINAL_ANSWER_ROW_ID;
 
@@ -89,4 +90,6 @@ pub(super) fn finalize_turn_projection_before_stream_done_inner(
     stream_ctx.scratch.sync_turn_projection(stream_ctx);
     stream_ctx.scratch.set_projecting_stream_end(false);
     drain_stream_tail_into_canonical_for_done(stream_ctx);
+    // #801：流结束 —— live 行收口，接管方记录随之作废。
+    TurnLayout::clear_answer_claim(stream_ctx);
 }

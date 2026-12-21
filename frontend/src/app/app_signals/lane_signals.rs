@@ -79,6 +79,7 @@ impl LaneSignals {
                 stream_last_sse_event_seq: RwSignal::new(0),
                 reasoning_preserved: RwSignal::new(HashMap::new()),
                 stream_text_overlay: RwSignal::new(None),
+                answer_claim: RwSignal::new(None),
                 stream_overlay_display_mid: RwSignal::new(None),
                 stream_overlay_revision: RwSignal::new(0),
                 tool_output_chunks: RwSignal::new(HashMap::new()),

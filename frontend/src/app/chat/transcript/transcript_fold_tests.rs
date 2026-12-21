@@ -62,6 +62,7 @@ fn sync_with_fold_abort(
         think_open: &HashSet::new(),
         fold_expanded,
         aborted_anchors,
+        answer_claim: None,
     })
 }
 

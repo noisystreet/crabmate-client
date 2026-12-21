@@ -11,6 +11,8 @@ On release: move `[Unreleased]` entries into a new version section and tag (e.g.
 
 ## [Unreleased]
 
+- **Live answer dedupe now goes by row identity, not text equality.** (#801)
+
 ## [0.10.0-alpha.0] - 2026-12-20
 
 ### Added

@@ -59,6 +59,7 @@ fn sync(
         think_open: &HashSet::new(),
         fold_expanded: &HashSet::new(),
         aborted_anchors: &[],
+        answer_claim: None,
     })
 }
 
@@ -123,6 +124,7 @@ fn refresh_plan_skips_unmounted_and_unchanged_messages() {
         think_open: &think_open,
         fold_expanded: &fold_expanded,
         aborted_anchors: &[],
+        answer_claim: None,
     };
     let messages = vec![
         message("u1", "user", "问题"),

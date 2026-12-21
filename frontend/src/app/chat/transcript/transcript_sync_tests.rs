@@ -48,6 +48,7 @@ fn sync_with_think(
         think_open,
         fold_expanded: &HashSet::new(),
         aborted_anchors: &[],
+        answer_claim: None,
     })
 }
 
@@ -522,6 +523,7 @@ fn build_html_opts(
             think_open,
             fold_expanded: &HashSet::new(),
             aborted_anchors: &[],
+            answer_claim: None,
         },
         // 这一组用例只渲染单条消息（没有折叠段戳可沿用）。
         &[],

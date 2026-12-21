@@ -443,6 +443,9 @@ impl TurnRowQueue {
     /// `overlay_reasoning`：同一尾泡的 overlay 思考快照（#715：终答行要接住它，`None` = 无）。
     /// `allow_final_answer`：为 false 时不写 `turn-final-answer`（工具前旁白仍在 overlay/loading，
     /// 避免 `turn_segment_end` 把旁白误刷进终答行，随后 demote/detach 造成助手气泡闪消失）。
+    ///
+    /// 返回这一帧**接管了 live 正文的那条行 id**（`None` = 这一帧没写行）—— 调用方据此记
+    /// #801 的 `AnswerClaim`。
     pub(super) fn sync_web_projection(
         &self,
         messages: &mut Vec<crate::storage::StoredMessage>,
@@ -451,7 +454,7 @@ impl TurnRowQueue {
         overlay_answer: Option<&str>,
         overlay_reasoning: Option<&str>,
         allow_final_answer: bool,
-    ) {
+    ) -> Option<String> {
         projection_reconciler::reconcile_web_projection(
             messages,
             turn,
@@ -459,7 +462,7 @@ impl TurnRowQueue {
             overlay_answer,
             overlay_reasoning,
             allow_final_answer,
-        );
+        )
     }
 
     /// 工具相 open 锚定旁白：直接 upsert `turn-commentary-*`（工具可尚未存在）。
@@ -467,11 +470,13 @@ impl TurnRowQueue {
     /// 不要求 `tool_phase_open`：`turn_segment_start` 声明锚点后、`TOOL_CALL_START` 到达前
     /// 也须落出可见行，否则该窗口内 overlay 已清而 canonical 投影不出行（气泡闪没）。
     /// 段带 `before_tool_call_id` 即表明是某工具前的旁白，不会与终答混淆。
+    ///
+    /// 返回落下的旁白行 id（`None` = 没写）。
     pub(super) fn try_upsert_open_anchored_commentary(
         messages: &mut Vec<crate::storage::StoredMessage>,
         turn: &TurnCanonicalState,
         loading_tail_id: Option<&str>,
-    ) -> bool {
+    ) -> Option<String> {
         let projection = project_turn_projection(turn.turn_ref());
         projection_reconciler::try_reconcile_active_anchored_commentary(
             messages,
