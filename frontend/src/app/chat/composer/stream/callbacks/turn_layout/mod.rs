@@ -27,7 +27,7 @@ use std::cell::RefCell;
 
 use leptos::prelude::{GetUntracked, Set};
 
-use crate::domain::answer_claim::AnswerClaim;
+use crate::domain::answer_claim::{AnswerClaim, handoff_owner};
 use crate::message_loading::is_loading_plain_assistant;
 use crate::storage::StoredMessage;
 use crate::stream_text_overlay::{
@@ -678,17 +678,13 @@ impl TurnLayout {
                 mid.as_str(),
                 Some(stream_ctx.chat.stream_overlay_revision),
             );
-            // #801：清 overlay 的这一刻就是「移交」—— 把接管方记下来。
-            // **只有 overlay 真有正文时才记**：`clear_overlay` 在「overlay 本来就空」时也为 true
-            //（`loading_preview_for_messages` 返回空），那时没有正文可交；记上会让本行之后流进来的
-            // 任何正文都算在上一条旁白名下 —— 身份判据被用到不成立的前提上。
-            let handed_off_text = overlay_answer_str.is_some_and(|t| !t.trim().is_empty());
-            let owner = if handed_off_text {
-                projection_owner
-            } else {
-                None
-            };
-            Self::set_answer_claim(stream_ctx, mid.as_str(), owner);
+            // #801：清 overlay 的这一刻就是「移交」—— 记下接管方（判别式见 `record_handoff_claim`）。
+            Self::record_handoff_claim(
+                stream_ctx,
+                mid.as_str(),
+                overlay_answer_str,
+                projection_owner,
+            );
         }
         // 不变量 2 的**闸门**（`text_ownership` 模块头）：定稿后 overlay 不得与
         // 本回合定稿行（旁白 / 终答）同文并行持有 —— 此前只有规则、没有断言，
@@ -724,6 +720,31 @@ impl TurnLayout {
         if stream_ctx.chat.answer_claim.get_untracked().is_some() {
             stream_ctx.chat.answer_claim.set(None);
         }
+    }
+
+    /// #801：把「这次清 overlay」记成一次**移交**并写 claim。
+    ///
+    /// 只有 overlay 真有正文才算移交（[`handoff_owner`]）：`clear_overlay` 在 overlay 本来就空
+    /// 时也为 true（`loading_preview_for_messages` 返回空），那时没有正文可交，记上会把本行
+    /// 之后流进来的正文算到旧行名下。
+    ///
+    /// overlay 有正文却**指不出接管方** → 记一次 `answer_claim_missing_handoff`（可观测）：
+    /// 「正文被清掉又没人接着画」是 #796 那类丢正文的前置条件，不能只靠事后肉眼。
+    fn record_handoff_claim(
+        stream_ctx: &ChatStreamCallbackCtx,
+        live_row_id: &str,
+        overlay_answer: Option<&str>,
+        owner: Option<String>,
+    ) {
+        let overlay_has_text = overlay_answer.is_some_and(|t| !t.trim().is_empty());
+        if overlay_has_text && owner.is_none() {
+            crate::layout_debug_counters::note_answer_claim_missing_handoff();
+        }
+        Self::set_answer_claim(
+            stream_ctx,
+            live_row_id,
+            handoff_owner(overlay_has_text, owner),
+        );
     }
 }
 

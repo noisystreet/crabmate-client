@@ -15,6 +15,10 @@ static EMPTY_SHELL_SKIP: AtomicU64 = AtomicU64::new(0);
 #[cfg(debug_assertions)]
 static COMMENTARY_HANDOFF: AtomicU64 = AtomicU64::new(0);
 #[cfg(debug_assertions)]
+static ANSWER_CLAIM_IGNORED: AtomicU64 = AtomicU64::new(0);
+#[cfg(debug_assertions)]
+static ANSWER_CLAIM_MISSING_HANDOFF: AtomicU64 = AtomicU64::new(0);
+#[cfg(debug_assertions)]
 static HYDRATION_LAYOUT_MAPPED: AtomicU64 = AtomicU64::new(0);
 #[cfg(debug_assertions)]
 static HYDRATION_LAYOUT_FALLBACK: AtomicU64 = AtomicU64::new(0);
@@ -66,6 +70,39 @@ pub(crate) fn note_commentary_handoff() {
         if n == 1 || n.is_multiple_of(10) {
             log_debug(format!("[layout_debug] commentary_handoff={n}"));
         }
+    }
+}
+
+/// #801：渲染侧拿到 `AnswerClaim` 却**用不上**（`answer_hide` 判成 `Show` → fail-open 不藏）的次数。
+///
+/// 有它才分得清「同一段正文又画了两遍」到底是哪一种：`ignored` 在涨 = claim 记了但失效
+/// （换会话 / 换了 live 行 / 接管方行没了或空了）；`ignored` 一直是 0 = 根本没记 claim。
+/// 每帧**可能计两次**（全量渲染路径 + live patch 路径各调一次判定）。
+#[inline]
+pub(crate) fn note_answer_claim_ignored() {
+    #[cfg(debug_assertions)]
+    bump_claim(&ANSWER_CLAIM_IGNORED, "answer_claim_ignored");
+}
+
+/// #801：清 overlay 时 overlay 真有正文、却**指不出接管方**的次数。
+///
+/// 「正文被清掉、又没人接着画」正是 #796 那类丢正文的前置条件 —— 渲染侧只能 fail-open，
+/// 所以这里必须留读数，否则下次还是只能靠肉眼看「为什么又画了两遍」。
+#[inline]
+pub(crate) fn note_answer_claim_missing_handoff() {
+    #[cfg(debug_assertions)]
+    bump_claim(
+        &ANSWER_CLAIM_MISSING_HANDOFF,
+        "answer_claim_missing_handoff",
+    );
+}
+
+#[cfg(debug_assertions)]
+#[inline]
+fn bump_claim(counter: &AtomicU64, label: &str) {
+    let n = counter.fetch_add(1, Ordering::Relaxed) + 1;
+    if n == 1 || n.is_multiple_of(10) {
+        log_debug(format!("[layout_debug] {label}={n}"));
     }
 }
 
@@ -209,6 +246,15 @@ fn snapshot() -> (u64, u64, u64, u64, u64, u64) {
     )
 }
 
+#[cfg(all(test, debug_assertions))]
+#[must_use]
+fn answer_claim_snapshot() -> (u64, u64) {
+    (
+        ANSWER_CLAIM_IGNORED.load(Ordering::Relaxed),
+        ANSWER_CLAIM_MISSING_HANDOFF.load(Ordering::Relaxed),
+    )
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -271,6 +317,24 @@ mod tests {
             note_frame_stale_skip();
             note_frame_flush_now();
             note_frame_channel(FrameChannel::Raf);
+        }
+    }
+
+    #[test]
+    fn answer_claim_counters_increment_under_debug() {
+        #[cfg(debug_assertions)]
+        {
+            let (i0, m0) = answer_claim_snapshot();
+            note_answer_claim_ignored();
+            note_answer_claim_missing_handoff();
+            let (i1, m1) = answer_claim_snapshot();
+            assert!(i1 > i0, "note_answer_claim_ignored 必须涨");
+            assert!(m1 > m0, "note_answer_claim_missing_handoff 必须涨");
+        }
+        #[cfg(not(debug_assertions))]
+        {
+            note_answer_claim_ignored();
+            note_answer_claim_missing_handoff();
         }
     }
 }

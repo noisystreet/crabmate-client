@@ -87,6 +87,16 @@ pub fn answer_hide(
     }
 }
 
+/// #801：一次「清 overlay」算不算**移交** —— 只有 overlay 真有正文才交出接管方。
+///
+/// `overlay_has_text == false` 时 `clear_overlay` 同样为 true（`loading_preview_for_messages`
+/// 返回空），那不是移交；此时若把 `owner` 记下来，本行之后流进来的正文会全算在上一条投影行
+/// 名下。`sync_turn_projection` 用它决定记不记 claim。
+#[must_use]
+pub fn handoff_owner(overlay_has_text: bool, owner: Option<String>) -> Option<String> {
+    if overlay_has_text { owner } else { None }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -209,5 +219,25 @@ mod tests {
 
     fn claim_owner(owner: &str) -> AnswerClaim {
         claim("s1", "load_row", owner)
+    }
+
+    /// 表驱动：**只有 overlay 真有正文**那次才算移交（#801，F1 修正的判据）。
+    #[test]
+    fn handoff_owner_table() {
+        let some = || Some("turn-commentary-tc1".to_string());
+        let cases: Vec<(&str, bool, Option<String>, Option<String>)> = vec![
+            ("overlay 有正文 + 有接管方 → 记", true, some(), some()),
+            ("overlay 有正文但指不出接管方 → 不记", true, None, None),
+            (
+                "overlay 本来就空 → 不记（哪怕 reconcile 报了 owner）",
+                false,
+                some(),
+                None,
+            ),
+            ("overlay 空 + 无 owner → 不记", false, None, None),
+        ];
+        for (name, has_text, owner, want) in cases {
+            assert_eq!(handoff_owner(has_text, owner), want, "场景：{name}");
+        }
     }
 }

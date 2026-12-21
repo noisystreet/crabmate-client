@@ -897,3 +897,7 @@ mod fold_tests;
 #[cfg(test)]
 #[path = "transcript_scan_tests.rs"]
 mod scan_tests;
+
+#[cfg(test)]
+#[path = "answer_claim_tests.rs"]
+mod answer_claim_tests;
