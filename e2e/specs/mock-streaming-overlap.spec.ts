@@ -1,5 +1,10 @@
 import { test, expect } from "../fixtures/diagnostics";
-import { seedSession, sendMessage } from "../fixtures/helpers";
+import {
+  seedSession,
+  sendMessage,
+  waitForDomQuiet,
+  waitForMockSseDone,
+} from "../fixtures/helpers";
 
 const DELAYED_SSE_CHUNKS = [
   'id: 1\ndata: {"type":"CUSTOM","customType":"assistant_answer_phase"}\n\n',
@@ -53,10 +58,13 @@ test("delayed multi-tool stream reuses each active row without overlap", async (
       __cmOverlapTimer?: number;
       __cmChunkIndex?: number;
       __cmStreamSnapshots?: StreamSnapshot[];
+      /** 本轮流已送完（`waitForMockSseDone` 等它）—— 收尾不靠猜时长。 */
+      __cmMockSseDone?: boolean;
     };
     state.__cmFirstMessageOverlap = null;
     state.__cmChunkIndex = -1;
     state.__cmStreamSnapshots = [];
+    state.__cmMockSseDone = false;
 
     const inspect = () => {
       const rows = [
@@ -132,6 +140,7 @@ test("delayed multi-tool stream reuses each active row without overlap", async (
             const push = () => {
               if (index >= chunks.length) {
                 controller.close();
+                state.__cmMockSseDone = true;
                 return;
               }
               state.__cmChunkIndex = index;
@@ -162,7 +171,10 @@ test("delayed multi-tool stream reuses each active row without overlap", async (
   await expect(
     page.locator('[data-testid="chat-messages-scroller"]'),
   ).toContainText("C++ 程序已成功编译并执行", { timeout: 30_000 });
-  await page.waitForTimeout(300);
+  // 收尾等两个信号（此前是 `waitForTimeout(300)`）：本轮流把最后一帧交出去，
+  // 再等滚动容器的 DOM 连续 8 帧没变 —— 采样这才算覆盖到终态渲染。
+  await waitForMockSseDone(page);
+  await waitForDomQuiet(page, '[data-testid="chat-messages-scroller"]');
 
   const overlap = await page.evaluate(() => {
     const state = globalThis as typeof globalThis & {

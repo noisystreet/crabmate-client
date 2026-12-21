@@ -12,7 +12,7 @@
 
 import { test, expect } from "../fixtures/diagnostics";
 import type { Page } from "@playwright/test";
-import { seedSession } from "../fixtures/helpers";
+import { seedSession, waitForDomQuiet } from "../fixtures/helpers";
 
 /** 底栏 `/status` 失败时的重试按钮（`status_bar::StatusFetchErrorPanel`）。 */
 const RETRY = '[data-testid="status-fetch-retry"]';
@@ -51,6 +51,15 @@ async function fireOnline(page: Page) {
   });
 }
 
+/** 一次派发 `times` 个 `online`（同步一轮）：模拟 Android 切网时 online / visible 抖动。 */
+async function fireOnlineBurst(page: Page, times: number) {
+  await page.evaluate((n) => {
+    for (let i = 0; i < n; i += 1) {
+      window.dispatchEvent(new Event("online"));
+    }
+  }, times);
+}
+
 test("online 恢复后自动重试 /status 并收起错误面板", async ({ page }) => {
   const gate = await installStatusGate(page);
   await seedSession(page, "s_e2e_conn_recover");
@@ -74,16 +83,25 @@ test("多个恢复事件不会并发发起重复请求", async ({ page }) => {
   await expect(page.locator(RETRY)).toBeVisible();
 
   const before = gate.calls;
-  // 一次派发 5 个事件，模拟 Android 切网时 online / visible 抖动。
-  await page.evaluate(() => {
-    for (let i = 0; i < 5; i += 1) {
-      window.dispatchEvent(new Event("online"));
-    }
-  });
   // 冷却窗（1.5s）内**恰好**一次：`<= 1` 会让「一次都没发」也通过，
   // 那正是「恢复根本没生效」的形态。
-  await page.waitForTimeout(600);
-  expect(gate.calls - before).toBe(1);
+  // 等两个信号，不再 `waitForTimeout(600)` 猜窗口：
+  //   1. 那一次恢复真打到了 route（`expect.poll`）；
+  //   2. 它的响应落地、状态栏把它收成失败态（`waitForResponse` + DOM 静默）。
+  // 走到 2 时，同一次派发里若还有第二个请求，早该已经打到 route。
+  const recovered = page.waitForResponse((r) =>
+    /\/status(\?.*)?$/.test(r.url()),
+  );
+  // 一次派发 5 个事件，模拟 Android 切网时 online / visible 抖动。
+  await fireOnlineBurst(page, 5);
+  await expect
+    .poll(() => gate.calls - before, {
+      message: "5 个抖动事件应恰好放行一次恢复",
+    })
+    .toBe(1);
+  await recovered;
+  await waitForDomQuiet(page, '[data-testid="status-bar"]');
+  expect(gate.calls - before, "5 个抖动事件只该放行一次恢复").toBe(1);
 });
 
 test("手动重试入口仍然有效", async ({ page }) => {
