@@ -32,6 +32,8 @@ pub(in super::super) fn make_on_turn_segment_start(
             );
             stream_ctx.scratch.reset_answer_state_for_new_round();
         }
+        // #801：新段开始 —— 上一段的「接管方」作废（漏清只是 fail-open，不藏正文）。
+        TurnLayout::clear_answer_claim(stream_ctx.as_ref());
         stream_ctx.scratch.on_turn_segment_start(info);
         stream_ctx.scratch.sync_turn_projection(stream_ctx.as_ref());
         TurnLayout::reset_loading_tail_streaming_text(stream_ctx.as_ref());
@@ -60,6 +62,8 @@ pub(in super::super) fn make_on_turn_tool_phase_end(
             return;
         }
         stream_ctx.scratch.on_turn_tool_phase_end();
+        // #801：工具批收尾 —— 之后的终答是新的一段，接管方作废（见 `domain::answer_claim`）。
+        TurnLayout::clear_answer_claim(stream_ctx.as_ref());
         stream_ctx.scratch.sync_turn_projection(stream_ctx.as_ref());
         stream_ctx.scratch.sync_stream_preview(stream_ctx.as_ref());
     })

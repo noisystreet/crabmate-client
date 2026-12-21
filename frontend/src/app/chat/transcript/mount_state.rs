@@ -243,6 +243,39 @@ fn state_key(message: &StoredMessage) -> Option<String> {
     message.state.as_ref().map(StoredMessageState::to_wire)
 }
 
+/// 当前 live（loading 尾泡）行 id：overlay 指的那条若还在（且是 loading）就是它，
+/// 否则取最后一条 loading 助手行。
+///
+/// 从 `transcript_sync` 搬入（#801）：那里顶到 920 行硬帽，而这条判定与
+/// [`mountable_turns`] / [`scan_turns`] 同属「帧扫描」口径。
+#[must_use]
+pub(crate) fn live_message_id(
+    messages: &[StoredMessage],
+    overlay: Option<&StreamTextOverlay>,
+) -> Option<String> {
+    if let Some(overlay) = overlay
+        && messages.iter().any(|message| {
+            message.id == overlay.message_id
+                && message
+                    .state
+                    .as_ref()
+                    .is_some_and(StoredMessageState::is_loading)
+        })
+    {
+        return Some(overlay.message_id.clone());
+    }
+    messages
+        .iter()
+        .rev()
+        .find(|message| {
+            message
+                .state
+                .as_ref()
+                .is_some_and(StoredMessageState::is_loading)
+        })
+        .map(|message| message.id.clone())
+}
+
 /// 可挂载回合（跳过空助手壳；保留原始下标供操作条）。
 ///
 /// 与 `committed_fingerprint` 一样属于「帧扫描」：从 `transcript_sync` 搬入（#712），

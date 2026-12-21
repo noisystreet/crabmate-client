@@ -25,8 +25,9 @@ mod turn_web_contract;
 
 use std::cell::RefCell;
 
-use leptos::prelude::GetUntracked;
+use leptos::prelude::{GetUntracked, Set};
 
+use crate::domain::answer_claim::AnswerClaim;
 use crate::message_loading::is_loading_plain_assistant;
 use crate::storage::StoredMessage;
 use crate::stream_text_overlay::{
@@ -509,7 +510,7 @@ impl TurnLayout {
     ) {
         let mid = stream_ctx.scratch.clone_assistant_id();
         let sid = stream_ctx.bound_stream_session_id.as_str();
-        let placed = RefCell::new(false);
+        let placed = RefCell::new(None);
         stream_ctx.update_bound_session(|s| {
             *placed.borrow_mut() = TurnRowQueue::try_upsert_open_anchored_commentary(
                 &mut s.messages,
@@ -517,13 +518,15 @@ impl TurnLayout {
                 Some(mid.as_str()),
             );
         });
-        if placed.into_inner() {
+        if let Some(owner_row_id) = placed.into_inner() {
             stream_overlay_clear_answer_for_message(
                 stream_ctx.chat.stream_text_overlay,
                 sid,
                 mid.as_str(),
                 Some(stream_ctx.chat.stream_overlay_revision),
             );
+            // #801：旁白行刚落定、overlay 正文刚交给它 —— 记下接管方（渲染只按身份判）。
+            Self::set_answer_claim(stream_ctx, mid.as_str(), Some(owner_row_id));
             return;
         }
         // 阶段 3b：读 overlay answer 传入 loading_preview_for_messages，避免 canonical `final_answer`
@@ -625,12 +628,13 @@ impl TurnLayout {
             stream_ctx.scratch.projecting_stream_end(),
         );
         let handed_off = RefCell::new(false);
+        let projection_owner = RefCell::new(None);
         stream_ctx.update_bound_session(|s| {
             s.layout_schema_version = crate::storage::CURRENT_LAYOUT_SCHEMA_VERSION;
             if pin_active {
                 projection_reconciler::pin_loading_tail_in_messages(&mut s.messages, mid.as_str());
             }
-            queue.sync_web_projection(
+            *projection_owner.borrow_mut() = queue.sync_web_projection(
                 &mut s.messages,
                 turn,
                 Some(mid.as_str()),
@@ -660,6 +664,7 @@ impl TurnLayout {
                 "loading must not hold duplicate of persisted commentary/final"
             );
         });
+        let projection_owner = projection_owner.into_inner();
         let clear_overlay = handed_off.into_inner()
             || stream_ctx
                 .read_bound_session(|s| {
@@ -673,6 +678,8 @@ impl TurnLayout {
                 mid.as_str(),
                 Some(stream_ctx.chat.stream_overlay_revision),
             );
+            // #801：清 overlay 的这一刻就是「移交」—— 把接管方记下来（`None` → 清 claim）。
+            Self::set_answer_claim(stream_ctx, mid.as_str(), projection_owner);
         }
         // 不变量 2 的**闸门**（`text_ownership` 模块头）：定稿后 overlay 不得与
         // 本回合定稿行（旁白 / 终答）同文并行持有 —— 此前只有规则、没有断言，
@@ -682,6 +689,32 @@ impl TurnLayout {
             "overlay answer must not duplicate a finalized turn row (invariant 2)"
         );
         Self::pin_loading_tail(stream_ctx);
+    }
+
+    /// #801：记下「这条 live 行的正文已由哪条投影行接管」——渲染侧唯一判据。
+    ///
+    /// `owner = None` → 清 claim（**没有接管方就不许藏**，fail-open；见
+    /// `domain::answer_claim`）。与既有实现一致：同一值不重复写信号。
+    pub(crate) fn set_answer_claim(
+        stream_ctx: &ChatStreamCallbackCtx,
+        live_row_id: &str,
+        owner: Option<String>,
+    ) {
+        let next = owner.map(|owner_row_id| AnswerClaim {
+            session_id: stream_ctx.bound_stream_session_id.clone(),
+            live_row_id: live_row_id.to_string(),
+            owner_row_id,
+        });
+        if stream_ctx.chat.answer_claim.get_untracked() != next {
+            stream_ctx.chat.answer_claim.set(next);
+        }
+    }
+
+    /// #801：清掉接管方记录（新段 / 工具批收尾 / 流结束 —— 这段 live 正文不再归任何行）。
+    pub(crate) fn clear_answer_claim(stream_ctx: &ChatStreamCallbackCtx) {
+        if stream_ctx.chat.answer_claim.get_untracked().is_some() {
+            stream_ctx.chat.answer_claim.set(None);
+        }
     }
 }
 

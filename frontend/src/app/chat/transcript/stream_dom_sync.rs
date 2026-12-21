@@ -25,6 +25,7 @@ use super::transcript_sync::{
 };
 use crate::app::session::search::normalize_search_query;
 use crate::chat_session_state::ChatSessionSignals;
+use crate::domain::answer_claim::AnswerClaim;
 use crate::domain::transcript_fold::AbortedTurnAnchor;
 use crate::frame_schedule::FrameCoalescer;
 use crate::i18n::Locale;
@@ -54,6 +55,8 @@ struct PlanActiveSessionArgs<'a> {
     fold_expanded: &'a HashSet<String>,
     /// 用户主动中断过的那些轮的定位戳（#705；空 = 没有中断事实）。
     aborted_anchors: &'a [AbortedTurnAnchor],
+    /// #801：live 正文的接管方（身份判据；`None` = 没有 → 不藏）。
+    answer_claim: Option<&'a AnswerClaim>,
 }
 
 fn plan_for_active_session(args: PlanActiveSessionArgs<'_>) -> TuiSyncPlan {
@@ -73,6 +76,7 @@ fn plan_for_active_session(args: PlanActiveSessionArgs<'_>) -> TuiSyncPlan {
         think_open,
         fold_expanded,
         aborted_anchors,
+        answer_claim,
     } = args;
     match sessions.iter().find(|session| session.id == active_id) {
         None => plan_tui_sync(PlanTuiSyncArgs {
@@ -91,6 +95,7 @@ fn plan_for_active_session(args: PlanActiveSessionArgs<'_>) -> TuiSyncPlan {
             think_open,
             fold_expanded,
             aborted_anchors,
+            answer_claim,
         }),
         Some(session) => plan_tui_sync(PlanTuiSyncArgs {
             prev,
@@ -108,6 +113,7 @@ fn plan_for_active_session(args: PlanActiveSessionArgs<'_>) -> TuiSyncPlan {
             think_open,
             fold_expanded,
             aborted_anchors,
+            answer_claim,
         }),
     }
 }
@@ -583,6 +589,8 @@ fn sync_chat_tui_stream_dom(
     view: &TranscriptViewState<'_>,
 ) -> (FindRestoreScope, Option<String>) {
     let active_id = chat.active_id.get();
+    // #801：live 正文的接管方（身份判据）。按信号读 —— claim 单独变也要重跑这一帧。
+    let answer_claim = chat.answer_claim.get();
     let prev = mount_state.get_untracked();
     chat.sessions.with(|sessions| {
         chat.stream_text_overlay.with(|overlay| {
@@ -614,6 +622,7 @@ fn sync_chat_tui_stream_dom(
                             think_open: view.think_open,
                             fold_expanded: view.fold_expanded,
                             aborted_anchors: view.aborted_anchors,
+                            answer_claim: answer_claim.as_ref(),
                         });
                         let Some(node) = transcript_ref.get() else {
                             return (FindRestoreScope::None, live_id);
@@ -638,6 +647,7 @@ fn sync_chat_tui_stream_dom(
                                 think_open: view.think_open,
                                 fold_expanded: view.fold_expanded,
                                 aborted_anchors: view.aborted_anchors,
+                                answer_claim: answer_claim.as_ref(),
                             })
                         });
                         follow_after_content_paint(scroll_shell);

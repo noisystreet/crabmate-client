@@ -28,6 +28,10 @@
 //! （Leptos 的 owner 与 `Rc` 捕获约束会惩罚大爆改，见 `crate::app` 的实测记录）。
 
 pub mod session;
+// 第五个域（#801）：流式 live 正文的**归属**判据 —— 用身份（接管方行 id）而不是
+// 文本相等决定「这条 live 行的 answer 段该不该藏」。状态机写 claim、渲染读 claim，
+// 两边都不比文本，所以可 host 单测。
+pub mod answer_claim;
 // 第二个域（#606）：工作区目录树的纯规则。DOM 簿记（拖拽深度、刷新 nonce、
 // `subtree_loading` 标志）**不在**这里——那些是 UI 状态，留在 `app/workspace/`。
 pub mod workspace;

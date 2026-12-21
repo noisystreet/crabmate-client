@@ -219,6 +219,7 @@ mod tests {
             think_open: &think,
             fold_expanded: &fold,
             aborted_anchors: &[],
+            answer_claim: None,
         };
 
         assert!(is_overlay_target(&msg("a1"), &ctx));

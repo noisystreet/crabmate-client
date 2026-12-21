@@ -18,6 +18,7 @@ use super::fold_sync::{
 use super::line_markdown::{TuiBodyChunks, TuiBodyPatch, plan_tui_body_patch};
 use super::thinking_block::{THINK_SECTION_CLASS, live_answer_owned_elsewhere};
 use super::tool_process::tool_row_live_fields;
+use crate::domain::answer_claim::AnswerClaim;
 use crate::domain::transcript_fold::AbortedTurnAnchor;
 
 pub(crate) use super::mount_state::{
@@ -25,8 +26,8 @@ pub(crate) use super::mount_state::{
 };
 use super::mount_state::{
     ScanMemo, all_body_fingerprints, carried_body_fingerprints, certified_fingerprints,
-    live_body_plan, message_body_fingerprint, mountable_turns, mounted_ids_for_frame,
-    plan_new_sections_shape, promote_id_from, scan_shape_key, scan_turns,
+    live_body_plan, live_message_id, message_body_fingerprint, mountable_turns,
+    mounted_ids_for_frame, plan_new_sections_shape, promote_id_from, scan_shape_key, scan_turns,
 };
 use super::section_html_cache::{
     SectionHtmlCache, is_overlay_target, render_switches_key, section_cache_key,
@@ -59,34 +60,6 @@ fn tui_turn_role_class(message: &StoredMessage) -> &'static str {
         "system" => "chat-tui-turn--system",
         _ => "chat-tui-turn--other",
     }
-}
-
-#[must_use]
-pub(crate) fn live_message_id(
-    messages: &[StoredMessage],
-    overlay: Option<&StreamTextOverlay>,
-) -> Option<String> {
-    if let Some(overlay) = overlay
-        && messages.iter().any(|message| {
-            message.id == overlay.message_id
-                && message
-                    .state
-                    .as_ref()
-                    .is_some_and(StoredMessageState::is_loading)
-        })
-    {
-        return Some(overlay.message_id.clone());
-    }
-    messages
-        .iter()
-        .rev()
-        .find(|message| {
-            message
-                .state
-                .as_ref()
-                .is_some_and(StoredMessageState::is_loading)
-        })
-        .map(|message| message.id.clone())
 }
 
 struct TurnSectionArgs<'a> {
@@ -383,6 +356,9 @@ pub(crate) struct TuiRenderCtx<'a> {
     /// 用户主动中断过的那些轮的定位戳（#705）；`plan_runs` 按 `session_id` 过滤后
     /// 转成 `plan_folds` 的锚点。空切片 = 没有中断事实。
     pub(crate) aborted_anchors: &'a [AbortedTurnAnchor],
+    /// #801：live 正文的**接管方**（身份判据；`None` = 没有 → 不藏）。见
+    /// [`crate::domain::answer_claim::answer_hide`]。
+    pub(crate) answer_claim: Option<&'a AnswerClaim>,
 }
 
 impl<'a> TuiRenderCtx<'a> {
@@ -689,6 +665,8 @@ pub(crate) struct PlanTuiSyncArgs<'a> {
     pub fold_expanded: &'a HashSet<String>,
     /// 用户主动中断过的那些轮的定位戳（#705；[`AbortedTurnAnchor`]）。空切片 = 没有中断事实。
     pub aborted_anchors: &'a [AbortedTurnAnchor],
+    /// #801：live 正文的接管方（身份判据；`None` = 没有 → 不藏）。
+    pub answer_claim: Option<&'a AnswerClaim>,
 }
 
 /// 规划 transcript DOM 更新（一帧的 DOM 计划入口；`debug_assertions` 下顺带量一次耗时，#741 观测）。
@@ -722,6 +700,7 @@ fn plan_tui_sync_inner(args: PlanTuiSyncArgs<'_>) -> TuiSyncPlan {
         think_open,
         fold_expanded,
         aborted_anchors,
+        answer_claim,
     } = args;
     let live_id = live_message_id(messages, overlay);
     let ctx = TuiRenderCtx {
@@ -738,6 +717,7 @@ fn plan_tui_sync_inner(args: PlanTuiSyncArgs<'_>) -> TuiSyncPlan {
         think_open,
         fold_expanded,
         aborted_anchors,
+        answer_claim,
     };
     // 每帧扫描（`mountable_turns` + `committed_fingerprint`）命中形状键就短路（#712）：
     // 流式帧只动 live 正文，而形状键只读长度 / 标志 / 状态 → 键不变。

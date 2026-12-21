@@ -263,6 +263,12 @@ pub struct ChatSessionSignals {
     pub reasoning_preserved: RwSignal<HashMap<String, String>>,
     /// 当前尾条 `loading` 助手消息的流式正文/思维链增量；**不**写入 [`Self::sessions`]，减少历史行重算。
     pub stream_text_overlay: RwSignal<Option<StreamTextOverlay>>,
+    /// #801：当前 live 行的正文**已由哪条投影行接管**（渲染侧唯一的「该不该藏」判据）。
+    ///
+    /// 由投影落点写（`TurnLayout::set_answer_claim`）、新段 / 工具批收尾 / 流结束时清；
+    /// 渲染只按身份判（`crate::domain::answer_claim::answer_hide`），**不比文本**。
+    /// 丢失即 fail-open（不藏）—— 所以清点漏一处也不会藏掉正文。
+    pub answer_claim: RwSignal<Option<crate::domain::answer_claim::AnswerClaim>>,
     /// 当前应订阅 [`Self::stream_text_overlay`] 热路径的助手 `message_id`（仅该行 Markdown 组件订阅，避免 Tauri/WebView 主线程假卡死）。
     pub stream_overlay_display_mid: RwSignal<Option<String>>,
     /// overlay 内容变更计数（滚动跟底 / 持久化防抖等轻量订阅，勿直接 `.get()` 整包 [`Self::stream_text_overlay`]）。
