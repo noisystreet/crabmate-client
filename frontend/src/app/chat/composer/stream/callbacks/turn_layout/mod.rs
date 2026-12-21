@@ -678,8 +678,17 @@ impl TurnLayout {
                 mid.as_str(),
                 Some(stream_ctx.chat.stream_overlay_revision),
             );
-            // #801：清 overlay 的这一刻就是「移交」—— 把接管方记下来（`None` → 清 claim）。
-            Self::set_answer_claim(stream_ctx, mid.as_str(), projection_owner);
+            // #801：清 overlay 的这一刻就是「移交」—— 把接管方记下来。
+            // **只有 overlay 真有正文时才记**：`clear_overlay` 在「overlay 本来就空」时也为 true
+            //（`loading_preview_for_messages` 返回空），那时没有正文可交；记上会让本行之后流进来的
+            // 任何正文都算在上一条旁白名下 —— 身份判据被用到不成立的前提上。
+            let handed_off_text = overlay_answer_str.is_some_and(|t| !t.trim().is_empty());
+            let owner = if handed_off_text {
+                projection_owner
+            } else {
+                None
+            };
+            Self::set_answer_claim(stream_ctx, mid.as_str(), owner);
         }
         // 不变量 2 的**闸门**（`text_ownership` 模块头）：定稿后 overlay 不得与
         // 本回合定稿行（旁白 / 终答）同文并行持有 —— 此前只有规则、没有断言，

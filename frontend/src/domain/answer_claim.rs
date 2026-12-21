@@ -52,6 +52,14 @@ pub enum AnswerHide {
 /// 2. `owner_row_id` 是**本回合投影键**（认普通助手行会把「上一轮恰好同一句」误判成接管方）；
 /// 3. `owner_row_id != live_row_id`（self-claim 无效：不能靠自己把自己藏了）；
 /// 4. 接管方行**在 `messages` 里**且正文非空（行没了 / 空了就没人接着画）。
+///
+/// # 隐性前提
+///
+/// 第 4 条用的是「存不存在 + 非空」，不是「主列会不会画它」（`tui_should_render_message`）。
+/// 对**本回合投影键**这两者当下等价：投影行都 `state: None`，而主列的几条隐藏判据分别要
+/// `state == CommentaryBeforeTools` / `state.is_local_timeline_snapshot_row()` 才命中。
+/// 一旦这条等价不成立（投影行有了会被主列过滤的状态），这里必须改成调那个谓词 ——
+/// 否则会藏掉 live 行、而接管方又不画 → 正文整段不可见。
 #[must_use]
 pub fn answer_hide(
     messages: &[StoredMessage],
