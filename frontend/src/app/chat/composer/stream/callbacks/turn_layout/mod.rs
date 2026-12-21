@@ -449,6 +449,9 @@ impl TurnLayout {
     ) {
         Self::finalize_loading_segment(stream_ctx);
         Self::detach_final_answer_projection(stream_ctx);
+        // #801：换了 live 行 = 上次「移交」的窗口结束 —— 旧 claim 指的还是上一条行，
+        // 留着只会让渲染侧每次都判成「claim 失效」（`answer_claim_ignored` 涨）并 fail-open。
+        Self::clear_answer_claim(stream_ctx);
         let new_tail_id = RefCell::new(None::<String>);
         stream_ctx.update_bound_session(|s| {
             let id = projection_reconciler::append_empty_loading_assistant(&mut s.messages);
