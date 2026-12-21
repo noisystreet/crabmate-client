@@ -18,7 +18,7 @@
  */
 import { test, expect } from "../fixtures/diagnostics";
 import type { Page } from "@playwright/test";
-import { seedSession, sendMessage } from "../fixtures/helpers";
+import { seedSession, sendMessage, waitForDomQuiet } from "../fixtures/helpers";
 
 const CHUNK_DELAY_MS = 40;
 const PAINT_GAP_MS = 150;
@@ -459,7 +459,8 @@ async function runVanishScenario(
   await expect(transcript).toContainText(FINAL_ANSWER.slice(0, 10), {
     timeout: 10_000,
   });
-  await page.waitForTimeout(500);
+  // 等 transcript 的 DOM 连续 8 帧没变再停 monitor（此前是 `waitForTimeout(500)` 猜时长）。
+  await waitForDomQuiet(page, '[data-testid="chat-tui-transcript"]');
 
   const result = await page.evaluate(() => {
     return (

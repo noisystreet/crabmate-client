@@ -2,10 +2,6 @@
 # 只减不增：清掉一处就把对应数字改小（清零就删掉这条）；条目的数字大于实际也失败。
 # 判据见 scripts/e2e_no_sleep_check.py。
 e2e/specs/real-llm-tool-bubble-vanish.spec.ts max=2
-e2e/specs/mock-connectivity-recovery.spec.ts max=1
-e2e/specs/mock-real-tool-bubble-vanish.spec.ts max=1
-e2e/specs/mock-streaming-overlap.spec.ts max=1
-e2e/specs/mock-tui-stream-flicker.spec.ts max=1
 e2e/specs/real-llm-bubble-layout.spec.ts max=1
 e2e/specs/real-llm-stop-during-long-tool.spec.ts max=1
 e2e/specs/real-llm-thinking-echo.spec.ts max=1

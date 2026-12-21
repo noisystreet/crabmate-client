@@ -9,7 +9,7 @@
  * 选择器走默认主列 TUI transcript（与 Tauri 同源），不用旧气泡 chat-message-row。
  */
 import { test, expect } from "../fixtures/diagnostics";
-import { seedSession, sendMessage } from "../fixtures/helpers";
+import { seedSession, sendMessage, waitForDomQuiet } from "../fixtures/helpers";
 
 const STREAM_CHUNK_DELAY_MS = 280;
 const HYDRATE_DELAY_MS = 450;
@@ -88,10 +88,13 @@ test("TUI stream text must not disappear after first paint (incl. delayed hydrat
         __cmFlickerMonitor?: FlickerMonitor;
         __cmStreamStartedAt?: number;
         __cmHydrateFetches?: number;
+        /** 延迟 hydrate 的响应已交回页面（收尾等它，不再睡 `HYDRATE_DELAY_MS + 800`）。 */
+        __cmHydrateResolved?: boolean;
       };
       state.__cmChunkIndex = -1;
       state.__cmStreamStartedAt = 0;
       state.__cmHydrateFetches = 0;
+      state.__cmHydrateResolved = false;
 
       const originalFetch = window.fetch.bind(window);
       window.fetch = (input, init) => {
@@ -109,6 +112,8 @@ test("TUI stream text must not disappear after first paint (incl. delayed hydrat
           state.__cmHydrateFetches = (state.__cmHydrateFetches ?? 0) + 1;
           return new Promise<Response>((resolve) => {
             window.setTimeout(() => {
+              // 响应交回页面这一刻就是「延迟 hydrate 到了」的信号，测试等它。
+              state.__cmHydrateResolved = true;
               resolve(
                 new Response(
                   JSON.stringify({
@@ -478,8 +483,17 @@ test("TUI stream text must not disappear after first paint (incl. delayed hydrat
     timeout: 20_000,
   });
 
-  // 等待延迟 hydrate 完成后再采样几帧
-  await page.waitForTimeout(HYDRATE_DELAY_MS + 800);
+  // 收尾等两个信号（此前是 `waitForTimeout(HYDRATE_DELAY_MS + 800)`，把「延迟 hydrate
+  // 到底跑没跑完」交给猜时长）：hydrate 的响应已交回页面 → transcript 连续 8 帧没变，
+  // 这时才停 monitor —— hydrate 引发的重绘正好落在这段采样窗口里。
+  await page.waitForFunction(
+    () =>
+      (globalThis as typeof globalThis & { __cmHydrateResolved?: boolean })
+        .__cmHydrateResolved === true,
+    undefined,
+    { timeout: 20_000 },
+  );
+  await waitForDomQuiet(page, '[data-testid="chat-tui-transcript"]');
   await page.evaluate(
     () =>
       new Promise<void>((resolve) =>

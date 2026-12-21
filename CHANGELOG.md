@@ -15,6 +15,8 @@ On release: move `[Unreleased]` entries into a new version section and tag (e.g.
 
 - **E2E clears 4 more `waitForTimeout`: monitor settle, chip poll and rAF pairing.** (#776)
 
+- **E2E clears the last CI-covered `waitForTimeout`: cooldown, hydrate and settle.** (#776)
+
 ## [0.10.0-alpha.0] - 2026-12-20
 
 ### Added
