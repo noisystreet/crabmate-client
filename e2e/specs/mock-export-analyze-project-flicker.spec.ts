@@ -7,7 +7,7 @@
  *   cd e2e && no_proxy=127.0.0.1,localhost npx playwright test specs/mock-export-analyze-project-flicker.spec.ts
  */
 import { test, expect } from "../fixtures/diagnostics";
-import { seedSession, sendMessage } from "../fixtures/helpers";
+import { seedSession, sendMessage, waitForDomQuiet } from "../fixtures/helpers";
 
 const STREAM_DELAY_MS = 90;
 const CONV_ID = "e2e-export-analyze-project";
@@ -369,7 +369,9 @@ test("export-shaped stream: assistant bubble must not vanish after commentary", 
   for (const marker of FINAL_MARKERS) {
     await expect(transcript).toContainText(marker, { timeout: 10_000 });
   }
-  await page.waitForTimeout(600);
+  // 观察窗收尾：等 transcript 的 DOM 连续 8 帧没变（= 这轮画完了）再读 monitor。
+  // 此前是 `waitForTimeout(600)` 猜时长；换成信号后慢机器不会「还没画完就采样」。
+  await waitForDomQuiet(page, '[data-testid="chat-tui-transcript"]');
 
   const result = await page.evaluate(() => {
     const state = globalThis as typeof globalThis & {

@@ -217,6 +217,15 @@ async function readChipText(
   return { pct, total: totalText };
 }
 
+/** 芯片文本是否已是「实测值」且 used 等于 `used`（`~` 基线估算不算）。 */
+function isMeasuredAt(
+  text: { pct: string; total: string },
+  used: number,
+): boolean {
+  const reading = parseContextText(text);
+  return reading !== null && !reading.estimate && reading.used === used;
+}
+
 /**
  * 读取状态栏会话芯片，轮询至「实测值」（非 `~` 基线估算）且 used 等于 `expectUsed`。
  *
@@ -229,19 +238,25 @@ async function readChip(
   await expect(page.locator(CONTEXT_VALUE_SELECTOR)).toBeVisible({
     timeout: 10_000,
   });
-  let last: ContextReading | null = null;
-  const deadline = Date.now() + 10_000;
-  while (Date.now() < deadline) {
-    last = parseContextText(await readChipText(page));
-    if (last && !last.estimate && last.used === expectUsed) return last;
-    await page.waitForTimeout(120);
+  // 轮询节拍交给 `expect.poll`（自带重试与 10s 上限），不再自己 `sleep 120ms` 拼 deadline。
+  try {
+    await expect
+      .poll(async () => isMeasuredAt(await readChipText(page), expectUsed), {
+        timeout: 10_000,
+      })
+      .toBe(true);
+  } catch (err) {
+    const now = await readChipText(page);
+    throw new Error(
+      `状态栏会话芯片未在 10s 内显示实测 used=${expectUsed}（当前 "${now.pct}" / "${now.total}"）` +
+        `：${(err as Error).message}`,
+    );
   }
-  const now = await readChipText(page);
-  expect(
-    false,
-    `状态栏会话芯片未在 10s 内显示实测 used=${expectUsed}（当前 "${now.pct}" / "${now.total}"）`,
-  ).toBe(true);
-  return last as ContextReading;
+  const reading = parseContextText(await readChipText(page));
+  if (!reading) {
+    throw new Error("状态栏会话芯片的读数解析不出来（轮询刚通过，DOM 又变了）");
+  }
+  return reading;
 }
 
 type MeterReading = {

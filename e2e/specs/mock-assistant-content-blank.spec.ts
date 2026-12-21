@@ -9,7 +9,7 @@
  *   cd e2e && no_proxy=127.0.0.1,localhost npx playwright test specs/mock-assistant-content-blank.spec.ts
  */
 import { test, expect } from "../fixtures/diagnostics";
-import { seedSession, sendMessage } from "../fixtures/helpers";
+import { seedSession, sendMessage, waitForDomQuiet } from "../fixtures/helpers";
 
 const STREAM_DELAY_MS = 100;
 const CONV_ID = "e2e-assistant-content-blank";
@@ -330,7 +330,9 @@ test("live assistant body must not blank after commentary first paint", async ({
     timeout: 45_000,
   });
   await expect(transcript).toContainText("项目已全部读入", { timeout: 15_000 });
-  await page.waitForTimeout(500);
+  // 等 transcript 的 DOM 连续 8 帧没变再收网（此前是 `waitForTimeout(500)` 猜时长）；
+  // 「空壳 / 掏空」的检出本来由 monitor 的 MutationObserver + 8 ms 采样承担。
+  await waitForDomQuiet(page, '[data-testid="chat-tui-transcript"]');
 
   const result = await page.evaluate(() => {
     const state = globalThis as typeof globalThis & {

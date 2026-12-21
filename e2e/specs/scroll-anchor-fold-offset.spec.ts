@@ -89,7 +89,14 @@ test("折叠在视口上方时，正在阅读的内容不位移", async ({ page 
       (row as HTMLElement).style.display = "none";
     });
   }, ROW_H - 12);
-  await page.waitForTimeout(120);
+  // 原生 scroll anchoring 在同一次布局里补 `scrollTop`，走两帧足够 ——
+  // 用「一帧」排拍而不是 `waitForTimeout(120)` 猜墙钟（与 mock-scroll-behavior 同口径）。
+  await page.evaluate(
+    () =>
+      new Promise<void>((resolve) =>
+        requestAnimationFrame(() => requestAnimationFrame(() => resolve())),
+      ),
+  );
 
   const after = await snapshot(page);
   const shrunk = before.scrollHeight - after.scrollHeight;
