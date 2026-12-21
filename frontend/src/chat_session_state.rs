@@ -318,6 +318,12 @@ impl ChatSessionSignals {
     pub fn clear_stream_text_overlay(self) {
         self.stream_text_overlay.set(None);
         self.stream_overlay_display_mid.set(None);
+        // #801：overlay 与 claim 是一对 —— claim 只描述「刚从 overlay 交出去的那段正文」，
+        // overlay 一清，这次移交窗口就结束了（`on_done` / 用户中止 / `on_error` / 新 attach /
+        // 后台恢复都走这里）。不清的话它会一直挂着，等某个「尾泡仍是 Loading」的新形态踩中。
+        if self.answer_claim.get_untracked().is_some() {
+            self.answer_claim.set(None);
+        }
         // overlay 清空是一个收尾点（#762 I6）：正文从旁路回到常驻行，别把这一帧留在队列里。
         self.flush_transcript_frame_or_arm();
     }

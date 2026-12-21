@@ -44,6 +44,8 @@ pub(super) fn reconcile_web_projection(
     // 终答路径优先：它写的正文就是 overlay（= live 行正在显示的那一份）。它「动了」
     // （含把正文并进既有行）就不再退回旁白接管方 —— 否则 claim 会指向一条并没有
     // 存着这段正文的行（#801：claim 必须是身份）。
+    // 它**没动**（早退 / 无正文）时这里也返回 `None`，即这一帧不给接管方 → 渲染 fail-open
+    // 不藏。这是有意的：宁可多画一个气泡，也不拿一条「可能没存着这段正文」的行去藏。
     if allow_final_answer {
         return reconcile_final_answer_from_overlay(
             messages,
