@@ -13,6 +13,8 @@ On release: move `[Unreleased]` entries into a new version section and tag (e.g.
 
 - **Live answer dedupe now goes by row identity, not text equality.** (#801)
 
+- **E2E clears 4 more `waitForTimeout`: monitor settle, chip poll and rAF pairing.** (#776)
+
 ## [0.10.0-alpha.0] - 2026-12-20
 
 ### Added
