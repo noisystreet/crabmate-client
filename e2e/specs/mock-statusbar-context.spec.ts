@@ -29,6 +29,7 @@ import {
   seedSession,
   sendMessage,
 } from "../fixtures/helpers";
+import { numbered, sseBody } from "../fixtures/sse";
 
 const CONTEXT_CHIP_SELECTOR = '[data-testid="status-bar"] .status-chip-context';
 /** 主读数：整数占比（如 `62%`）；估算基线带 `~`，上限未知时改为 tokens 文本。 */
@@ -112,7 +113,7 @@ function sseBodyForTurn(t: TurnTokens): string {
   }
   frames.push(t.answer);
   frames.push(JSON.stringify(runFinished));
-  return frames.map((body, i) => `id: ${i + 1}\ndata: ${body}\n\n`).join("");
+  return sseBody(numbered(frames));
 }
 
 /** 按调用次数逐轮返回不同 SSE 正文（不足则沿用最后一轮）。 */

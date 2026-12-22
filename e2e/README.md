@@ -77,7 +77,8 @@ e2e/
 ├── .gitignore
 ├── fixtures/
 │   ├── diagnostics.ts     — 扩展 test：失败时附 console / pageerror（spec 的 test 从这里导）
-│   └── helpers.ts         — 公共辅助函数
+│   ├── helpers.ts         — 公共辅助函数
+│   └── sse.ts             — SSE 帧构造器（信封 + 帧体 + 三种剧本）；spec 不再手写帧文本
 └── specs/
     ├── mock-overlay-timing.spec.ts  — mock SSE 回归测试（CI 运行）
     └── real-llm-zero-tool.spec.ts   — 真实 LLM 终答验证（本地运行）
@@ -92,6 +93,10 @@ e2e/
 3. `test` / `expect` 从 `../fixtures/diagnostics` 导入（失败取证 fixture 挂在那个 `test` 上；
    从 `@playwright/test` 导 `test` 会静默丢 console，门禁 `check-e2e-diagnostics-import` 会拦）。
    `type Page` / `Route` 这类类型导入照旧从 `@playwright/test` 取
+4. SSE mock 帧用 `fixtures/sse.ts` 的构造器（`frame(id, body)` / `frameSeq` / `frameAt` /
+   `numbered` / `custom` / `toolCall*`，整轮剧本用 `zeroToolTurn` / `toolTurn` /
+   `thinkingTurn`），**不要**再手写 `'id: N\ndata: {...}\n\n'`（门禁 `check-e2e-custom-type` 会拦）。
+   字段形状以仓根 `fixtures/sse_ag_ui_golden.jsonl` 为准，由 `specs/sse-fixture-shape.spec.ts` 核对
 
 ### 公共辅助函数
 
@@ -263,6 +268,13 @@ workflow 里**不**再维护名单 —— 手写名单曾漏掉 21 个「本机�
 **调用**计数必须 ≤ `scripts/e2e_no_sleep_budget.txt` 里该文件的 `max=`（棘轮：只减不增，
 清掉一处就把数字改小、清零就删条目；数字大于实际也失败）。要等就等信号 ——
 `expect(locator)` / `expect.poll(...)` / `page.waitForFunction(...)` / `waitForText(...)`。
+
+门禁 `scripts/check-e2e-custom-type.sh` 盯**帧的来源**：`e2e/specs/**/*.ts` 里 `customType`
+的出现次数必须 ≤ `scripts/e2e_custom_type_budget.txt` 里该文件的 `max=`（同一套棘轮规则；
+`specs/sse-fixture-shape.spec.ts` 是核对器，在门禁的 `EXEMPT` 里）。帧要走
+`fixtures/sse.ts`；它的形状由 `specs/sse-fixture-shape.spec.ts` 对着
+`fixtures/sse_ag_ui_golden.jsonl` 核对（`type` / `customType` 必须命中、字段名 ⊆ 金样字段，
+客户端扩展登记在 `ALLOWED_EXTRA`）。
 
 门禁 `scripts/check-e2e-diagnostics-import.sh` 盯**取证接线**：每个 spec 的 `test` 必须来自
 `../fixtures/diagnostics`，且 `e2e/` 里任何 `*.ts` 都不得从 `@playwright/test` 导 `test` ——

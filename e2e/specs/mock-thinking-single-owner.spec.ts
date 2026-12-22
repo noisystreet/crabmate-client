@@ -19,6 +19,7 @@ import {
   seedSession,
   sendMessage,
 } from "../fixtures/helpers";
+import { json, numbered } from "../fixtures/sse";
 
 const STREAM_DELAY_MS = 90;
 const T1 = "甲段思考：先看工作区。";
@@ -26,9 +27,6 @@ const T2 = "乙段思考：再决定要不要调工具。";
 const COMMENT = "我先列一下技能清单。";
 const FINAL = "当前工作区未设置，列不出完整清单。";
 const TC = "tc_single_owner";
-
-const ev = (id: number, payload: unknown) =>
-  `id: ${id}\ndata: ${JSON.stringify(payload)}\n\n`;
 
 const reasoning = (delta: string) => ({
   type: "REASONING_MESSAGE_CONTENT",
@@ -60,34 +58,38 @@ const finished = { type: "RUN_FINISHED", threadId: "", runId: "1" };
 
 /** 场景 1：工具已声明、结果未回时又来思考（乙段落进锚定行，不新起气泡）。 */
 function batchOpenSse(): string[] {
-  return [
-    reasoning(T1),
-    phase,
-    COMMENT,
-    toolStart,
-    reasoning(T2),
-    toolResult,
-    toolEnd,
-    phase,
-    FINAL,
-    finished,
-  ].map((p, i) => ev(i + 1, p));
+  return numbered(
+    [
+      reasoning(T1),
+      phase,
+      COMMENT,
+      toolStart,
+      reasoning(T2),
+      toolResult,
+      toolEnd,
+      phase,
+      FINAL,
+      finished,
+    ].map(json),
+  );
 }
 
 /** 场景 2：工具批收尾之后再来思考（新一轮 → 独立一段）。 */
 function twoRoundSse(): string[] {
-  return [
-    reasoning(T1),
-    phase,
-    COMMENT,
-    toolStart,
-    toolResult,
-    toolEnd,
-    reasoning(T2),
-    phase,
-    FINAL,
-    finished,
-  ].map((p, i) => ev(i + 1, p));
+  return numbered(
+    [
+      reasoning(T1),
+      phase,
+      COMMENT,
+      toolStart,
+      toolResult,
+      toolEnd,
+      reasoning(T2),
+      phase,
+      FINAL,
+      finished,
+    ].map(json),
+  );
 }
 
 interface ThinkBlock {
@@ -156,38 +158,42 @@ test("工具批收尾之后来的思考另起一段：恰好 2 段，正文各�
 
 /** 场景 3：**一批两个工具**，批中又来思考（不能现建 `turn-think-tc2` 的第二条）。 */
 function twoToolsInBatchSse(): string[] {
-  return [
-    reasoning(T1),
-    phase,
-    COMMENT,
-    toolStart,
-    { ...toolStart, toolCallId: "tc_second" },
-    reasoning(T2),
-    toolResult,
-    { ...toolResult, toolCallId: "tc_second" },
-    toolEnd,
-    phase,
-    FINAL,
-    finished,
-  ].map((p, i) => ev(i + 1, p));
+  return numbered(
+    [
+      reasoning(T1),
+      phase,
+      COMMENT,
+      toolStart,
+      { ...toolStart, toolCallId: "tc_second" },
+      reasoning(T2),
+      toolResult,
+      { ...toolResult, toolCallId: "tc_second" },
+      toolEnd,
+      phase,
+      FINAL,
+      finished,
+    ].map(json),
+  );
 }
 
 /** 场景 4：批中来的 delta 是「正文里已经出现过的片段」（单字 / 标点）—— **不能丢**。 */
 const R1 = "甲乙丙";
 function repeatedDeltaSse(): string[] {
-  return [
-    reasoning(R1),
-    phase,
-    COMMENT,
-    toolStart,
-    reasoning("丙"),
-    reasoning("丁"),
-    toolResult,
-    toolEnd,
-    phase,
-    FINAL,
-    finished,
-  ].map((p, i) => ev(i + 1, p));
+  return numbered(
+    [
+      reasoning(R1),
+      phase,
+      COMMENT,
+      toolStart,
+      reasoning("丙"),
+      reasoning("丁"),
+      toolResult,
+      toolEnd,
+      phase,
+      FINAL,
+      finished,
+    ].map(json),
+  );
 }
 
 test("一批两个工具：批中思考仍只有 1 段（不许现建 turn-think-tc2）", async ({

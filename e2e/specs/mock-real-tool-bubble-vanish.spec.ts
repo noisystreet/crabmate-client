@@ -19,6 +19,7 @@
 import { test, expect } from "../fixtures/diagnostics";
 import type { Page } from "@playwright/test";
 import { seedSession, sendMessage, waitForDomQuiet } from "../fixtures/helpers";
+import { frameAt } from "../fixtures/sse";
 
 const CHUNK_DELAY_MS = 40;
 const PAINT_GAP_MS = 150;
@@ -50,12 +51,6 @@ type MonitorResult = {
 /** 一次 enqueue 的内容与其后的空档。 */
 type StreamPhase = { data: string; delayMs: number };
 
-function nextId(state: { id: number }, payload: string): string {
-  const line = `id: ${state.id}\ndata: ${payload}\n\n`;
-  state.id += 1;
-  return line;
-}
-
 function chunkText(text: string, size: number): string[] {
   const out: string[] = [];
   for (let i = 0; i < text.length; i += size) {
@@ -68,7 +63,7 @@ function chunkText(text: string, size: number): string[] {
 function commentaryPhases(state: { id: number }): StreamPhase[] {
   const phases: StreamPhase[] = [
     {
-      data: nextId(
+      data: frameAt(
         state,
         JSON.stringify({
           type: "CUSTOM",
@@ -79,7 +74,7 @@ function commentaryPhases(state: { id: number }): StreamPhase[] {
     },
   ];
   for (const part of chunkText(COMMENTARY, 5)) {
-    phases.push({ data: nextId(state, part), delayMs: CHUNK_DELAY_MS });
+    phases.push({ data: frameAt(state, part), delayMs: CHUNK_DELAY_MS });
   }
   return phases;
 }
@@ -87,7 +82,7 @@ function commentaryPhases(state: { id: number }): StreamPhase[] {
 function finalAnswerPhases(state: { id: number }): StreamPhase[] {
   return [
     {
-      data: nextId(
+      data: frameAt(
         state,
         JSON.stringify({
           type: "CUSTOM",
@@ -98,7 +93,7 @@ function finalAnswerPhases(state: { id: number }): StreamPhase[] {
       delayMs: CHUNK_DELAY_MS,
     },
     {
-      data: nextId(
+      data: frameAt(
         state,
         JSON.stringify({
           type: "CUSTOM",
@@ -107,9 +102,9 @@ function finalAnswerPhases(state: { id: number }): StreamPhase[] {
       ),
       delayMs: CHUNK_DELAY_MS,
     },
-    { data: nextId(state, FINAL_ANSWER), delayMs: CHUNK_DELAY_MS },
+    { data: frameAt(state, FINAL_ANSWER), delayMs: CHUNK_DELAY_MS },
     {
-      data: nextId(
+      data: frameAt(
         state,
         JSON.stringify({ type: "RUN_FINISHED", threadId: "", runId: "1" }),
       ),
@@ -124,7 +119,7 @@ function buildResultOnlyPhases(): StreamPhase[] {
   return [
     ...commentaryPhases(state),
     {
-      data: nextId(
+      data: frameAt(
         state,
         JSON.stringify({
           type: "CUSTOM",
@@ -136,7 +131,7 @@ function buildResultOnlyPhases(): StreamPhase[] {
     },
     {
       data: [
-        nextId(
+        frameAt(
           state,
           JSON.stringify({
             type: "TOOL_CALL_RESULT",
@@ -145,7 +140,7 @@ function buildResultOnlyPhases(): StreamPhase[] {
             metadata: { name: "list_tree", ok: true, summary: "list tree: ." },
           }),
         ),
-        nextId(
+        frameAt(
           state,
           JSON.stringify({
             type: "CUSTOM",
@@ -169,7 +164,7 @@ function buildSegmentAnchorPhases(): StreamPhase[] {
     ...commentaryPhases(state),
     {
       data: [
-        nextId(
+        frameAt(
           state,
           JSON.stringify({
             type: "CUSTOM",
@@ -177,7 +172,7 @@ function buildSegmentAnchorPhases(): StreamPhase[] {
             data: { parsing: true },
           }),
         ),
-        nextId(
+        frameAt(
           state,
           JSON.stringify({
             type: "CUSTOM",
@@ -195,7 +190,7 @@ function buildSegmentAnchorPhases(): StreamPhase[] {
     },
     {
       data: [
-        nextId(
+        frameAt(
           state,
           JSON.stringify({
             type: "CUSTOM",
@@ -203,7 +198,7 @@ function buildSegmentAnchorPhases(): StreamPhase[] {
             data: { segmentId },
           }),
         ),
-        nextId(
+        frameAt(
           state,
           JSON.stringify({
             type: "CUSTOM",
@@ -211,7 +206,7 @@ function buildSegmentAnchorPhases(): StreamPhase[] {
             data: { running: true },
           }),
         ),
-        nextId(
+        frameAt(
           state,
           JSON.stringify({
             type: "TOOL_CALL_START",
@@ -220,7 +215,7 @@ function buildSegmentAnchorPhases(): StreamPhase[] {
             summary: "repo docs + tree + build files sweep",
           }),
         ),
-        nextId(
+        frameAt(
           state,
           JSON.stringify({
             type: "TOOL_CALL_RESULT",
@@ -233,7 +228,7 @@ function buildSegmentAnchorPhases(): StreamPhase[] {
             },
           }),
         ),
-        nextId(
+        frameAt(
           state,
           JSON.stringify({
             type: "CUSTOM",
@@ -241,7 +236,7 @@ function buildSegmentAnchorPhases(): StreamPhase[] {
             data: { phase: "tool_end" },
           }),
         ),
-        nextId(
+        frameAt(
           state,
           JSON.stringify({
             type: "CUSTOM",

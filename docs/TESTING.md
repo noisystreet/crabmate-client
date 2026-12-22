@@ -55,6 +55,7 @@ pre-commit run --all-files
 | `check-e2e-skip-reason` | `test.skip(` / `test.fixme(` 至少两个参数、第二个参数是非空字符串字面量（裸 skip 让用例无声消失；跨行解析，不靠 grep）（`scripts/check-e2e-skip-reason.sh`） |
 | `check-e2e-no-sleep` | `e2e/**/*.ts`（`node_modules` 除外）每个文件的 `.waitForTimeout(` 调用数必须 `<=` `scripts/e2e_no_sleep_budget.txt` 的 `max=`；未登记的新睡眠失败，预算数字大于实际也失败（棘轮，清零就删条目）。要等就等信号：`expect(...)` / `expect.poll(...)` / `page.waitForFunction(...)`（`scripts/check-e2e-no-sleep.sh`） |
 | `check-e2e-diagnostics-import` | 每个 spec 必须从 `../fixtures/diagnostics` 导入 `test`，且 `e2e/` 里任何 `*.ts` 都不得从 `@playwright/test` 导入 `test` —— 失败取证（console / pageerror）是挂在那个扩展 `test` 上的自动 fixture，裸导入会静默丢失；`expect` 与 `import type { Page }` 照旧（`scripts/check-e2e-diagnostics-import.sh`） |
+| `check-e2e-custom-type` | `e2e/specs/**/*.ts` 里手写 `customType` 的出现次数必须 `<=` `scripts/e2e_custom_type_budget.txt` 的 `max=`（棘轮：新文件 >0 失败、超预算失败、**低于**预算也失败）。帧要走 `e2e/fixtures/sse.ts` 的构造器（`frame` / `frameSeq` / `frameAt` / `numbered` / `custom` / `toolCall*` / 剧本 `zeroToolTurn` / `toolTurn` / `thinkingTurn`），形状由 `e2e/specs/sse-fixture-shape.spec.ts` 对着 `fixtures/sse_ag_ui_golden.jsonl` 核对（`scripts/check-e2e-custom-type.sh`） |
 | `check-md-line-length` | Markdown **逐行**上限：任何一行都不得超过 `MAX_COLS` 显示列（东亚宽字符按 2 列，约 80 汉字）。唯一豁免是围栏代码块（折行会改语义），表格行同样受约束；`CHANGELOG.md` 整文件不计（条目单行 ≤800 字符、已发布段冻结）。`MAX_COLS` 当前 600，目标 160，**只许下调**（`--list` 按列数列出各文件最长行，便于挑下一档）（`scripts/check-md-line-length.sh`） |
 | `conventional-pre-commit` | commit-msg |
 

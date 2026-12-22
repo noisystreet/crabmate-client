@@ -15,6 +15,7 @@
  */
 import { test, expect } from "../fixtures/diagnostics";
 import { seedSession, sendMessage } from "../fixtures/helpers";
+import { frameSeq } from "../fixtures/sse";
 
 const STREAM_DELAY_MS = 200;
 const PRE_CONTENT_GAP_MS = 800;
@@ -30,18 +31,9 @@ type EmptyShellHit = {
   className: string;
 };
 
-function sseLine(id: number, payload: string): string {
-  return `id: ${id}\ndata: ${payload}\n\n`;
-}
-
 /** phase 后故意空档，再出正文，拉长「空壳可见」窗口。 */
 function buildPreContentGapSse(): string[] {
-  let id = 1;
-  const next = (payload: string) => {
-    const line = sseLine(id, payload);
-    id += 1;
-    return line;
-  };
+  const next = frameSeq(1);
   return [
     next(
       JSON.stringify({
@@ -60,12 +52,7 @@ function buildPreContentGapSse(): string[] {
 
 /** 工具结束后再空档，复现 post-tool 新 Loading 空尾。 */
 function buildPostToolGapSse(): string[] {
-  let id = 1;
-  const next = (payload: string) => {
-    const line = sseLine(id, payload);
-    id += 1;
-    return line;
-  };
+  const next = frameSeq(1);
   return [
     next(
       JSON.stringify({

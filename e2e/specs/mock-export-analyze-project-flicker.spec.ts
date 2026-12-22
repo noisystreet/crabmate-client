@@ -8,6 +8,7 @@
  */
 import { test, expect } from "../fixtures/diagnostics";
 import { seedSession, sendMessage, waitForDomQuiet } from "../fixtures/helpers";
+import { frameSeq } from "../fixtures/sse";
 
 const STREAM_DELAY_MS = 90;
 const CONV_ID = "e2e-export-analyze-project";
@@ -73,12 +74,7 @@ cmake --build build
 需要我做什么？比如构建验证、补充 README 接口说明、添加新功能，或做其他调整？`;
 
 function buildExportLikeSse(): string[] {
-  let id = 1;
-  const next = (payload: string) => {
-    const line = `id: ${id}\ndata: ${payload}\n\n`;
-    id += 1;
-    return line;
-  };
+  const next = frameSeq(1);
 
   const events: string[] = [];
   events.push(
