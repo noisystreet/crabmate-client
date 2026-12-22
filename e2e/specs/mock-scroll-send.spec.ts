@@ -15,7 +15,6 @@ import {
   sendMessage,
   installMockSse,
   installDelayedMockSse,
-  waitForMockSseDone,
 } from "../fixtures/helpers";
 
 /** 与前端 `STICKY_BOTTOM_THRESHOLD_PX` 对齐（留 4px 容差）。 */
@@ -173,11 +172,12 @@ test("流式增长时始终保持在跟读阈值内", async ({ page }) => {
 
   // 流式过程中反复采样：距底不得超过跟读阈值。采样在**页面里**每帧一次
   // （`installFollowMonitor`），不再从 Node 一轮一轮读文本 —— 那是上一版的写法，
-  // CI 慢机上就撞上了（#776）。收尾等两个信号：mock 流送完 + 最后一段进 DOM。
+  // CI 慢机上就撞上了（#776）。
+  // 收尾等「最后一段进了 DOM」这一个信号，给足预算：CI 上每渲染一帧约 0.5 s，
+  // mock 的 35 ms 定时器链会被主线程拖到十几秒（绿的那轮同一用例也要 14.7 s）。
   await installFollowMonitor(page);
-  await waitForMockSseDone(page);
   await expect(page.locator(SCROLLER)).toContainText("STREAM-E2E-LINE-27", {
-    timeout: 30_000,
+    timeout: 60_000,
   });
 
   const follow = await page.evaluate(() =>
@@ -194,7 +194,7 @@ test("流式增长时始终保持在跟读阈值内", async ({ page }) => {
     `流式期间距底不得超过 ${FOLLOW_GAP_MAX_PX}px（maxGap=${follow!.maxGap}，samples=${follow!.samples}）`,
   ).toBeLessThanOrEqual(FOLLOW_GAP_MAX_PX);
 
-  await expect.poll(() => atBottom(page)).toBe(true);
+  await expect.poll(() => atBottom(page), { timeout: 20_000 }).toBe(true);
 });
 
 test("流式中上滚后不再强制跟底", async ({ page }) => {
