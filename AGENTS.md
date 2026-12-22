@@ -210,6 +210,7 @@ Delivery model: branch from `main`, open a PR, merge back after checks are green
 - **Link the PR to its Issue**: the PR body references the tracking Issue — `Closes #123` when the PR completes it, `Refs #123` when it only advances it (keep the Issue open in that case). Do not widen scope inside a PR; file a follow-up Issue instead.
 - **Issue / PR templates**: `.github/ISSUE_TEMPLATE/` (`bug_report.md` / `feature_request.md` / `config.yml`) and `.github/pull_request_template.md`. `gh issue create` / `gh pr create` do **not** pick them up on their own — pass `-T/--template` or write the body in the same structure, otherwise the surface / Server-dependency fields get dropped. Contract-level defects belong in the **Server** repo (the templates say so in their comments).
 - **Branch naming**: `type/short-slug`, where `type` is one of the `commit-msg` types (`feat` / `fix` / `refactor` / `docs` / `test` / `chore` / `ci` / `build` / `style` / `perf` / `revert`). Include the Issue number when one exists (`feat/842-ltm-hybrid-retrieval`). `main` is the only long-lived branch; delete the branch after merge.
+- **Tidy history before opening the PR**: squash WIP / "fix review" / typo commits into the commit they belong to (`git rebase -i origin/main`) **before** `gh pr create`, so the PR is a small set of intentional commits (usually one; split by theme only when it helps review) and each commit passes the gate on its own. Rewriting the history of an already-open PR branch still needs owner approval (see the `--force-with-lease` rule below)
 - **Rebase before push**: `git fetch origin main` → `git rebase origin/main`, then re-run the gate. A `--force-with-lease` needed by the rebase requires explicit owner approval.
 
 ## Release & versioning
@@ -274,6 +275,7 @@ When updating docs:
 
 ### Before committing
 
+- **Review your own diff before committing**: read `git diff` / `git diff main...HEAD` the way a reviewer would, and fix what you find — correctness first (wrong signal, byte-level change to fixture/protocol text, dropped frames, off-by-one), then leftovers (dead helper, unused import, comment that no longer matches the code, scope creep). Important defects are fixed **in the same change**; anything out of scope goes to the PR body's follow-ups rather than being fixed quietly
 - Run the gate first, then commit: `pre-commit run --all-files`; if `pre-commit` is not installed, fall back to `bash scripts/check.sh`
 - Re-run until green — **forbidden**: `git commit --no-verify`
 - `pre-commit run --all-files` skips the `commit-msg` stage, so a green manual run does not validate the commit subject — the type is only checked when you actually `git commit`
