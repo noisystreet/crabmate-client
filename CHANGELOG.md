@@ -21,6 +21,8 @@ On release: move `[Unreleased]` entries into a new version section and tag (e.g.
 
 - **E2E mock frames get one source: `fixtures/sse.ts` plus a customType ratchet.** (#776)
 
+- **E2E: 52 hand-written `customType` frames migrate to `fixtures/sse.ts`.** (#776)
+
 ## [0.10.0-alpha.0] - 2026-12-20
 
 ### Added

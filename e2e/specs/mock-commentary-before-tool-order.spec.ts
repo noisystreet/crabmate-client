@@ -17,7 +17,18 @@
  */
 import { test, expect } from "../fixtures/diagnostics";
 import { seedSession, sendMessage } from "../fixtures/helpers";
-import { frameSeq } from "../fixtures/sse";
+import {
+  assistantAnswerPhase,
+  frameSeq,
+  parsingToolCalls,
+  runFinished,
+  toolCallResult,
+  toolCallStart,
+  toolRunning,
+  turnSegmentEnd,
+  turnSegmentStart,
+  turnToolPhaseEnd,
+} from "../fixtures/sse";
 
 const STREAM_DELAY_MS = 120;
 const CONV_ID = "e2e-commentary-before-tool-order";
@@ -44,45 +55,20 @@ type OrderSample = DomOrder & {
 function buildCommentaryThenToolSse(): string[] {
   const next = frameSeq(1);
   return [
-    next(
-      JSON.stringify({
-        type: "CUSTOM",
-        customType: "assistant_answer_phase",
-      }),
-    ),
+    next(assistantAnswerPhase()),
     next(COMMENTARY),
+    next(turnSegmentEnd({ segmentId: "seg-before-list" })),
+    next(parsingToolCalls(true)),
+    next(toolRunning(true)),
     next(
-      JSON.stringify({
-        type: "CUSTOM",
-        customType: "turn_segment_end",
-        data: { segmentId: "seg-before-list" },
-      }),
-    ),
-    next(
-      JSON.stringify({
-        type: "CUSTOM",
-        customType: "parsing_tool_calls",
-        data: { parsing: true },
-      }),
-    ),
-    next(
-      JSON.stringify({
-        type: "CUSTOM",
-        customType: "tool_running",
-        data: { running: true },
-      }),
-    ),
-    next(
-      JSON.stringify({
-        type: "TOOL_CALL_START",
+      toolCallStart({
         toolCallId: TOOL_CALL_ID,
         name: TOOL_NAME,
         summary: TOOL_SUMMARY,
       }),
     ),
     next(
-      JSON.stringify({
-        type: "TOOL_CALL_RESULT",
+      toolCallResult({
         toolCallId: TOOL_CALL_ID,
         content: ".",
         metadata: {
@@ -92,28 +78,11 @@ function buildCommentaryThenToolSse(): string[] {
         },
       }),
     ),
-    next(
-      JSON.stringify({
-        type: "CUSTOM",
-        customType: "turn_tool_phase_end",
-        data: { phase: "tool_end" },
-      }),
-    ),
-    next(
-      JSON.stringify({
-        type: "CUSTOM",
-        customType: "turn_segment_start",
-        data: { segmentId: "seg-final", kind: "answer" },
-      }),
-    ),
-    next(
-      JSON.stringify({
-        type: "CUSTOM",
-        customType: "assistant_answer_phase",
-      }),
-    ),
+    next(turnToolPhaseEnd()),
+    next(turnSegmentStart({ segmentId: "seg-final", kind: "answer" })),
+    next(assistantAnswerPhase()),
     next(FINAL_ANSWER),
-    next(JSON.stringify({ type: "RUN_FINISHED", threadId: "", runId: "1" })),
+    next(runFinished()),
   ];
 }
 
@@ -122,75 +91,37 @@ function buildMidProcessSecondToolSse(): string[] {
   const firstCommentary = "先列一下目录。";
   const secondCommentary = "目录是空的，接下来创建 hello.cpp。";
   return [
-    next(
-      JSON.stringify({
-        type: "CUSTOM",
-        customType: "assistant_answer_phase",
-      }),
-    ),
+    next(assistantAnswerPhase()),
     next(firstCommentary),
+    next(parsingToolCalls(true)),
     next(
-      JSON.stringify({
-        type: "CUSTOM",
-        customType: "parsing_tool_calls",
-        data: { parsing: true },
-      }),
-    ),
-    next(
-      JSON.stringify({
-        type: "TOOL_CALL_START",
+      toolCallStart({
         toolCallId: "tc_list",
         name: "list_tree",
         summary: "列出目录",
       }),
     ),
     next(
-      JSON.stringify({
-        type: "TOOL_CALL_RESULT",
+      toolCallResult({
         toolCallId: "tc_list",
         content: ".",
         metadata: { name: "list_tree", ok: true, summary: "列出目录" },
       }),
     ),
-    next(
-      JSON.stringify({
-        type: "CUSTOM",
-        customType: "turn_tool_phase_end",
-        data: { phase: "tool_end" },
-      }),
-    ),
-    next(
-      JSON.stringify({
-        type: "CUSTOM",
-        customType: "turn_segment_start",
-        data: { segmentId: "seg-2", kind: "answer" },
-      }),
-    ),
-    next(
-      JSON.stringify({
-        type: "CUSTOM",
-        customType: "assistant_answer_phase",
-      }),
-    ),
+    next(turnToolPhaseEnd()),
+    next(turnSegmentStart({ segmentId: "seg-2", kind: "answer" })),
+    next(assistantAnswerPhase()),
     next(secondCommentary),
+    next(parsingToolCalls(true)),
     next(
-      JSON.stringify({
-        type: "CUSTOM",
-        customType: "parsing_tool_calls",
-        data: { parsing: true },
-      }),
-    ),
-    next(
-      JSON.stringify({
-        type: "TOOL_CALL_START",
+      toolCallStart({
         toolCallId: "tc_create",
         name: "create_file",
         summary: "创建文件 hello.cpp",
       }),
     ),
     next(
-      JSON.stringify({
-        type: "TOOL_CALL_RESULT",
+      toolCallResult({
         toolCallId: "tc_create",
         content: "ok",
         metadata: {
@@ -200,28 +131,11 @@ function buildMidProcessSecondToolSse(): string[] {
         },
       }),
     ),
-    next(
-      JSON.stringify({
-        type: "CUSTOM",
-        customType: "turn_tool_phase_end",
-        data: { phase: "tool_end" },
-      }),
-    ),
-    next(
-      JSON.stringify({
-        type: "CUSTOM",
-        customType: "turn_segment_start",
-        data: { segmentId: "seg-final", kind: "answer" },
-      }),
-    ),
-    next(
-      JSON.stringify({
-        type: "CUSTOM",
-        customType: "assistant_answer_phase",
-      }),
-    ),
+    next(turnToolPhaseEnd()),
+    next(turnSegmentStart({ segmentId: "seg-final", kind: "answer" })),
+    next(assistantAnswerPhase()),
     next("已创建。"),
-    next(JSON.stringify({ type: "RUN_FINISHED", threadId: "", runId: "1" })),
+    next(runFinished()),
   ];
 }
 
@@ -523,42 +437,30 @@ test("when commentary arrives after tool_call, it must still render above the to
   const createSummary = "创建文件";
   const next = frameSeq(1);
   const chunks = [
+    next(assistantAnswerPhase()),
     next(
-      JSON.stringify({
-        type: "CUSTOM",
-        customType: "assistant_answer_phase",
-      }),
-    ),
-    next(
-      JSON.stringify({
-        type: "TOOL_CALL_START",
+      toolCallStart({
         toolCallId: "tc_read",
         name: "read_dir",
         summary: "列出目录",
       }),
     ),
     next(
-      JSON.stringify({
-        type: "TOOL_CALL_RESULT",
+      toolCallResult({
         toolCallId: "tc_read",
         content: "empty",
         metadata: { name: "read_dir", ok: true, summary: "列出目录" },
       }),
     ),
     next(
-      JSON.stringify({
-        type: "CUSTOM",
-        customType: "turn_segment_start",
-        data: {
-          segmentId: "seg-before-tc_create",
-          kind: "commentary",
-          beforeToolCallId: "tc_create",
-        },
+      turnSegmentStart({
+        segmentId: "seg-before-tc_create",
+        kind: "commentary",
+        beforeToolCallId: "tc_create",
       }),
     ),
     next(
-      JSON.stringify({
-        type: "TOOL_CALL_START",
+      toolCallStart({
         toolCallId: "tc_create",
         name: "create_file",
         summary: createSummary,
@@ -566,16 +468,9 @@ test("when commentary arrives after tool_call, it must still render above the to
     ),
     // 旁白晚于 create 工具声明
     next(lateCommentary),
+    next(turnSegmentEnd({ segmentId: "seg-before-tc_create" })),
     next(
-      JSON.stringify({
-        type: "CUSTOM",
-        customType: "turn_segment_end",
-        data: { segmentId: "seg-before-tc_create" },
-      }),
-    ),
-    next(
-      JSON.stringify({
-        type: "TOOL_CALL_RESULT",
+      toolCallResult({
         toolCallId: "tc_create",
         content: "ok",
         metadata: {
@@ -585,21 +480,10 @@ test("when commentary arrives after tool_call, it must still render above the to
         },
       }),
     ),
-    next(
-      JSON.stringify({
-        type: "CUSTOM",
-        customType: "turn_tool_phase_end",
-        data: { phase: "tool_end" },
-      }),
-    ),
-    next(
-      JSON.stringify({
-        type: "CUSTOM",
-        customType: "assistant_answer_phase",
-      }),
-    ),
+    next(turnToolPhaseEnd()),
+    next(assistantAnswerPhase()),
     next("完成。"),
-    next(JSON.stringify({ type: "RUN_FINISHED", threadId: "", runId: "1" })),
+    next(runFinished()),
   ];
 
   const sid = `s_e2e_late_order_${Date.now()}`;

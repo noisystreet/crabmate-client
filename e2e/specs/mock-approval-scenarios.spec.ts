@@ -12,6 +12,20 @@
 import { test, expect } from "../fixtures/diagnostics";
 import { Page, Route } from "@playwright/test";
 import { seedSession, sendMessage } from "../fixtures/helpers";
+import {
+  multiDataFrame,
+  assistantAnswerPhase,
+  commandApproval,
+  delta,
+  frame,
+  json,
+  toolCallArgs,
+  toolCallEnd,
+  toolCallResult,
+  toolCallStart,
+  toolRunning,
+  turnToolPhaseEnd,
+} from "../fixtures/sse";
 
 const BASE_SID = "s_e2e_mock_approval";
 
@@ -59,25 +73,46 @@ test.describe("命令审批场景回归", () => {
     // SSE 序列：command_approval → 工具调用 → 工具结果 → 终答
     const sse = [
       // 1. answer_phase（终答阶段开始）
-      'id: 1\ndata: {"type":"CUSTOM","customType":"assistant_answer_phase"}\n\n',
+      frame(1, assistantAnswerPhase()),
       // 2. reasoning delta
-      "id: 2\ndata: 我来列出目录内容。\n\n",
+      frame(2, delta("我来列出目录内容。")),
       // 3. 命令审批请求（V2 AG-UI 格式：CUSTOM + customType）
-      'id: 3\ndata: {"type":"CUSTOM","customType":"command_approval","data":{"command":"ls","args":"-la","allowlistKey":"ls"}}\n\n',
+      frame(
+        3,
+        commandApproval({ command: "ls", args: "-la", allowlistKey: "ls" }),
+      ),
       // 4. 工具调用声明
-      'id: 4\ndata: {"type":"TOOL_CALL_START","toolCallId":"tc-appr-1","name":"run_command"}\ndata: {"type":"TOOL_CALL_ARGS","toolCallId":"tc-appr-1","args":"{\\"command\\":\\"ls\\",\\"args\\":[\\"-la\\"]}"}\ndata: {"type":"TOOL_CALL_END","toolCallId":"tc-appr-1"}\n\n',
+      multiDataFrame(4, [
+        toolCallStart({ toolCallId: "tc-appr-1", name: "run_command" }),
+        toolCallArgs({
+          toolCallId: "tc-appr-1",
+          args: '{"command":"ls","args":["-la"]}',
+        }),
+        toolCallEnd({ toolCallId: "tc-appr-1" }),
+      ]),
       // 5. tool_running
-      'id: 5\ndata: {"type":"CUSTOM","customType":"tool_running","data":{"running":true}}\n\n',
+      frame(5, toolRunning(true)),
       // 6. 工具结果
-      'id: 6\ndata: {"type":"TOOL_CALL_RESULT","toolCallId":"tc-appr-1","content":"drwxr-xr-x  .\\ndrwxr-xr-x  ..\\ndrwxr-xr-x  src","metadata":{"name":"run_command","ok":true,"summary":"ls -la 执行成功"}}\n\n',
+      frame(
+        6,
+        toolCallResult({
+          toolCallId: "tc-appr-1",
+          content: "drwxr-xr-x  .\ndrwxr-xr-x  ..\ndrwxr-xr-x  src",
+          metadata: {
+            name: "run_command",
+            ok: true,
+            summary: "ls -la 执行成功",
+          },
+        }),
+      ),
       // 7. turn_tool_phase_end
-      'id: 7\ndata: {"type":"CUSTOM","customType":"turn_tool_phase_end","data":{"phase":"tool_end"}}\n\n',
+      frame(7, turnToolPhaseEnd()),
       // 8. 终答阶段（工具后）
-      'id: 8\ndata: {"type":"CUSTOM","customType":"assistant_answer_phase"}\n\n',
+      frame(8, assistantAnswerPhase()),
       // 9. 终答 delta
-      `id: 9\ndata: ${answer}\n\n`,
+      frame(9, answer),
       // 10. 流结束
-      'id: 10\ndata: {"type":"RUN_FINISHED"}\n\n',
+      frame(10, json({ type: "RUN_FINISHED" })),
     ].join("");
 
     await installMockSseWithApproval(page, sse);
@@ -123,16 +158,38 @@ test.describe("命令审批场景回归", () => {
   test("approval_allow_always_then_tool_executes", async ({ page }) => {
     const answer = "磁盘使用情况：已用 50%。";
     const sse = [
-      'id: 1\ndata: {"type":"CUSTOM","customType":"assistant_answer_phase"}\n\n',
-      "id: 2\ndata: 检查磁盘空间。\n\n",
-      'id: 3\ndata: {"type":"CUSTOM","customType":"command_approval","data":{"command":"df","args":"-h","allowlistKey":"df"}}\n\n',
-      'id: 4\ndata: {"type":"TOOL_CALL_START","toolCallId":"tc-appr-3","name":"run_command"}\ndata: {"type":"TOOL_CALL_ARGS","toolCallId":"tc-appr-3","args":"{\\"command\\":\\"df\\",\\"args\\":[\\"-h\\"]}"}\ndata: {"type":"TOOL_CALL_END","toolCallId":"tc-appr-3"}\n\n',
-      'id: 5\ndata: {"type":"CUSTOM","customType":"tool_running","data":{"running":true}}\n\n',
-      'id: 6\ndata: {"type":"TOOL_CALL_RESULT","toolCallId":"tc-appr-3","content":"Filesystem  Size  Used Avail Use% Mounted on\\n/dev/sda1  100G   50G   51G  50%  /","metadata":{"name":"run_command","ok":true,"summary":"df -h 执行成功"}}\n\n',
-      'id: 7\ndata: {"type":"CUSTOM","customType":"turn_tool_phase_end","data":{"phase":"tool_end"}}\n\n',
-      'id: 8\ndata: {"type":"CUSTOM","customType":"assistant_answer_phase"}\n\n',
-      `id: 9\ndata: ${answer}\n\n`,
-      'id: 10\ndata: {"type":"RUN_FINISHED"}\n\n',
+      frame(1, assistantAnswerPhase()),
+      frame(2, delta("检查磁盘空间。")),
+      frame(
+        3,
+        commandApproval({ command: "df", args: "-h", allowlistKey: "df" }),
+      ),
+      multiDataFrame(4, [
+        toolCallStart({ toolCallId: "tc-appr-3", name: "run_command" }),
+        toolCallArgs({
+          toolCallId: "tc-appr-3",
+          args: '{"command":"df","args":["-h"]}',
+        }),
+        toolCallEnd({ toolCallId: "tc-appr-3" }),
+      ]),
+      frame(5, toolRunning(true)),
+      frame(
+        6,
+        toolCallResult({
+          toolCallId: "tc-appr-3",
+          content:
+            "Filesystem  Size  Used Avail Use% Mounted on\n/dev/sda1  100G   50G   51G  50%  /",
+          metadata: {
+            name: "run_command",
+            ok: true,
+            summary: "df -h 执行成功",
+          },
+        }),
+      ),
+      frame(7, turnToolPhaseEnd()),
+      frame(8, assistantAnswerPhase()),
+      frame(9, answer),
+      frame(10, json({ type: "RUN_FINISHED" })),
     ].join("");
 
     await installMockSseWithApproval(page, sse);
@@ -168,10 +225,17 @@ test.describe("命令审批场景回归", () => {
 
   test("approval_escape_denies_and_closes_modal", async ({ page }) => {
     const sse = [
-      'id: 1\ndata: {"type":"CUSTOM","customType":"assistant_answer_phase"}\n\n',
-      "id: 2\ndata: 需要执行命令。\n\n",
-      'id: 3\ndata: {"type":"CUSTOM","customType":"command_approval","data":{"command":"rm","args":"-rf /tmp/x","allowlistKey":"rm"}}\n\n',
-      'id: 4\ndata: {"type":"RUN_FINISHED"}\n\n',
+      frame(1, assistantAnswerPhase()),
+      frame(2, delta("需要执行命令。")),
+      frame(
+        3,
+        commandApproval({
+          command: "rm",
+          args: "-rf /tmp/x",
+          allowlistKey: "rm",
+        }),
+      ),
+      frame(4, json({ type: "RUN_FINISHED" })),
     ].join("");
 
     await installMockSseWithApproval(page, sse);
