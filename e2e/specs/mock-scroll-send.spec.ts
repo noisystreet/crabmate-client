@@ -15,6 +15,7 @@ import {
   sendMessage,
   installMockSse,
   installDelayedMockSse,
+  waitForMockSseDone,
 } from "../fixtures/helpers";
 
 /** 与前端 `STICKY_BOTTOM_THRESHOLD_PX` 对齐（留 4px 容差）。 */
@@ -39,18 +40,48 @@ function atBottom(page: Page) {
   }, SCROLLER);
 }
 
-/** 已到达的 delta 段数（每段一行 `STREAM-E2E-LINE-nn`）—— 用来等「下一段到了」。 */
-function arrivedLines(page: Page) {
-  return page.evaluate(
-    () => document.body.innerText.match(/STREAM-E2E-LINE-\d\d/g)?.length ?? 0,
-  );
-}
-
-/** 最后一段 delta 是否已到（流式跟读用例的收尾信号）。 */
-function lastLineSeen(page: Page) {
-  return page.evaluate(() =>
-    document.body.innerText.includes("STREAM-E2E-LINE-27"),
-  );
+/**
+ * 在页面里装「跟读」监视器：每帧（rAF）采一次距底 gap，只统计流式期间（最后一段
+ * `STREAM-E2E-LINE-27` 还没进 DOM 之前）的样本，`stop()` 返回 `{ maxGap, samples }`。
+ *
+ * 为什么在页面里采、而不是从 Node 逐次 `evaluate`：CI 慢机上主线程一次往返要排
+ * 0.3–5 s（#776 的 trace 实测 `scrollGap` 2.2 s、读 `innerText` 4.9 s），采样循环
+ * 追不上 35 ms/帧的 mock 流 —— 越落后越读不到新文本，最后 5 s 的 poll 预算被单次
+ * 读数吃光就假红。页面内采样一帧一次，与 Node 快慢无关。
+ */
+async function installFollowMonitor(page: Page) {
+  await page.evaluate(() => {
+    const state = globalThis as typeof globalThis & {
+      __cmFollowStop?: () => { maxGap: number; samples: number };
+    };
+    const scroller = () =>
+      document.querySelector<HTMLElement>(
+        '[data-testid="chat-messages-scroller"]',
+      );
+    let maxGap = -1;
+    let samples = 0;
+    let running = true;
+    const tick = () => {
+      if (!running) return;
+      const el = scroller();
+      if (el) {
+        const gap = el.scrollHeight - el.scrollTop - el.clientHeight;
+        samples += 1;
+        if (gap > maxGap) maxGap = gap;
+        // 最后一段到了：之后再采就不再是「流式跟读」了。
+        if ((document.body.textContent ?? "").includes("STREAM-E2E-LINE-27")) {
+          running = false;
+          return;
+        }
+      }
+      requestAnimationFrame(tick);
+    };
+    requestAnimationFrame(tick);
+    state.__cmFollowStop = () => {
+      running = false;
+      return { maxGap, samples };
+    };
+  });
 }
 
 /** 播种 N 条消息，撑出可滚动区域。 */
@@ -140,28 +171,28 @@ test("流式增长时始终保持在跟读阈值内", async ({ page }) => {
 
   await expect(page.getByText(/STREAM-E2E-LINE-00/).first()).toBeVisible();
 
-  // 流式过程中反复采样：距底不得超过跟读阈值。
-  // 采样节奏挂在「下一段 delta 到了」这个信号上（`expect.poll`），不是睡 80 ms 猜。
-  let seen = await arrivedLines(page);
-  for (let i = 0; i < 120 && !(await lastLineSeen(page)); i += 1) {
-    const gap = await scrollGap(page);
-    expect(gap, `流式第 ${i} 次采样距底超阈值`).toBeLessThanOrEqual(
-      FOLLOW_GAP_MAX_PX,
-    );
-    await expect
-      .poll(() => arrivedLines(page), {
-        timeout: 5_000,
-        message: "流应继续推进：等到下一段 delta 再采样",
-      })
-      .toBeGreaterThan(seen);
-    seen = await arrivedLines(page);
-  }
-  await expect
-    .poll(() => lastLineSeen(page), {
-      timeout: 10_000,
-      message: "应等到最后一段 delta",
-    })
-    .toBe(true);
+  // 流式过程中反复采样：距底不得超过跟读阈值。采样在**页面里**每帧一次
+  // （`installFollowMonitor`），不再从 Node 一轮一轮读文本 —— 那是上一版的写法，
+  // CI 慢机上就撞上了（#776）。收尾等两个信号：mock 流送完 + 最后一段进 DOM。
+  await installFollowMonitor(page);
+  await waitForMockSseDone(page);
+  await expect(page.locator(SCROLLER)).toContainText("STREAM-E2E-LINE-27", {
+    timeout: 30_000,
+  });
+
+  const follow = await page.evaluate(() =>
+    (
+      globalThis as typeof globalThis & {
+        __cmFollowStop?: () => { maxGap: number; samples: number };
+      }
+    ).__cmFollowStop?.(),
+  );
+  expect(follow, "follow monitor must be installed").toBeDefined();
+  expect(follow!.samples, "应采到足够多帧").toBeGreaterThan(4);
+  expect(
+    follow!.maxGap,
+    `流式期间距底不得超过 ${FOLLOW_GAP_MAX_PX}px（maxGap=${follow!.maxGap}，samples=${follow!.samples}）`,
+  ).toBeLessThanOrEqual(FOLLOW_GAP_MAX_PX);
 
   await expect.poll(() => atBottom(page)).toBe(true);
 });
