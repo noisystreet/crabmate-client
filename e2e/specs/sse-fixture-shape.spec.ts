@@ -66,7 +66,8 @@ function parseBody(body: string): GoldenFrame {
 
 /**
  * 断言一帧的形状与金样一致：`type`（+ `customType`）命中同一组合，字段名 ⊆ 金样字段。
- * `path` 用于数据字段（如 `CUSTOM:command_approval` 的 `data`）的扩展登记。
+ * 允许的客户端扩展按同一个 key（`TOOL_CALL_START` / `CUSTOM:command_approval` …）登记在
+ * `ALLOWED_EXTRA`。
  */
 function expectMatchesGolden(
   frame: GoldenFrame,
@@ -186,31 +187,51 @@ test("每个帧体的形状都在金样里", () => {
   }
 });
 
-test("剧本：id 顺次、结尾是 RUN_FINISHED、每帧都能解析或就是裸文本", () => {
-  const turns = [
-    sse.zeroToolTurn({ commentary: "先看一下", answer: "终答" }),
-    sse.zeroToolTurn({ answer: "只有终答" }),
-    sse.toolTurn({
-      commentary: "先读文件",
-      tools: [
-        { toolCallId: "t1", name: "read_file", summary: "读", result: "ok" },
-        { toolCallId: "t2", name: "list_dir", summary: "列", result: "ok" },
-      ],
-      answer: "终答",
-    }),
-    sse.thinkingTurn({ reasoning: ["想一", "想二"], answer: "终答" }),
-    sse.thinkingTurn({
-      reasoning: "想一下",
-      commentary: "旁白",
-      answer: "终答",
-    }),
+test("剧本：id 顺次、结尾帧符合预期、每帧都能解析或就是裸文本", () => {
+  const turns: Array<{ frames: string[]; lastContains: string }> = [
+    {
+      frames: sse.zeroToolTurn({ commentary: "先看一下", answer: "终答" }),
+      lastContains: "RUN_FINISHED",
+    },
+    {
+      frames: sse.zeroToolTurn({ answer: "只有终答" }),
+      lastContains: "RUN_FINISHED",
+    },
+    {
+      // 给了 `saved` 就在 RUN_FINISHED 之后再补一帧 conversation_saved。
+      frames: sse.zeroToolTurn({ answer: "终答", saved: { revision: 7 } }),
+      lastContains: "conversation_saved",
+    },
+    {
+      frames: sse.toolTurn({
+        commentary: "先读文件",
+        tools: [
+          { toolCallId: "t1", name: "read_file", summary: "读", result: "ok" },
+          { toolCallId: "t2", name: "list_dir", summary: "列", result: "ok" },
+        ],
+        answer: "终答",
+      }),
+      lastContains: "RUN_FINISHED",
+    },
+    {
+      frames: sse.thinkingTurn({ reasoning: ["想一", "想二"], answer: "终答" }),
+      lastContains: "RUN_FINISHED",
+    },
+    {
+      frames: sse.thinkingTurn({
+        reasoning: "想一下",
+        commentary: "旁白",
+        answer: "终答",
+      }),
+      lastContains: "RUN_FINISHED",
+    },
   ];
-  for (const turn of turns) {
-    expect(turn.length).toBeGreaterThan(1);
-    turn.forEach((line, index) => {
+  for (const { frames, lastContains } of turns) {
+    expect(frames.length).toBeGreaterThan(1);
+    frames.forEach((line, index) => {
       expect(line.startsWith(`id: ${index + 1}\ndata: `)).toBe(true);
       expect(line.endsWith("\n\n")).toBe(true);
     });
-    expect(turn[turn.length - 1]).toContain("RUN_FINISHED");
+    expect(frames[frames.length - 1]).toContain(lastContains);
   }
 });
