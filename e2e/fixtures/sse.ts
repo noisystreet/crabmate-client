@@ -225,7 +225,17 @@ export function clarificationQuestionnaire(q: {
 
 // ── 剧本（三种高频形态） ────────────────────────────────────────────────
 
-/** 零工具回合：旁白 → 终答 → RUN_FINISHED。返回**带 id** 的帧数组。 */
+/** 旁白段的三帧：旁白正文 → 段结束 → 回到答案相位。`commentary` 省略 → 一帧不发。 */
+function commentaryBodies(commentary: string | undefined): SseBody[] {
+  if (commentary === undefined) return [];
+  return [
+    delta(commentary),
+    turnSegmentEnd({ segmentId: "seg-commentary" }),
+    assistantAnswerPhase(),
+  ];
+}
+
+/** 零工具回合：旁白 → 终答 → RUN_FINISHED（给了 `saved` 就再补 `conversation_saved`）。 */
 export function zeroToolTurn(turn: {
   commentary?: string;
   answer: string;
@@ -233,11 +243,7 @@ export function zeroToolTurn(turn: {
 }): string[] {
   return numbered([
     assistantAnswerPhase(),
-    ...(turn.commentary === undefined ? [] : [delta(turn.commentary)]),
-    ...(turn.commentary === undefined
-      ? []
-      : [turnSegmentEnd({ segmentId: "seg-commentary" })]),
-    ...(turn.commentary === undefined ? [] : [assistantAnswerPhase()]),
+    ...commentaryBodies(turn.commentary),
     delta(turn.answer),
     runFinished(),
     ...(turn.saved === undefined ? [] : [conversationSaved(turn.saved)]),
@@ -305,11 +311,7 @@ export function thinkingTurn(turn: {
   return numbered([
     ...thoughts.map((t) => reasoning(t)),
     assistantAnswerPhase(),
-    ...(turn.commentary === undefined ? [] : [delta(turn.commentary)]),
-    ...(turn.commentary === undefined
-      ? []
-      : [turnSegmentEnd({ segmentId: "seg-commentary" })]),
-    ...(turn.commentary === undefined ? [] : [assistantAnswerPhase()]),
+    ...commentaryBodies(turn.commentary),
     delta(turn.answer),
     runFinished(),
   ]);
