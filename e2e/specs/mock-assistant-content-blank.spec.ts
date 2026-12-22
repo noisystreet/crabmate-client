@@ -10,7 +10,18 @@
  */
 import { test, expect } from "../fixtures/diagnostics";
 import { seedSession, sendMessage, waitForDomQuiet } from "../fixtures/helpers";
-import { frameSeq } from "../fixtures/sse";
+import {
+  assistantAnswerPhase,
+  frameSeq,
+  parsingToolCalls,
+  runFinished,
+  toolCallResult,
+  toolCallStart,
+  toolRunning,
+  turnSegmentEnd,
+  turnSegmentStart,
+  turnToolPhaseEnd,
+} from "../fixtures/sse";
 
 const STREAM_DELAY_MS = 100;
 const CONV_ID = "e2e-assistant-content-blank";
@@ -21,46 +32,14 @@ const COMMENTARY_PREFIX = COMMENTARY.slice(0, 12);
 function buildSse(): string[] {
   const next = frameSeq(1);
   const events: string[] = [];
-  events.push(
-    next(
-      JSON.stringify({
-        type: "CUSTOM",
-        customType: "assistant_answer_phase",
-      }),
-    ),
-  );
+  events.push(next(assistantAnswerPhase()));
   events.push(next(COMMENTARY));
+  events.push(next(turnSegmentEnd({ segmentId: "seg-commentary" })));
+  events.push(next(parsingToolCalls(true)));
+  events.push(next(toolRunning(true)));
   events.push(
     next(
-      JSON.stringify({
-        type: "CUSTOM",
-        customType: "turn_segment_end",
-        data: { segmentId: "seg-commentary" },
-      }),
-    ),
-  );
-  events.push(
-    next(
-      JSON.stringify({
-        type: "CUSTOM",
-        customType: "parsing_tool_calls",
-        data: { parsing: true },
-      }),
-    ),
-  );
-  events.push(
-    next(
-      JSON.stringify({
-        type: "CUSTOM",
-        customType: "tool_running",
-        data: { running: true },
-      }),
-    ),
-  );
-  events.push(
-    next(
-      JSON.stringify({
-        type: "TOOL_CALL_START",
+      toolCallStart({
         toolCallId: "t-read-1",
         name: "read_file",
         summary: "读取文件 README.md",
@@ -69,8 +48,7 @@ function buildSse(): string[] {
   );
   events.push(
     next(
-      JSON.stringify({
-        type: "TOOL_CALL_RESULT",
+      toolCallResult({
         toolCallId: "t-read-1",
         content: "ok",
         metadata: {
@@ -81,36 +59,13 @@ function buildSse(): string[] {
       }),
     ),
   );
+  events.push(next(turnToolPhaseEnd()));
   events.push(
-    next(
-      JSON.stringify({
-        type: "CUSTOM",
-        customType: "turn_tool_phase_end",
-        data: { phase: "tool_end" },
-      }),
-    ),
+    next(turnSegmentStart({ segmentId: "seg-final", kind: "answer" })),
   );
-  events.push(
-    next(
-      JSON.stringify({
-        type: "CUSTOM",
-        customType: "turn_segment_start",
-        data: { segmentId: "seg-final", kind: "answer" },
-      }),
-    ),
-  );
-  events.push(
-    next(
-      JSON.stringify({
-        type: "CUSTOM",
-        customType: "assistant_answer_phase",
-      }),
-    ),
-  );
+  events.push(next(assistantAnswerPhase()));
   events.push(next("项目已全部读入。下面是分析：Hello CrabMate。"));
-  events.push(
-    next(JSON.stringify({ type: "RUN_FINISHED", threadId: "", runId: "1" })),
-  );
+  events.push(next(runFinished()));
   return events;
 }
 

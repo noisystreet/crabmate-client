@@ -31,6 +31,7 @@ import {
   homeUrlWithOptionalWebBearer,
   installDelayedMockSse,
 } from "../fixtures/helpers";
+import { assistantAnswerPhase, frame, json } from "../fixtures/sse";
 
 /** 第二台 serve 的「地址」：不可解析，只用于让请求落到本 spec 的 route 上。 */
 const LANE_B_ORIGIN = "https://lane-b.test";
@@ -322,13 +323,13 @@ test("断开一条正在流式的 lane：不会把页面打死，剩下的那条
   });
 
   const frames = [
-    'id: 1\ndata: {"type":"CUSTOM","customType":"assistant_answer_phase"}\n\n',
+    frame(1, assistantAnswerPhase()),
     ...Array.from(
       { length: 40 },
       (_, i) =>
         `id: ${i + 2}\ndata: ${JSON.stringify({ type: "TEXT_MESSAGE_CONTENT", delta: `chunk-${i} ` })}\n\n`,
     ),
-    'id: 99\ndata: {"type":"RUN_FINISHED"}\n\n',
+    frame(99, json({ type: "RUN_FINISHED" })),
   ];
   await installDelayedMockSse(page, frames, 100);
   // 两条 lane 都在 DOM 里 → page 级选择器会挑到隐藏那条，这里限定在前台 slot 内。

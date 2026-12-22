@@ -4,6 +4,7 @@ import {
   seedSession,
   sendMessage,
 } from "../fixtures/helpers";
+import { assistantAnswerPhase, frame, json } from "../fixtures/sse";
 
 const SID = "e2e-tui-stream-view";
 
@@ -16,16 +17,10 @@ test("终端流按行渲染：流式半行纯文本，结束后 Markdown 生效"
   await installDelayedMockSse(
     page,
     [
-      'id: 1\ndata: {"type":"CUSTOM","customType":"assistant_answer_phase"}\n\n',
-      `id: 2\ndata: ${JSON.stringify({
-        type: "TEXT_MESSAGE_CONTENT",
-        delta: "**第一段",
-      })}\n\n`,
-      `id: 3\ndata: ${JSON.stringify({
-        type: "TEXT_MESSAGE_CONTENT",
-        delta: "，第二段**",
-      })}\n\n`,
-      'id: 4\ndata: {"type":"RUN_FINISHED"}\n\n',
+      frame(1, assistantAnswerPhase()),
+      `id: 2\ndata: ${json({ type: "TEXT_MESSAGE_CONTENT", delta: "**第一段" })}\n\n`,
+      `id: 3\ndata: ${json({ type: "TEXT_MESSAGE_CONTENT", delta: "，第二段**" })}\n\n`,
+      frame(4, json({ type: "RUN_FINISHED" })),
     ],
     220,
   );

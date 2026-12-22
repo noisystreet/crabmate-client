@@ -13,6 +13,7 @@ import {
   sendMessage,
   installMockSse,
 } from "../fixtures/helpers";
+import { assistantAnswerPhase, frame } from "../fixtures/sse";
 
 const SCROLLER = '[data-testid="chat-messages-scroller"]';
 
@@ -80,7 +81,7 @@ test("Enter 发送消息并渲染助手回复", async ({ page }) => {
   await installMockSse(
     page,
     [
-      `id: 1\ndata: {"type":"CUSTOM","customType":"assistant_answer_phase"}\n\n`,
+      frame(1, assistantAnswerPhase()),
       `id: 2\ndata: Hello from E2E stub.\n\n`,
       `id: 3\ndata: {"type":"RUN_FINISHED"}\n\n`,
     ].join(""),

@@ -7,6 +7,14 @@ import {
   sendMessage,
   waitForText,
 } from "../fixtures/helpers";
+import {
+  assistantAnswerPhase,
+  frame,
+  json,
+  toolCallStart,
+  toolRunning,
+  turnToolPhaseEnd,
+} from "../fixtures/sse";
 
 const FINAL_MARKER = "scroll-stream-final-marker";
 
@@ -35,9 +43,7 @@ async function prepareScrollableSession(page: Page, prefix: string) {
 }
 
 function buildLongSseEvents(chunkCount = 100): string[] {
-  const events = [
-    'id: 1\ndata: {"type":"CUSTOM","customType":"assistant_answer_phase"}\n\n',
-  ];
+  const events = [frame(1, assistantAnswerPhase())];
   for (let index = 0; index < chunkCount; index += 1) {
     const suffix = index === chunkCount - 1 ? FINAL_MARKER : "";
     const chunkId = index.toString().padStart(3, "0");
@@ -51,7 +57,7 @@ function buildLongSseEvents(chunkCount = 100): string[] {
       })}\n\n`,
     );
   }
-  events.push(`id: ${chunkCount + 2}\ndata: {"type":"RUN_FINISHED"}\n\n`);
+  events.push(frame(chunkCount + 2, json({ type: "RUN_FINISHED" })));
   return events;
 }
 
@@ -379,13 +385,17 @@ function buildToolHeavySseEvents(): string[] {
       `tool-out-line-${i.toString().padStart(2, "0")}: ${"x".repeat(80)}`,
   ).join("\n");
   const events = [
-    'id: 1\ndata: {"type":"CUSTOM","customType":"assistant_answer_phase"}\n\n',
-    `id: 2\ndata: ${JSON.stringify({
-      type: "TEXT_MESSAGE_CONTENT",
-      delta: "先说一句，随后调用工具。\n",
-    })}\n\n`,
-    'id: 3\ndata: {"type":"TOOL_CALL_START","toolCallId":"tc-scroll-1","name":"read_file","summary":"读取大文件"}\n\n',
-    'id: 4\ndata: {"type":"CUSTOM","customType":"tool_running","data":{"running":true}}\n\n',
+    frame(1, assistantAnswerPhase()),
+    `id: 2\ndata: ${json({ type: "TEXT_MESSAGE_CONTENT", delta: "先说一句，随后调用工具。\n" })}\n\n`,
+    frame(
+      3,
+      toolCallStart({
+        toolCallId: "tc-scroll-1",
+        name: "read_file",
+        summary: "读取大文件",
+      }),
+    ),
+    frame(4, toolRunning(true)),
   ];
   // 多段 partial TOOL_CALL_RESULT → tool_output_chunks，触发工具 body 反复 ReplaceAll
   for (let i = 0; i < 12; i += 1) {
@@ -415,12 +425,8 @@ function buildToolHeavySseEvents(): string[] {
       },
     })}\n\n`,
   );
-  events.push(
-    'id: 21\ndata: {"type":"CUSTOM","customType":"turn_tool_phase_end","data":{"phase":"tool_end"}}\n\n',
-  );
-  events.push(
-    'id: 22\ndata: {"type":"CUSTOM","customType":"assistant_answer_phase"}\n\n',
-  );
+  events.push(frame(21, turnToolPhaseEnd()));
+  events.push(frame(22, assistantAnswerPhase()));
   for (let i = 0; i < 30; i += 1) {
     const suffix = i === 29 ? FINAL_MARKER : "";
     events.push(
@@ -430,7 +436,7 @@ function buildToolHeavySseEvents(): string[] {
       })}\n\n`,
     );
   }
-  events.push('id: 60\ndata: {"type":"RUN_FINISHED"}\n\n');
+  events.push(frame(60, json({ type: "RUN_FINISHED" })));
   return events;
 }
 

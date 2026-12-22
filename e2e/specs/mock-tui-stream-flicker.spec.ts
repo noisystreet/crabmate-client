@@ -10,6 +10,16 @@
  */
 import { test, expect } from "../fixtures/diagnostics";
 import { seedSession, sendMessage, waitForDomQuiet } from "../fixtures/helpers";
+import {
+  assistantAnswerPhase,
+  conversationSaved,
+  frame,
+  runFinished,
+  toolCallResult,
+  toolCallStart,
+  turnSegmentStart,
+  turnToolPhaseEnd,
+} from "../fixtures/sse";
 
 const STREAM_CHUNK_DELAY_MS = 280;
 const HYDRATE_DELAY_MS = 450;
@@ -20,17 +30,27 @@ const MARKER_B_FULL = "MARKER_B_LIVE_FINAL";
 const CONV_ID = "e2e-tui-stream-flicker";
 
 const SSE_CHUNKS = [
-  'id: 1\ndata: {"type":"CUSTOM","customType":"assistant_answer_phase"}\n\n',
+  frame(1, assistantAnswerPhase()),
   `id: 2\ndata: ${MARKER_A}\n\n`,
-  'id: 3\ndata: {"type":"TOOL_CALL_START","toolCallId":"t1","name":"list_tree","summary":"列出目录"}\n\n',
-  'id: 4\ndata: {"type":"TOOL_CALL_RESULT","toolCallId":"t1","content":"empty","metadata":{"name":"list_tree","ok":true,"summary":"列出目录"}}\n\n',
-  'id: 5\ndata: {"type":"CUSTOM","customType":"turn_tool_phase_end","data":{"phase":"tool_end"}}\n\n',
-  'id: 6\ndata: {"type":"CUSTOM","customType":"turn_segment_start","data":{"segmentId":"seg-2","kind":"answer"}}\n\n',
-  'id: 7\ndata: {"type":"CUSTOM","customType":"assistant_answer_phase"}\n\n',
+  frame(
+    3,
+    toolCallStart({ toolCallId: "t1", name: "list_tree", summary: "列出目录" }),
+  ),
+  frame(
+    4,
+    toolCallResult({
+      toolCallId: "t1",
+      content: "empty",
+      metadata: { name: "list_tree", ok: true, summary: "列出目录" },
+    }),
+  ),
+  frame(5, turnToolPhaseEnd()),
+  frame(6, turnSegmentStart({ segmentId: "seg-2", kind: "answer" })),
+  frame(7, assistantAnswerPhase()),
   `id: 8\ndata: ${MARKER_B_PREFIX}\n\n`,
   `id: 9\ndata: _FINAL\n\n`,
-  'id: 10\ndata: {"type":"RUN_FINISHED","threadId":"","runId":"1"}\n\n',
-  'id: 11\ndata: {"type":"CUSTOM","customType":"conversation_saved","data":{"revision":1}}\n\n',
+  frame(10, runFinished()),
+  frame(11, conversationSaved({ revision: 1 })),
 ];
 
 type FlickerGap = {

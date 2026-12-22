@@ -26,7 +26,15 @@
  */
 import { test, expect } from "../fixtures/diagnostics";
 import { installMockSse, seedSession, sendMessage } from "../fixtures/helpers";
-import { frameSeq } from "../fixtures/sse";
+import {
+  assistantAnswerPhase,
+  frameSeq,
+  parsingToolCalls,
+  runFinished,
+  toolRunning,
+  turnSegmentEnd,
+  turnToolPhaseEnd,
+} from "../fixtures/sse";
 
 const CONV_ID = "e2e-tool-only-turn-no-empty-diagnostic";
 const COMMENTARY = "我先看一下工作区当前的结构。";
@@ -41,34 +49,11 @@ const EMPTY_REPLY_PREFIX = "无回复";
 function buildToolOnlyTurnSse(): string {
   const next = frameSeq(1);
   return [
-    next(
-      JSON.stringify({
-        type: "CUSTOM",
-        customType: "assistant_answer_phase",
-      }),
-    ),
+    next(assistantAnswerPhase()),
     next(COMMENTARY),
-    next(
-      JSON.stringify({
-        type: "CUSTOM",
-        customType: "turn_segment_end",
-        data: { segmentId: "seg-before-list" },
-      }),
-    ),
-    next(
-      JSON.stringify({
-        type: "CUSTOM",
-        customType: "parsing_tool_calls",
-        data: { parsing: true },
-      }),
-    ),
-    next(
-      JSON.stringify({
-        type: "CUSTOM",
-        customType: "tool_running",
-        data: { running: true },
-      }),
-    ),
+    next(turnSegmentEnd({ segmentId: "seg-before-list" })),
+    next(parsingToolCalls(true)),
+    next(toolRunning(true)),
     next(
       JSON.stringify({
         type: "TOOL_CALL_START",
@@ -85,14 +70,8 @@ function buildToolOnlyTurnSse(): string {
         metadata: { name: TOOL_NAME, ok: true, summary: TOOL_SUMMARY },
       }),
     ),
-    next(
-      JSON.stringify({
-        type: "CUSTOM",
-        customType: "turn_tool_phase_end",
-        data: { phase: "tool_end" },
-      }),
-    ),
-    next(JSON.stringify({ type: "RUN_FINISHED", threadId: "", runId: "1" })),
+    next(turnToolPhaseEnd()),
+    next(runFinished()),
   ].join("");
 }
 

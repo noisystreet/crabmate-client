@@ -19,7 +19,16 @@ import {
   seedSession,
   sendMessage,
 } from "../fixtures/helpers";
-import { json, numbered } from "../fixtures/sse";
+import {
+  assistantAnswerPhase,
+  json,
+  numbered,
+  reasoning,
+  runFinished,
+  toolCallResult,
+  toolCallStart,
+  turnToolPhaseEnd,
+} from "../fixtures/sse";
 
 const STREAM_DELAY_MS = 90;
 const T1 = "甲段思考：先看工作区。";
@@ -28,19 +37,13 @@ const COMMENT = "我先列一下技能清单。";
 const FINAL = "当前工作区未设置，列不出完整清单。";
 const TC = "tc_single_owner";
 
-const reasoning = (delta: string) => ({
-  type: "REASONING_MESSAGE_CONTENT",
-  delta,
-});
-const phase = { type: "CUSTOM", customType: "assistant_answer_phase" };
-const toolStart = {
-  type: "TOOL_CALL_START",
+const phase = assistantAnswerPhase();
+const toolStart = toolCallStart({
   toolCallId: TC,
   name: "skill_manage",
   summary: "Skill install/list/remove",
-};
-const toolResult = {
-  type: "TOOL_CALL_RESULT",
+});
+const toolResult = toolCallResult({
   toolCallId: TC,
   content: "错误：未设置工作区。",
   metadata: {
@@ -48,48 +51,40 @@ const toolResult = {
     ok: false,
     summary: "Skill install/list/remove",
   },
-};
-const toolEnd = {
-  type: "CUSTOM",
-  customType: "turn_tool_phase_end",
-  data: { phase: "tool_end" },
-};
-const finished = { type: "RUN_FINISHED", threadId: "", runId: "1" };
+});
+const toolEnd = turnToolPhaseEnd();
+const finished = runFinished();
 
 /** 场景 1：工具已声明、结果未回时又来思考（乙段落进锚定行，不新起气泡）。 */
 function batchOpenSse(): string[] {
-  return numbered(
-    [
-      reasoning(T1),
-      phase,
-      COMMENT,
-      toolStart,
-      reasoning(T2),
-      toolResult,
-      toolEnd,
-      phase,
-      FINAL,
-      finished,
-    ].map(json),
-  );
+  return numbered([
+    reasoning(T1),
+    phase,
+    json(COMMENT),
+    toolStart,
+    reasoning(T2),
+    toolResult,
+    toolEnd,
+    phase,
+    json(FINAL),
+    finished,
+  ]);
 }
 
 /** 场景 2：工具批收尾之后再来思考（新一轮 → 独立一段）。 */
 function twoRoundSse(): string[] {
-  return numbered(
-    [
-      reasoning(T1),
-      phase,
-      COMMENT,
-      toolStart,
-      toolResult,
-      toolEnd,
-      reasoning(T2),
-      phase,
-      FINAL,
-      finished,
-    ].map(json),
-  );
+  return numbered([
+    reasoning(T1),
+    phase,
+    json(COMMENT),
+    toolStart,
+    toolResult,
+    toolEnd,
+    reasoning(T2),
+    phase,
+    json(FINAL),
+    finished,
+  ]);
 }
 
 interface ThinkBlock {
@@ -158,42 +153,50 @@ test("工具批收尾之后来的思考另起一段：恰好 2 段，正文各�
 
 /** 场景 3：**一批两个工具**，批中又来思考（不能现建 `turn-think-tc2` 的第二条）。 */
 function twoToolsInBatchSse(): string[] {
-  return numbered(
-    [
-      reasoning(T1),
-      phase,
-      COMMENT,
-      toolStart,
-      { ...toolStart, toolCallId: "tc_second" },
-      reasoning(T2),
-      toolResult,
-      { ...toolResult, toolCallId: "tc_second" },
-      toolEnd,
-      phase,
-      FINAL,
-      finished,
-    ].map(json),
-  );
+  return numbered([
+    reasoning(T1),
+    phase,
+    json(COMMENT),
+    toolStart,
+    toolCallStart({
+      toolCallId: "tc_second",
+      name: "skill_manage",
+      summary: "Skill install/list/remove",
+    }),
+    reasoning(T2),
+    toolResult,
+    toolCallResult({
+      toolCallId: "tc_second",
+      content: "错误：未设置工作区。",
+      metadata: {
+        name: "skill_manage",
+        ok: false,
+        summary: "Skill install/list/remove",
+      },
+    }),
+    toolEnd,
+    phase,
+    json(FINAL),
+    finished,
+  ]);
 }
 
 /** 场景 4：批中来的 delta 是「正文里已经出现过的片段」（单字 / 标点）—— **不能丢**。 */
 const R1 = "甲乙丙";
 function repeatedDeltaSse(): string[] {
-  return numbered(
-    [
-      reasoning(R1),
-      phase,
-      COMMENT,
-      toolStart,
-      reasoning("丙"),
-      reasoning("丁"),
-      toolResult,
-      toolEnd,
-      phase,
-      FINAL,
-      finished,
-    ].map(json),
-  );
+  return numbered([
+    reasoning(R1),
+    phase,
+    json(COMMENT),
+    toolStart,
+    reasoning("丙"),
+    reasoning("丁"),
+    toolResult,
+    toolEnd,
+    phase,
+    json(FINAL),
+    finished,
+  ]);
 }
 
 test("一批两个工具：批中思考仍只有 1 段（不许现建 turn-think-tc2）", async ({

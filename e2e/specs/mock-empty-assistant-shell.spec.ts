@@ -15,7 +15,15 @@
  */
 import { test, expect } from "../fixtures/diagnostics";
 import { seedSession, sendMessage } from "../fixtures/helpers";
-import { frameSeq } from "../fixtures/sse";
+import {
+  assistantAnswerPhase,
+  frameSeq,
+  runFinished,
+  toolCallResult,
+  toolCallStart,
+  turnSegmentEnd,
+  turnToolPhaseEnd,
+} from "../fixtures/sse";
 
 const STREAM_DELAY_MS = 200;
 const PRE_CONTENT_GAP_MS = 800;
@@ -35,18 +43,13 @@ type EmptyShellHit = {
 function buildPreContentGapSse(): string[] {
   const next = frameSeq(1);
   return [
-    next(
-      JSON.stringify({
-        type: "CUSTOM",
-        customType: "assistant_answer_phase",
-      }),
-    ),
+    next(assistantAnswerPhase()),
     // SSE 注释帧：推进流但不写正文
     ": gap-1\n\n",
     ": gap-2\n\n",
     ": gap-3\n\n",
     next(ANSWER),
-    next(JSON.stringify({ type: "RUN_FINISHED", threadId: "", runId: "1" })),
+    next(runFinished()),
   ];
 }
 
@@ -54,58 +57,30 @@ function buildPreContentGapSse(): string[] {
 function buildPostToolGapSse(): string[] {
   const next = frameSeq(1);
   return [
-    next(
-      JSON.stringify({
-        type: "CUSTOM",
-        customType: "assistant_answer_phase",
-      }),
-    ),
+    next(assistantAnswerPhase()),
     next("先看一下目录。"),
+    next(turnSegmentEnd({ segmentId: "seg-before-list" })),
     next(
-      JSON.stringify({
-        type: "CUSTOM",
-        customType: "turn_segment_end",
-        data: { segmentId: "seg-before-list" },
-      }),
-    ),
-    next(
-      JSON.stringify({
-        type: "TOOL_CALL_START",
+      toolCallStart({
         toolCallId: "tc_list",
         name: "list_tree",
         summary: "列出目录",
       }),
     ),
     next(
-      JSON.stringify({
-        type: "TOOL_CALL_RESULT",
+      toolCallResult({
         toolCallId: "tc_list",
         content: ".",
-        metadata: {
-          name: "list_tree",
-          ok: true,
-          summary: "列出目录",
-        },
+        metadata: { name: "list_tree", ok: true, summary: "列出目录" },
       }),
     ),
-    next(
-      JSON.stringify({
-        type: "CUSTOM",
-        customType: "turn_tool_phase_end",
-        data: { phase: "tool_end" },
-      }),
-    ),
-    next(
-      JSON.stringify({
-        type: "CUSTOM",
-        customType: "assistant_answer_phase",
-      }),
-    ),
+    next(turnToolPhaseEnd()),
+    next(assistantAnswerPhase()),
     ": gap-1\n\n",
     ": gap-2\n\n",
     ": gap-3\n\n",
     next(POST_TOOL_ANSWER),
-    next(JSON.stringify({ type: "RUN_FINISHED", threadId: "", runId: "1" })),
+    next(runFinished()),
   ];
 }
 

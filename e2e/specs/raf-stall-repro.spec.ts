@@ -5,6 +5,7 @@ import {
   seedSession,
   sendMessage,
 } from "../fixtures/helpers";
+import { assistantAnswerPhase, frame, json } from "../fixtures/sse";
 
 // 回归测试（合帧调度已统一到 frontend/src/frame_schedule.rs，#762）：
 //
@@ -119,10 +120,10 @@ test("rAF 停摆期间气泡由兜底通道出现，且不攒回调、恢复后�
   await installDelayedMockSse(
     page,
     [
-      'id: 1\ndata: {"type":"CUSTOM","customType":"assistant_answer_phase"}\n\n',
-      `id: 2\ndata: ${JSON.stringify({ type: "TEXT_MESSAGE_CONTENT", delta: "**第一段" })}\n\n`,
-      `id: 3\ndata: ${JSON.stringify({ type: "TEXT_MESSAGE_CONTENT", delta: "，第二段**" })}\n\n`,
-      'id: 4\ndata: {"type":"RUN_FINISHED"}\n\n',
+      frame(1, assistantAnswerPhase()),
+      `id: 2\ndata: ${json({ type: "TEXT_MESSAGE_CONTENT", delta: "**第一段" })}\n\n`,
+      `id: 3\ndata: ${json({ type: "TEXT_MESSAGE_CONTENT", delta: "，第二段**" })}\n\n`,
+      frame(4, json({ type: "RUN_FINISHED" })),
     ],
     120,
   );

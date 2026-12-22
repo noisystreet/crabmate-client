@@ -11,7 +11,15 @@
 import { test, expect } from "../fixtures/diagnostics";
 import { Page, Route } from "@playwright/test";
 import { apiUrl, seedSession, sendMessage } from "../fixtures/helpers";
-import { frameSeq } from "../fixtures/sse";
+import {
+  assistantAnswerPhase,
+  frameSeq,
+  parsingToolCalls,
+  toolRunning,
+  turnSegmentEnd,
+  turnSegmentStart,
+  turnToolPhaseEnd,
+} from "../fixtures/sse";
 
 const STREAM_DELAY_MS = 80;
 const COMMENTARY =
@@ -44,34 +52,11 @@ function toolTurnSse(
 ): string[] {
   const next = frameSeq(1);
   return [
-    next(
-      JSON.stringify({
-        type: "CUSTOM",
-        customType: "assistant_answer_phase",
-      }),
-    ),
+    next(assistantAnswerPhase()),
     next(commentary),
-    next(
-      JSON.stringify({
-        type: "CUSTOM",
-        customType: "turn_segment_end",
-        data: { segmentId: `seg-commentary-${convSuffix}` },
-      }),
-    ),
-    next(
-      JSON.stringify({
-        type: "CUSTOM",
-        customType: "parsing_tool_calls",
-        data: { parsing: true },
-      }),
-    ),
-    next(
-      JSON.stringify({
-        type: "CUSTOM",
-        customType: "tool_running",
-        data: { running: true },
-      }),
-    ),
+    next(turnSegmentEnd({ segmentId: `seg-commentary-${convSuffix}` })),
+    next(parsingToolCalls(true)),
+    next(toolRunning(true)),
     next(
       JSON.stringify({
         type: "TOOL_CALL_START",
@@ -92,26 +77,14 @@ function toolTurnSse(
         },
       }),
     ),
+    next(turnToolPhaseEnd()),
     next(
-      JSON.stringify({
-        type: "CUSTOM",
-        customType: "turn_tool_phase_end",
-        data: { phase: "tool_end" },
+      turnSegmentStart({
+        segmentId: `seg-final-${convSuffix}`,
+        kind: "answer",
       }),
     ),
-    next(
-      JSON.stringify({
-        type: "CUSTOM",
-        customType: "turn_segment_start",
-        data: { segmentId: `seg-final-${convSuffix}`, kind: "answer" },
-      }),
-    ),
-    next(
-      JSON.stringify({
-        type: "CUSTOM",
-        customType: "assistant_answer_phase",
-      }),
-    ),
+    next(assistantAnswerPhase()),
     next(answer),
     next(
       JSON.stringify({ type: "RUN_FINISHED", threadId: "", runId: convSuffix }),

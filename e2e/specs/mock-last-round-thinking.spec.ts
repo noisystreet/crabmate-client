@@ -29,7 +29,15 @@ import {
   seedSession,
   sendMessage,
 } from "../fixtures/helpers";
-import { frameSeq } from "../fixtures/sse";
+import {
+  assistantAnswerPhase,
+  frameSeq,
+  parsingToolCalls,
+  runFinished,
+  turnSegmentEnd,
+  turnSegmentStart,
+  turnToolPhaseEnd,
+} from "../fixtures/sse";
 import { fetchPersistedSession } from "../fixtures/session_assertions";
 
 const STREAM_DELAY_MS = 60;
@@ -58,19 +66,11 @@ function buildLastRoundThinkingSse(): string[] {
       }),
     ),
     // ② 首段正文前：进入正文相
-    next(
-      JSON.stringify({ type: "CUSTOM", customType: "assistant_answer_phase" }),
-    ),
+    next(assistantAnswerPhase()),
     // ③ 工具前旁白
     next(PRE_TOOL_COMMENTARY),
     // ④ 解析工具调用
-    next(
-      JSON.stringify({
-        type: "CUSTOM",
-        customType: "parsing_tool_calls",
-        data: { parsing: true },
-      }),
-    ),
+    next(parsingToolCalls(true)),
     // ⑤ 工具调用声明
     next(
       JSON.stringify({
@@ -90,29 +90,11 @@ function buildLastRoundThinkingSse(): string[] {
       }),
     ),
     // ⑦ 工具批结束
-    next(
-      JSON.stringify({
-        type: "CUSTOM",
-        customType: "turn_tool_phase_end",
-        data: { phase: "tool_end" },
-      }),
-    ),
+    next(turnToolPhaseEnd()),
     // ⑧ 上一段结束
-    next(
-      JSON.stringify({
-        type: "CUSTOM",
-        customType: "turn_segment_end",
-        data: { segmentId: "seg-model-round-1" },
-      }),
-    ),
+    next(turnSegmentEnd({ segmentId: "seg-model-round-1" })),
     // ⑨ 新一轮 answer 段开始（outer loop 非首轮；**不**跟 assistant_answer_phase）
-    next(
-      JSON.stringify({
-        type: "CUSTOM",
-        customType: "turn_segment_start",
-        data: { segmentId: "seg-model-round-2", kind: "answer" },
-      }),
-    ),
+    next(turnSegmentStart({ segmentId: "seg-model-round-2", kind: "answer" })),
     // ⑩ 末轮思维链 ← 本用例的 bug 触发点
     next(
       JSON.stringify({
@@ -122,13 +104,11 @@ function buildLastRoundThinkingSse(): string[] {
       }),
     ),
     // ⑪ 本轮首段正文前：sse_parser 补发 answer_phase
-    next(
-      JSON.stringify({ type: "CUSTOM", customType: "assistant_answer_phase" }),
-    ),
+    next(assistantAnswerPhase()),
     // ⑫ 终答
     next(FINAL_ANSWER),
     // ⑬ 流结束
-    next(JSON.stringify({ type: "RUN_FINISHED", threadId: "", runId: "1" })),
+    next(runFinished()),
   ];
 }
 

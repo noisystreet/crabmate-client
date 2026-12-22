@@ -17,6 +17,7 @@ import {
   sendMessage,
   installMockSse,
 } from "../fixtures/helpers";
+import { assistantAnswerPhase, frame, timelineLog } from "../fixtures/sse";
 
 /** 聊天列中可见的 assistant 回合数（与 victauri 版同口径）。 */
 async function visibleAssistantCount(page: Page): Promise<number> {
@@ -126,9 +127,16 @@ test("实时流里的 orchestration_route 不进聊天气泡", async ({ page }) 
   await installMockSse(
     page,
     [
-      `id: 1\ndata: {"type":"CUSTOM","customType":"timeline_log","data":{"kind":"orchestration_route","title":"编排路由：freeform","detail":"freeform"}}\n\n`,
+      frame(
+        1,
+        timelineLog({
+          kind: "orchestration_route",
+          title: "编排路由：freeform",
+          detail: "freeform",
+        }),
+      ),
       // 正文要先进入 answer_phase，否则 delta 不计入（delta_chars=0 → 「未进入正文阶段」）
-      `id: 2\ndata: {"type":"CUSTOM","customType":"assistant_answer_phase"}\n\n`,
+      frame(2, assistantAnswerPhase()),
       `id: 3\ndata: 当前目录下有三个压缩包。\n\n`,
       `id: 4\ndata: {"type":"RUN_FINISHED"}\n\n`,
     ].join(""),

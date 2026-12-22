@@ -6,6 +6,7 @@ import {
   seedSession,
   waitForMockSseDone,
 } from "../fixtures/helpers";
+import { assistantAnswerPhase, frame, json } from "../fixtures/sse";
 
 // 通道选择的回归守卫（#762；实现见 `frontend/src/frame_schedule`）。
 //
@@ -63,10 +64,10 @@ function transcriptLane(stats: FrameStats): FrameLaneStats {
 
 /** 4 帧 mock SSE：answer 相 → 两段正文 → `RUN_FINISHED`（与 `raf-stall-repro` 同形）。 */
 const SSE_EVENTS = [
-  'id: 1\ndata: {"type":"CUSTOM","customType":"assistant_answer_phase"}\n\n',
-  `id: 2\ndata: ${JSON.stringify({ type: "TEXT_MESSAGE_CONTENT", delta: "**第一段" })}\n\n`,
-  `id: 3\ndata: ${JSON.stringify({ type: "TEXT_MESSAGE_CONTENT", delta: "，第二段**" })}\n\n`,
-  'id: 4\ndata: {"type":"RUN_FINISHED"}\n\n',
+  frame(1, assistantAnswerPhase()),
+  `id: 2\ndata: ${json({ type: "TEXT_MESSAGE_CONTENT", delta: "**第一段" })}\n\n`,
+  `id: 3\ndata: ${json({ type: "TEXT_MESSAGE_CONTENT", delta: "，第二段**" })}\n\n`,
+  frame(4, json({ type: "RUN_FINISHED" })),
 ];
 
 test("失焦但可见时改走 MessageChannel 宏任务，不再排 rAF", async ({ page }) => {
