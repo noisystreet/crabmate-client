@@ -187,6 +187,18 @@ async function installSlowSseRecording(
   );
 }
 
+/** `installSlowSseRecording` 记下的 `/chat/stream` 请求（按发出顺序）。 */
+function streamRequests(page: Page) {
+  return page.evaluate(
+    () =>
+      (
+        window as unknown as {
+          __cm_streamRequests: Array<{ conversation_id: unknown }>;
+        }
+      ).__cm_streamRequests,
+  );
+}
+
 test("流式进行中切换会话不丢流且不错写 conversation_id", async ({ page }) => {
   const sseEvents = [
     'id: 1\ndata: {"type":"CUSTOM","customType":"assistant_answer_phase"}\n\n',
@@ -244,15 +256,12 @@ test("流式进行中切换会话不丢流且不错写 conversation_id", async (
 
   // ── 5. 再发送：断言第 2 次 /chat/stream 请求携带 A 的 conversation_id ──
   await sendMessage(page, "补充说明");
-  await expect(scroller).toContainText(ANSWER, { timeout: 25000 });
-  const requests = await page.evaluate(
-    () =>
-      (
-        window as unknown as {
-          __cm_streamRequests: Array<{ conversation_id: unknown }>;
-        }
-      ).__cm_streamRequests,
-  );
-  expect(requests.length).toBeGreaterThanOrEqual(2);
+  // 信号取「第 2 次 /chat/stream 真的发出去了」。原来等 `toContainText(ANSWER)`：
+  // 第 1 轮早把 ANSWER 写进 DOM 了，那条断言立刻为真，`requests.length >= 2`
+  // 于是抢跑（CI 上偶发红，见 #776）。
+  await expect
+    .poll(async () => (await streamRequests(page)).length, { timeout: 25_000 })
+    .toBeGreaterThanOrEqual(2);
+  const requests = await streamRequests(page);
   expect(requests[1].conversation_id).toBe(CONV_ID);
 });
