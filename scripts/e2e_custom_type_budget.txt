@@ -2,11 +2,6 @@
 # 只减不增：清掉一处就把对应数字改小（清零就删掉这条）；条目的数字大于实际也失败。
 # 帧要走 `e2e/fixtures/sse.ts` 的构造器（形状由 `e2e/specs/sse-fixture-shape.spec.ts` 核对）。
 # 判据见 scripts/e2e_custom_type_check.py。
-e2e/specs/mock-real-tool-bubble-vanish.spec.ts max=11
-e2e/specs/mock-streaming-overlap.spec.ts max=10
-e2e/specs/mock-export-analyze-project-flicker.spec.ts max=8
-e2e/specs/mock-mid-process-commentary-duplicate.spec.ts max=8
-e2e/specs/mock-storage-consistency.spec.ts max=8
 e2e/specs/mock-assistant-content-blank.spec.ts max=7
 e2e/specs/mock-commentary-no-duplicate.spec.ts max=7
 e2e/specs/mock-post-tool-thinking.spec.ts max=7

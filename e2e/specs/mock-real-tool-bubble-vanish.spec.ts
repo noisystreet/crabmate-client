@@ -19,7 +19,18 @@
 import { test, expect } from "../fixtures/diagnostics";
 import type { Page } from "@playwright/test";
 import { seedSession, sendMessage, waitForDomQuiet } from "../fixtures/helpers";
-import { frameAt } from "../fixtures/sse";
+import {
+  assistantAnswerPhase,
+  frameAt,
+  parsingToolCalls,
+  runFinished,
+  toolCallResult,
+  toolCallStart,
+  toolRunning,
+  turnSegmentEnd,
+  turnSegmentStart,
+  turnToolPhaseEnd,
+} from "../fixtures/sse";
 
 const CHUNK_DELAY_MS = 40;
 const PAINT_GAP_MS = 150;
@@ -63,13 +74,7 @@ function chunkText(text: string, size: number): string[] {
 function commentaryPhases(state: { id: number }): StreamPhase[] {
   const phases: StreamPhase[] = [
     {
-      data: frameAt(
-        state,
-        JSON.stringify({
-          type: "CUSTOM",
-          customType: "assistant_answer_phase",
-        }),
-      ),
+      data: frameAt(state, assistantAnswerPhase()),
       delayMs: CHUNK_DELAY_MS,
     },
   ];
@@ -84,30 +89,17 @@ function finalAnswerPhases(state: { id: number }): StreamPhase[] {
     {
       data: frameAt(
         state,
-        JSON.stringify({
-          type: "CUSTOM",
-          customType: "turn_segment_start",
-          data: { segmentId: "seg-final", kind: "answer" },
-        }),
+        turnSegmentStart({ segmentId: "seg-final", kind: "answer" }),
       ),
       delayMs: CHUNK_DELAY_MS,
     },
     {
-      data: frameAt(
-        state,
-        JSON.stringify({
-          type: "CUSTOM",
-          customType: "assistant_answer_phase",
-        }),
-      ),
+      data: frameAt(state, assistantAnswerPhase()),
       delayMs: CHUNK_DELAY_MS,
     },
     { data: frameAt(state, FINAL_ANSWER), delayMs: CHUNK_DELAY_MS },
     {
-      data: frameAt(
-        state,
-        JSON.stringify({ type: "RUN_FINISHED", threadId: "", runId: "1" }),
-      ),
+      data: frameAt(state, runFinished()),
       delayMs: CHUNK_DELAY_MS,
     },
   ];
@@ -119,35 +111,20 @@ function buildResultOnlyPhases(): StreamPhase[] {
   return [
     ...commentaryPhases(state),
     {
-      data: frameAt(
-        state,
-        JSON.stringify({
-          type: "CUSTOM",
-          customType: "parsing_tool_calls",
-          data: { parsing: true },
-        }),
-      ),
+      data: frameAt(state, parsingToolCalls(true)),
       delayMs: PAINT_GAP_MS,
     },
     {
       data: [
         frameAt(
           state,
-          JSON.stringify({
-            type: "TOOL_CALL_RESULT",
+          toolCallResult({
             toolCallId: "t-list-1",
             content: ".\n└── cpp-demo/\n",
             metadata: { name: "list_tree", ok: true, summary: "list tree: ." },
           }),
         ),
-        frameAt(
-          state,
-          JSON.stringify({
-            type: "CUSTOM",
-            customType: "turn_tool_phase_end",
-            data: { phase: "tool_end" },
-          }),
-        ),
+        frameAt(state, turnToolPhaseEnd()),
       ].join(""),
       delayMs: PAINT_GAP_MS,
     },
@@ -164,24 +141,13 @@ function buildSegmentAnchorPhases(): StreamPhase[] {
     ...commentaryPhases(state),
     {
       data: [
+        frameAt(state, parsingToolCalls(true)),
         frameAt(
           state,
-          JSON.stringify({
-            type: "CUSTOM",
-            customType: "parsing_tool_calls",
-            data: { parsing: true },
-          }),
-        ),
-        frameAt(
-          state,
-          JSON.stringify({
-            type: "CUSTOM",
-            customType: "turn_segment_start",
-            data: {
-              beforeToolCallId: tcid,
-              kind: "commentary",
-              segmentId,
-            },
+          turnSegmentStart({
+            beforeToolCallId: tcid,
+            kind: "commentary",
+            segmentId,
           }),
         ),
       ].join(""),
@@ -190,26 +156,11 @@ function buildSegmentAnchorPhases(): StreamPhase[] {
     },
     {
       data: [
+        frameAt(state, turnSegmentEnd({ segmentId })),
+        frameAt(state, toolRunning(true)),
         frameAt(
           state,
-          JSON.stringify({
-            type: "CUSTOM",
-            customType: "turn_segment_end",
-            data: { segmentId },
-          }),
-        ),
-        frameAt(
-          state,
-          JSON.stringify({
-            type: "CUSTOM",
-            customType: "tool_running",
-            data: { running: true },
-          }),
-        ),
-        frameAt(
-          state,
-          JSON.stringify({
-            type: "TOOL_CALL_START",
+          toolCallStart({
             toolCallId: tcid,
             name: "repo_overview_sweep",
             summary: "repo docs + tree + build files sweep",
@@ -217,8 +168,7 @@ function buildSegmentAnchorPhases(): StreamPhase[] {
         ),
         frameAt(
           state,
-          JSON.stringify({
-            type: "TOOL_CALL_RESULT",
+          toolCallResult({
             toolCallId: tcid,
             content: "=== repo_overview_sweep（只读聚合）===\ncpp-demo/\n",
             metadata: {
@@ -228,22 +178,8 @@ function buildSegmentAnchorPhases(): StreamPhase[] {
             },
           }),
         ),
-        frameAt(
-          state,
-          JSON.stringify({
-            type: "CUSTOM",
-            customType: "turn_tool_phase_end",
-            data: { phase: "tool_end" },
-          }),
-        ),
-        frameAt(
-          state,
-          JSON.stringify({
-            type: "CUSTOM",
-            customType: "tool_running",
-            data: { running: false },
-          }),
-        ),
+        frameAt(state, turnToolPhaseEnd()),
+        frameAt(state, toolRunning(false)),
       ].join(""),
       delayMs: PAINT_GAP_MS,
     },

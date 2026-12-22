@@ -26,6 +26,16 @@ import {
   installMockSse,
   openSessionInRail,
 } from "../fixtures/helpers";
+import {
+  assistantAnswerPhase,
+  delta,
+  frame,
+  json,
+  toolCallResult,
+  toolCallStart,
+  turnSegmentStart,
+  turnToolPhaseEnd,
+} from "../fixtures/sse";
 
 // 四轮助手正文的关键片段，用于检测是否分布在多行中
 const TEXT_SIGNATURES = [
@@ -44,9 +54,16 @@ function toolSse(
   seq: number,
 ): string[] {
   return [
-    `id: ${seq}\ndata: {"type":"TOOL_CALL_START","toolCallId":"${toolCallId}","name":"${name}","summary":"${summary}"}\n\n`,
-    `id: ${seq + 1}\ndata: {"type":"TOOL_CALL_RESULT","toolCallId":"${toolCallId}","content":"${result}","metadata":{"name":"${name}","ok":true,"summary":"${summary}"}}\n\n`,
-    `id: ${seq + 2}\ndata: {"type":"CUSTOM","customType":"turn_tool_phase_end","data":{"phase":"tool_end"}}\n\n`,
+    frame(seq, toolCallStart({ toolCallId, name, summary })),
+    frame(
+      seq + 1,
+      toolCallResult({
+        toolCallId,
+        content: result,
+        metadata: { name, ok: true, summary },
+      }),
+    ),
+    frame(seq + 2, turnToolPhaseEnd()),
   ];
 }
 
@@ -56,46 +73,38 @@ test("多轮助手正文不应合并为一条 stored_message", async ({ page, br
   const sseParts: string[] = [];
 
   // Round 1: 预工具说明 + create_dir
-  sseParts.push(
-    `id: ${seq++}\ndata: {"type":"CUSTOM","customType":"assistant_answer_phase"}\n\n`,
-  );
-  sseParts.push(`id: ${seq++}\ndata: ${TEXT_SIGNATURES[0]}\n\n`);
+  sseParts.push(frame(seq++, assistantAnswerPhase()));
+  sseParts.push(frame(seq++, delta(TEXT_SIGNATURES[0])));
   sseParts.push(...toolSse("tc-1", "create_dir", "create dir", "ok", seq));
   seq += 3;
 
   // Round 2: 创建文件后说明 + create_file
   sseParts.push(
-    `id: ${seq++}\ndata: {"type":"CUSTOM","customType":"turn_segment_start","data":{"segmentId":"seg-2","kind":"answer"}}\n\n`,
+    frame(seq++, turnSegmentStart({ segmentId: "seg-2", kind: "answer" })),
   );
-  sseParts.push(
-    `id: ${seq++}\ndata: {"type":"CUSTOM","customType":"assistant_answer_phase"}\n\n`,
-  );
-  sseParts.push(`id: ${seq++}\ndata: ${TEXT_SIGNATURES[1]}\n\n`);
+  sseParts.push(frame(seq++, assistantAnswerPhase()));
+  sseParts.push(frame(seq++, delta(TEXT_SIGNATURES[1])));
   sseParts.push(...toolSse("tc-2", "create_file", "create file", "ok", seq));
   seq += 3;
 
   // Round 3: 编译后说明 + run_command
   sseParts.push(
-    `id: ${seq++}\ndata: {"type":"CUSTOM","customType":"turn_segment_start","data":{"segmentId":"seg-3","kind":"answer"}}\n\n`,
+    frame(seq++, turnSegmentStart({ segmentId: "seg-3", kind: "answer" })),
   );
-  sseParts.push(
-    `id: ${seq++}\ndata: {"type":"CUSTOM","customType":"assistant_answer_phase"}\n\n`,
-  );
-  sseParts.push(`id: ${seq++}\ndata: ${TEXT_SIGNATURES[2]}\n\n`);
+  sseParts.push(frame(seq++, assistantAnswerPhase()));
+  sseParts.push(frame(seq++, delta(TEXT_SIGNATURES[2])));
   sseParts.push(...toolSse("tc-3", "run_command", "cmake --build", "ok", seq));
   seq += 3;
 
   // Round 4: 终答（无工具）
   sseParts.push(
-    `id: ${seq++}\ndata: {"type":"CUSTOM","customType":"turn_segment_start","data":{"segmentId":"seg-4","kind":"answer"}}\n\n`,
+    frame(seq++, turnSegmentStart({ segmentId: "seg-4", kind: "answer" })),
   );
-  sseParts.push(
-    `id: ${seq++}\ndata: {"type":"CUSTOM","customType":"assistant_answer_phase"}\n\n`,
-  );
-  sseParts.push(`id: ${seq++}\ndata: ${TEXT_SIGNATURES[3]}\n\n`);
+  sseParts.push(frame(seq++, assistantAnswerPhase()));
+  sseParts.push(frame(seq++, delta(TEXT_SIGNATURES[3])));
 
   // RUN_FINISHED
-  sseParts.push(`id: ${seq++}\ndata: {"type":"RUN_FINISHED"}\n\n`);
+  sseParts.push(frame(seq++, json({ type: "RUN_FINISHED" })));
 
   const sse = sseParts.join("");
 
