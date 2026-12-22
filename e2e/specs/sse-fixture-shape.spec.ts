@@ -139,6 +139,8 @@ test("自增与游标两种写法给出顺次 id", () => {
   expect(sse.sseBody(["id: 1\ndata: a\n\n", "id: 2\ndata: b\n\n"])).toBe(
     "id: 1\ndata: a\n\nid: 2\ndata: b\n\n",
   );
+  // 一帧多条 data: 行 —— 每一行都要带 data: 前缀（`join("\n")` 会漏）。
+  expect(sse.multiDataFrame(4, ["a", "b"])).toBe("id: 4\ndata: a\ndata: b\n\n");
 });
 
 test("每个帧体的形状都在金样里", () => {
@@ -173,6 +175,8 @@ test("每个帧体的形状都在金样里", () => {
       summary: "读取文件",
     }),
     sse.toolCallArgs({ toolCallId: "tc-1", args: "{}" }),
+    // 有的 mock 只发 toolCallId（`TOOL_CALL_ARGS` 的 args 可省）。
+    sse.toolCallArgs({ toolCallId: "tc-1" }),
     sse.toolCallResult({ toolCallId: "tc-1", content: "ok" }),
     sse.toolCallResult({
       toolCallId: "tc-1",

@@ -48,6 +48,19 @@ export function sseBody(frames: string[]): string {
   return frames.join("");
 }
 
+/**
+ * 一帧里塞**多条 `data:` 行**：`id: N\ndata: A\ndata: B\n\n`。
+ *
+ * SSE 允许多行 `data:`（拼起来是一个事件）；后端 V2Encoder 的批量帧就是这个形状，
+ * 现有几个 mock 也照它写。注意别写成 `frame(id, [a, b].join("\n"))` —— 那样只有第一行
+ * 带 `data: ` 前缀，字节就变了。
+ */
+export function multiDataFrame(id: number, bodies: SseBody[]): string {
+  return (
+    `id: ${id}\n` + bodies.map((body) => `data: ${body}\n`).join("") + "\n"
+  );
+}
+
 // ── 帧体：文本与通用 JSON ────────────────────────────────────────────────
 
 /** 纯文本 delta 帧体 —— mock 里的正文是裸文本，不是 JSON。 */
@@ -135,12 +148,13 @@ export function toolCallStart(call: {
 
 export function toolCallArgs(call: {
   toolCallId: string;
-  args: string;
+  /** 有的 mock 只发 `toolCallId`（不带参数）—— 见 `mock-tool-call-scenarios`。 */
+  args?: string;
 }): SseBody {
   return json({
     type: "TOOL_CALL_ARGS",
     toolCallId: call.toolCallId,
-    args: call.args,
+    ...(call.args === undefined ? {} : { args: call.args }),
   });
 }
 

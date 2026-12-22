@@ -12,6 +12,21 @@
 
 import { test, expect } from "../fixtures/diagnostics";
 import { seedSession, sendMessage, installMockSse } from "../fixtures/helpers";
+import {
+  multiDataFrame,
+  assistantAnswerPhase,
+  delta,
+  frame,
+  json,
+  toolCallArgs,
+  toolCallEnd,
+  toolCallResult,
+  toolCallStart,
+  toolRunning,
+  turnSegmentEnd,
+  turnSegmentStart,
+  turnToolPhaseEnd,
+} from "../fixtures/sse";
 
 const BASE_SID = "s_e2e_mock_tool";
 
@@ -24,29 +39,47 @@ test.describe("工具调用场景回归", () => {
       "文件内容如下：main.rs 是入口文件，其中包含主函数和基本配置。";
     const sse = [
       // 1. 终答阶段开始
-      'id: 1\ndata: {"type":"CUSTOM","customType":"assistant_answer_phase"}\n\n',
+      frame(1, assistantAnswerPhase()),
       // 2. reasoning delta
-      "id: 2\ndata: 我来分析一下你的问题。\n\n",
+      frame(2, delta("我来分析一下你的问题。")),
       // 3. turn_segment_start: commentary 段（beforeToolCallId）
-      'id: 3\ndata: {"type":"CUSTOM","customType":"turn_segment_start","data":{"segmentId":"seg-before-tc1","kind":"commentary","beforeToolCallId":"tc-1"}}\n\n',
+      frame(
+        3,
+        turnSegmentStart({
+          segmentId: "seg-before-tc1",
+          kind: "commentary",
+          beforeToolCallId: "tc-1",
+        }),
+      ),
       // 4. commentary delta
-      "id: 4\ndata: 让我先读取文件内容。\n\n",
+      frame(4, delta("让我先读取文件内容。")),
       // 5. turn_segment_end
-      'id: 5\ndata: {"type":"CUSTOM","customType":"turn_segment_end","data":{"segmentId":"seg-before-tc1"}}\n\n',
+      frame(5, turnSegmentEnd({ segmentId: "seg-before-tc1" })),
       // 6-8. 工具调用声明（3 data: 行在同一块中，模拟后端 V2Encoder 行为）
-      'id: 6\ndata: {"type":"TOOL_CALL_START","toolCallId":"tc-1","name":"read_file"}\ndata: {"type":"TOOL_CALL_ARGS","toolCallId":"tc-1","args":"{\\"path\\":\\"src/main.rs\\"}"}\ndata: {"type":"TOOL_CALL_END","toolCallId":"tc-1"}\n\n',
+      multiDataFrame(6, [
+        toolCallStart({ toolCallId: "tc-1", name: "read_file" }),
+        toolCallArgs({ toolCallId: "tc-1", args: '{"path":"src/main.rs"}' }),
+        toolCallEnd({ toolCallId: "tc-1" }),
+      ]),
       // 9. tool_running
-      'id: 7\ndata: {"type":"CUSTOM","customType":"tool_running","data":{"running":true}}\n\n',
+      frame(7, toolRunning(true)),
       // 10. 工具结果
-      'id: 8\ndata: {"type":"TOOL_CALL_RESULT","toolCallId":"tc-1","content":"fn main() {\\n    println!(\\"Hello\\");\\n}","metadata":{"name":"read_file","ok":true,"summary":"读取成功"}}\n\n',
+      frame(
+        8,
+        toolCallResult({
+          toolCallId: "tc-1",
+          content: 'fn main() {\n    println!("Hello");\n}',
+          metadata: { name: "read_file", ok: true, summary: "读取成功" },
+        }),
+      ),
       // 11. turn_tool_phase_end
-      'id: 9\ndata: {"type":"CUSTOM","customType":"turn_tool_phase_end","data":{"phase":"tool_end"}}\n\n',
+      frame(9, turnToolPhaseEnd()),
       // 12. 终答阶段（工具后）
-      'id: 10\ndata: {"type":"CUSTOM","customType":"assistant_answer_phase"}\n\n',
+      frame(10, assistantAnswerPhase()),
       // 13. 终答 delta
-      `id: 11\ndata: ${postToolAnswer}\n\n`,
+      frame(11, postToolAnswer),
       // 14. 流结束
-      'id: 12\ndata: {"type":"RUN_FINISHED"}\n\n',
+      frame(12, json({ type: "RUN_FINISHED" })),
     ].join("");
 
     await installMockSse(page, sse);
@@ -75,30 +108,66 @@ test.describe("工具调用场景回归", () => {
     const answer = "项目包含 src/main.rs 和 src/lib.rs 两个文件。";
     const sse = [
       // answer_phase
-      'id: 1\ndata: {"type":"CUSTOM","customType":"assistant_answer_phase"}\n\n',
-      "id: 2\ndata: 我来检查项目结构。\n\n",
+      frame(1, assistantAnswerPhase()),
+      frame(2, delta("我来检查项目结构。")),
       // 第一个工具前的 commentary
-      'id: 3\ndata: {"type":"CUSTOM","customType":"turn_segment_start","data":{"segmentId":"seg-before-tc1","kind":"commentary","beforeToolCallId":"tc-1"}}\n\n',
-      "id: 4\ndata: 先列出目录。\n\n",
-      'id: 5\ndata: {"type":"CUSTOM","customType":"turn_segment_end","data":{"segmentId":"seg-before-tc1"}}\n\n',
+      frame(
+        3,
+        turnSegmentStart({
+          segmentId: "seg-before-tc1",
+          kind: "commentary",
+          beforeToolCallId: "tc-1",
+        }),
+      ),
+      frame(4, delta("先列出目录。")),
+      frame(5, turnSegmentEnd({ segmentId: "seg-before-tc1" })),
       // 第一个工具：list_dir
-      'id: 6\ndata: {"type":"TOOL_CALL_START","toolCallId":"tc-1","name":"list_dir"}\ndata: {"type":"TOOL_CALL_ARGS","toolCallId":"tc-1"}\ndata: {"type":"TOOL_CALL_END","toolCallId":"tc-1"}\n\n',
-      'id: 7\ndata: {"type":"CUSTOM","customType":"tool_running","data":{"running":true}}\n\n',
-      'id: 8\ndata: {"type":"TOOL_CALL_RESULT","toolCallId":"tc-1","content":"src/","metadata":{"name":"list_dir","ok":true}}\n\n',
+      multiDataFrame(6, [
+        toolCallStart({ toolCallId: "tc-1", name: "list_dir" }),
+        toolCallArgs({ toolCallId: "tc-1" }),
+        toolCallEnd({ toolCallId: "tc-1" }),
+      ]),
+      frame(7, toolRunning(true)),
+      frame(
+        8,
+        toolCallResult({
+          toolCallId: "tc-1",
+          content: "src/",
+          metadata: { name: "list_dir", ok: true },
+        }),
+      ),
       // 第二个工具前的 commentary
-      'id: 9\ndata: {"type":"CUSTOM","customType":"turn_segment_start","data":{"segmentId":"seg-before-tc2","kind":"commentary","beforeToolCallId":"tc-2"}}\n\n',
-      "id: 10\ndata: 再读取文件内容。\n\n",
-      'id: 11\ndata: {"type":"CUSTOM","customType":"turn_segment_end","data":{"segmentId":"seg-before-tc2"}}\n\n',
+      frame(
+        9,
+        turnSegmentStart({
+          segmentId: "seg-before-tc2",
+          kind: "commentary",
+          beforeToolCallId: "tc-2",
+        }),
+      ),
+      frame(10, delta("再读取文件内容。")),
+      frame(11, turnSegmentEnd({ segmentId: "seg-before-tc2" })),
       // 第二个工具：read_file
-      'id: 12\ndata: {"type":"TOOL_CALL_START","toolCallId":"tc-2","name":"read_file"}\ndata: {"type":"TOOL_CALL_ARGS","toolCallId":"tc-2"}\ndata: {"type":"TOOL_CALL_END","toolCallId":"tc-2"}\n\n',
-      'id: 13\ndata: {"type":"CUSTOM","customType":"tool_running","data":{"running":true}}\n\n',
-      'id: 14\ndata: {"type":"TOOL_CALL_RESULT","toolCallId":"tc-2","content":"pub fn helper() {}","metadata":{"name":"read_file","ok":true}}\n\n',
+      multiDataFrame(12, [
+        toolCallStart({ toolCallId: "tc-2", name: "read_file" }),
+        toolCallArgs({ toolCallId: "tc-2" }),
+        toolCallEnd({ toolCallId: "tc-2" }),
+      ]),
+      frame(13, toolRunning(true)),
+      frame(
+        14,
+        toolCallResult({
+          toolCallId: "tc-2",
+          content: "pub fn helper() {}",
+          metadata: { name: "read_file", ok: true },
+        }),
+      ),
       // turn_tool_phase_end
-      'id: 15\ndata: {"type":"CUSTOM","customType":"turn_tool_phase_end","data":{"phase":"tool_end"}}\n\n',
+      frame(15, turnToolPhaseEnd()),
       // 终答阶段
-      'id: 16\ndata: {"type":"CUSTOM","customType":"assistant_answer_phase"}\n\n',
-      `id: 17\ndata: ${answer}\n\n`,
-      'id: 18\ndata: {"type":"RUN_FINISHED"}\n\n',
+      frame(16, assistantAnswerPhase()),
+      frame(17, answer),
+      frame(18, json({ type: "RUN_FINISHED" })),
     ].join("");
 
     await installMockSse(page, sse);
@@ -123,19 +192,35 @@ test.describe("工具调用场景回归", () => {
   test("tool_call_error_shows_failure", async ({ page }) => {
     const answer = "文件读取失败，请检查路径是否正确。";
     const sse = [
-      'id: 1\ndata: {"type":"CUSTOM","customType":"assistant_answer_phase"}\n\n',
-      "id: 2\ndata: 我尝试读取文件。\n\n",
+      frame(1, assistantAnswerPhase()),
+      frame(2, delta("我尝试读取文件。")),
       // 工具调用
-      'id: 3\ndata: {"type":"TOOL_CALL_START","toolCallId":"tc-1","name":"read_file"}\ndata: {"type":"TOOL_CALL_ARGS","toolCallId":"tc-1","args":"{\\"path\\":\\"/nonexistent\\"}"}\ndata: {"type":"TOOL_CALL_END","toolCallId":"tc-1"}\n\n',
-      'id: 4\ndata: {"type":"CUSTOM","customType":"tool_running","data":{"running":true}}\n\n',
+      multiDataFrame(3, [
+        toolCallStart({ toolCallId: "tc-1", name: "read_file" }),
+        toolCallArgs({ toolCallId: "tc-1", args: '{"path":"/nonexistent"}' }),
+        toolCallEnd({ toolCallId: "tc-1" }),
+      ]),
+      frame(4, toolRunning(true)),
       // 工具失败结果
-      'id: 5\ndata: {"type":"TOOL_CALL_RESULT","toolCallId":"tc-1","content":"No such file or directory","metadata":{"name":"read_file","ok":false,"errorCode":"read_file_failed","summary":"文件不存在"}}\n\n',
+      frame(
+        5,
+        toolCallResult({
+          toolCallId: "tc-1",
+          content: "No such file or directory",
+          metadata: {
+            name: "read_file",
+            ok: false,
+            errorCode: "read_file_failed",
+            summary: "文件不存在",
+          },
+        }),
+      ),
       // turn_tool_phase_end
-      'id: 6\ndata: {"type":"CUSTOM","customType":"turn_tool_phase_end","data":{"phase":"tool_end"}}\n\n',
+      frame(6, turnToolPhaseEnd()),
       // 终答
-      'id: 7\ndata: {"type":"CUSTOM","customType":"assistant_answer_phase"}\n\n',
-      `id: 8\ndata: ${answer}\n\n`,
-      'id: 9\ndata: {"type":"RUN_FINISHED"}\n\n',
+      frame(7, assistantAnswerPhase()),
+      frame(8, answer),
+      frame(9, json({ type: "RUN_FINISHED" })),
     ].join("");
 
     await installMockSse(page, sse);
