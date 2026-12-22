@@ -10,7 +10,16 @@
  */
 import { test, expect } from "../fixtures/diagnostics";
 import { apiUrl, seedSession, sendMessage } from "../fixtures/helpers";
-import { frameSeq } from "../fixtures/sse";
+import {
+  assistantAnswerPhase,
+  frameSeq,
+  runFinished,
+  toolCallResult,
+  toolCallStart,
+  turnSegmentEnd,
+  turnSegmentStart,
+  turnToolPhaseEnd,
+} from "../fixtures/sse";
 
 const STREAM_DELAY_MS = 70;
 const CONV_ID = "e2e-late-commentary";
@@ -35,24 +44,17 @@ type PersistedSession = {
 function buildLateCommentarySse(): string[] {
   const next = frameSeq(1);
   return [
-    next(
-      JSON.stringify({
-        type: "CUSTOM",
-        customType: "assistant_answer_phase",
-      }),
-    ),
+    next(assistantAnswerPhase()),
     // 先工具：无旁白
     next(
-      JSON.stringify({
-        type: "TOOL_CALL_START",
+      toolCallStart({
         toolCallId: READ_TOOL_ID,
         name: "read_dir",
         summary: "列出目录",
       }),
     ),
     next(
-      JSON.stringify({
-        type: "TOOL_CALL_RESULT",
+      toolCallResult({
         toolCallId: READ_TOOL_ID,
         content: "empty",
         metadata: {
@@ -64,19 +66,14 @@ function buildLateCommentarySse(): string[] {
     ),
     // 为 create 开旁注段（正文尚未到达）
     next(
-      JSON.stringify({
-        type: "CUSTOM",
-        customType: "turn_segment_start",
-        data: {
-          segmentId: "seg-before-tc_create",
-          kind: "commentary",
-          beforeToolCallId: CREATE_TOOL_ID,
-        },
+      turnSegmentStart({
+        segmentId: "seg-before-tc_create",
+        kind: "commentary",
+        beforeToolCallId: CREATE_TOOL_ID,
       }),
     ),
     next(
-      JSON.stringify({
-        type: "TOOL_CALL_START",
+      toolCallStart({
         toolCallId: CREATE_TOOL_ID,
         name: "create_file",
         summary: "创建文件",
@@ -84,16 +81,9 @@ function buildLateCommentarySse(): string[] {
     ),
     // 晚到旁白：在 create 工具声明之后才到
     next(LATE_COMMENTARY),
+    next(turnSegmentEnd({ segmentId: "seg-before-tc_create" })),
     next(
-      JSON.stringify({
-        type: "CUSTOM",
-        customType: "turn_segment_end",
-        data: { segmentId: "seg-before-tc_create" },
-      }),
-    ),
-    next(
-      JSON.stringify({
-        type: "TOOL_CALL_RESULT",
+      toolCallResult({
         toolCallId: CREATE_TOOL_ID,
         content: "ok",
         metadata: {
@@ -103,28 +93,11 @@ function buildLateCommentarySse(): string[] {
         },
       }),
     ),
-    next(
-      JSON.stringify({
-        type: "CUSTOM",
-        customType: "turn_tool_phase_end",
-        data: { phase: "tool_end" },
-      }),
-    ),
-    next(
-      JSON.stringify({
-        type: "CUSTOM",
-        customType: "turn_segment_start",
-        data: { segmentId: "seg-final", kind: "answer" },
-      }),
-    ),
-    next(
-      JSON.stringify({
-        type: "CUSTOM",
-        customType: "assistant_answer_phase",
-      }),
-    ),
+    next(turnToolPhaseEnd()),
+    next(turnSegmentStart({ segmentId: "seg-final", kind: "answer" })),
+    next(assistantAnswerPhase()),
     next(FINAL_ANSWER),
-    next(JSON.stringify({ type: "RUN_FINISHED", threadId: "", runId: "1" })),
+    next(runFinished()),
   ];
 }
 

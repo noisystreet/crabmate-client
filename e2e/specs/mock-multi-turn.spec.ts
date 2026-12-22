@@ -12,6 +12,7 @@
 
 import { test, expect } from "../fixtures/diagnostics";
 import { seedSession, sendMessage } from "../fixtures/helpers";
+import { assistantAnswerPhase, frame, json } from "../fixtures/sse";
 
 test.describe("多轮对话回归", () => {
   test("two_turns_both_answers_visible", async ({ page }) => {
@@ -20,15 +21,15 @@ test.describe("多轮对话回归", () => {
     const turn2Answer = "src 目录下有 main.rs 和 lib.rs 两个源文件。";
 
     const sse1 = [
-      'id: 1\ndata: {"type":"CUSTOM","customType":"assistant_answer_phase"}\n\n',
+      frame(1, assistantAnswerPhase()),
       `id: 2\ndata: ${turn1Answer}\n\n`,
-      'id: 3\ndata: {"type":"RUN_FINISHED"}\n\n',
+      frame(3, json({ type: "RUN_FINISHED" })),
     ].join("");
 
     const sse2 = [
-      'id: 1\ndata: {"type":"CUSTOM","customType":"assistant_answer_phase"}\n\n',
+      frame(1, assistantAnswerPhase()),
       `id: 2\ndata: ${turn2Answer}\n\n`,
-      'id: 3\ndata: {"type":"RUN_FINISHED"}\n\n',
+      frame(3, json({ type: "RUN_FINISHED" })),
     ].join("");
 
     // 注册路由，根据调用次数返回不同的 SSE

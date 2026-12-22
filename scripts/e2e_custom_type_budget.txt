@@ -2,36 +2,3 @@
 # 只减不增：清掉一处就把对应数字改小（清零就删掉这条）；条目的数字大于实际也失败。
 # 帧要走 `e2e/fixtures/sse.ts` 的构造器（形状由 `e2e/specs/sse-fixture-shape.spec.ts` 核对）。
 # 判据见 scripts/e2e_custom_type_check.py。
-e2e/specs/mock-assistant-content-blank.spec.ts max=7
-e2e/specs/mock-commentary-no-duplicate.spec.ts max=7
-e2e/specs/mock-post-tool-thinking.spec.ts max=7
-e2e/specs/mock-ready-bubble-stability.spec.ts max=7
-e2e/specs/mock-fold-stays-folded-across-turns.spec.ts max=6
-e2e/specs/mock-last-round-thinking.spec.ts max=6
-e2e/specs/mock-late-commentary.spec.ts max=6
-e2e/specs/mock-overlay-timing.spec.ts max=6
-e2e/specs/mock-sse-control.spec.ts max=6
-e2e/specs/mock-thinking-bubble-drift.spec.ts max=6
-e2e/specs/mock-thinking-duplicate-bubble.spec.ts max=6
-e2e/specs/mock-v2-multi-turn-boundaries.spec.ts max=6
-e2e/specs/mock-empty-assistant-shell.spec.ts max=5
-e2e/specs/mock-scroll-behavior.spec.ts max=5
-e2e/specs/mock-tool-only-turn-no-empty-diagnostic.spec.ts max=5
-e2e/specs/mock-tui-stream-flicker.spec.ts max=5
-e2e/specs/mock-scroll-send.spec.ts max=3
-e2e/specs/mock-single-stream-rotation.spec.ts max=3
-e2e/specs/mock-stream-persist.spec.ts max=3
-e2e/specs/mock-tui-tool-process.spec.ts max=3
-e2e/specs/mock-multi-turn.spec.ts max=2
-e2e/specs/mock-statusbar-context.spec.ts max=2
-e2e/specs/mock-thinking-single-owner.spec.ts max=2
-e2e/specs/mock-tui-actions.spec.ts max=2
-e2e/specs/mock-visible-messages.spec.ts max=2
-e2e/specs/frame-channel-selection.spec.ts max=1
-e2e/specs/mock-keyboard-scroll.spec.ts max=1
-e2e/specs/mock-lane-switch.spec.ts max=1
-e2e/specs/mock-stream-switch-background.spec.ts max=1
-e2e/specs/mock-tui-stream-view.spec.ts max=1
-e2e/specs/mock-turn-layout.spec.ts max=1
-e2e/specs/mock-ui-layout.spec.ts max=1
-e2e/specs/raf-stall-repro.spec.ts max=1

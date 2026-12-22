@@ -16,6 +16,7 @@ import {
   installMockSse,
   installDelayedMockSse,
 } from "../fixtures/helpers";
+import { assistantAnswerPhase, frame } from "../fixtures/sse";
 
 /** 与前端 `STICKY_BOTTOM_THRESHOLD_PX` 对齐（留 4px 容差）。 */
 const FOLLOW_GAP_MAX_PX = 84;
@@ -96,9 +97,7 @@ async function seedScrollable(page: Page, sid: string, count: number) {
 
 /** 多段 delta 的帧序列（每帧一条，交给 delay 版 mock 逐帧喂）。 */
 function multiChunkFrames(count: number): string[] {
-  const frames = [
-    `data: {"type":"CUSTOM","customType":"assistant_answer_phase"}\n\n`,
-  ];
+  const frames = [frame(null, assistantAnswerPhase())];
   for (let i = 0; i < count; i += 1) {
     const n = String(i).padStart(2, "0");
     // 每帧都写得足够长：内容撑不满视口时根本没有可滚动距离，
@@ -116,7 +115,7 @@ test("已有消息的会话里发送新消息会滚到底", async ({ page }) => 
   await installMockSse(
     page,
     [
-      `id: 1\ndata: {"type":"CUSTOM","customType":"assistant_answer_phase"}\n\n`,
+      frame(1, assistantAnswerPhase()),
       `id: 2\ndata: Hello from E2E scroll test.\n\n`,
       `id: 3\ndata: {"type":"RUN_FINISHED"}\n\n`,
     ].join(""),
@@ -149,7 +148,7 @@ test("空会话发送首条消息也会滚到底", async ({ page }) => {
   await installMockSse(
     page,
     [
-      `id: 1\ndata: {"type":"CUSTOM","customType":"assistant_answer_phase"}\n\n`,
+      frame(1, assistantAnswerPhase()),
       `id: 2\ndata: First message reply.\n\n`,
       `id: 3\ndata: {"type":"RUN_FINISHED"}\n\n`,
     ].join(""),

@@ -4,6 +4,15 @@
  */
 import { test, expect } from "../fixtures/diagnostics";
 import { seedSession, sendMessage } from "../fixtures/helpers";
+import {
+  assistantAnswerPhase,
+  frame,
+  runFinished,
+  toolCallResult,
+  toolCallStart,
+  turnSegmentStart,
+  turnToolPhaseEnd,
+} from "../fixtures/sse";
 
 const STREAM_CHUNK_DELAY_MS = 350;
 const FIRST_READY_TEXT = "第一段已经完成。";
@@ -11,21 +20,41 @@ const SECOND_READY_TEXT = "第二段也已完成。";
 const FINAL_TEXT = "这是最终回答。";
 
 const SSE_CHUNKS = [
-  'id: 1\ndata: {"type":"CUSTOM","customType":"assistant_answer_phase"}\n\n',
+  frame(1, assistantAnswerPhase()),
   `id: 2\ndata: ${FIRST_READY_TEXT}\n\n`,
-  'id: 3\ndata: {"type":"TOOL_CALL_START","toolCallId":"t1","name":"list_tree","summary":"列出目录"}\n\n',
-  'id: 4\ndata: {"type":"TOOL_CALL_RESULT","toolCallId":"t1","content":"empty","metadata":{"name":"list_tree","ok":true,"summary":"列出目录"}}\n\n',
-  'id: 5\ndata: {"type":"CUSTOM","customType":"turn_tool_phase_end","data":{"phase":"tool_end"}}\n\n',
-  'id: 6\ndata: {"type":"CUSTOM","customType":"turn_segment_start","data":{"segmentId":"seg-2","kind":"answer"}}\n\n',
-  'id: 7\ndata: {"type":"CUSTOM","customType":"assistant_answer_phase"}\n\n',
+  frame(
+    3,
+    toolCallStart({ toolCallId: "t1", name: "list_tree", summary: "列出目录" }),
+  ),
+  frame(
+    4,
+    toolCallResult({
+      toolCallId: "t1",
+      content: "empty",
+      metadata: { name: "list_tree", ok: true, summary: "列出目录" },
+    }),
+  ),
+  frame(5, turnToolPhaseEnd()),
+  frame(6, turnSegmentStart({ segmentId: "seg-2", kind: "answer" })),
+  frame(7, assistantAnswerPhase()),
   `id: 8\ndata: ${SECOND_READY_TEXT}\n\n`,
-  'id: 9\ndata: {"type":"TOOL_CALL_START","toolCallId":"t2","name":"read_file","summary":"读取文件"}\n\n',
-  'id: 10\ndata: {"type":"TOOL_CALL_RESULT","toolCallId":"t2","content":"ok","metadata":{"name":"read_file","ok":true,"summary":"读取文件"}}\n\n',
-  'id: 11\ndata: {"type":"CUSTOM","customType":"turn_tool_phase_end","data":{"phase":"tool_end"}}\n\n',
-  'id: 12\ndata: {"type":"CUSTOM","customType":"turn_segment_start","data":{"segmentId":"seg-3","kind":"answer"}}\n\n',
-  'id: 13\ndata: {"type":"CUSTOM","customType":"assistant_answer_phase"}\n\n',
+  frame(
+    9,
+    toolCallStart({ toolCallId: "t2", name: "read_file", summary: "读取文件" }),
+  ),
+  frame(
+    10,
+    toolCallResult({
+      toolCallId: "t2",
+      content: "ok",
+      metadata: { name: "read_file", ok: true, summary: "读取文件" },
+    }),
+  ),
+  frame(11, turnToolPhaseEnd()),
+  frame(12, turnSegmentStart({ segmentId: "seg-3", kind: "answer" })),
+  frame(13, assistantAnswerPhase()),
   `id: 14\ndata: ${FINAL_TEXT}\n\n`,
-  'id: 15\ndata: {"type":"RUN_FINISHED","threadId":"","runId":"1"}\n\n',
+  frame(15, runFinished()),
 ];
 
 type ReadyBubbleViolation = {

@@ -10,6 +10,7 @@
 
 import { test, expect } from "../fixtures/diagnostics";
 import { seedSession, sendMessage, installMockSse } from "../fixtures/helpers";
+import { assistantAnswerPhase, frame } from "../fixtures/sse";
 
 test("核心布局区域存在且侧栏默认收起", async ({ page }) => {
   await seedSession(page, "s_layout");
@@ -35,7 +36,7 @@ test("发送消息后渲染聊天回合", async ({ page }) => {
   await installMockSse(
     page,
     [
-      `id: 1\ndata: {"type":"CUSTOM","customType":"assistant_answer_phase"}\n\n`,
+      frame(1, assistantAnswerPhase()),
       `id: 2\ndata: 布局测试回复\n\n`,
       `id: 3\ndata: {"type":"RUN_FINISHED"}\n\n`,
     ].join(""),

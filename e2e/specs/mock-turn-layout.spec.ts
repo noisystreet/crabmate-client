@@ -15,6 +15,7 @@ import {
   sendMessage,
   installMockSse,
 } from "../fixtures/helpers";
+import { assistantAnswerPhase, frame } from "../fixtures/sse";
 
 /** 与前端 `STICKY_BOTTOM_THRESHOLD_PX` 对齐（留 4px 容差）。 */
 const FOLLOW_GAP_MAX_PX = 84;
@@ -48,7 +49,7 @@ test("无工具问答在流结束后终答可见并保持贴底", async ({ page 
   await installMockSse(
     page,
     [
-      `id: 1\ndata: {"type":"CUSTOM","customType":"assistant_answer_phase"}\n\n`,
+      frame(1, assistantAnswerPhase()),
       `id: 2\ndata: 这是一个无工具问答的测试回复，用于验证终答在流结束后可见。\n\n`,
       `id: 3\ndata: {"type":"RUN_FINISHED"}\n\n`,
     ].join(""),

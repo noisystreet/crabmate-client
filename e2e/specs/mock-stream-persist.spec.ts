@@ -21,6 +21,7 @@ import {
   seedSession,
   sendMessage,
 } from "../fixtures/helpers";
+import { assistantAnswerPhase, frame } from "../fixtures/sse";
 
 const SESSIONS_PATH = "/user-data/workspaces/current/sessions";
 /** 帧间隔取前端 `PERSIST_SESSIONS_DEBOUNCE_MS`（400ms）的 1.75 倍：
@@ -135,9 +136,7 @@ async function persistedMessages(page: Page, sid: string) {
 
 /** N 段正文 delta + 终答结束的帧序列（每帧一条，交给 delay 版 mock 逐帧喂）。 */
 function multiChunkFrames(): string[] {
-  const frames = [
-    `data: {"type":"CUSTOM","customType":"assistant_answer_phase"}\n\n`,
-  ];
+  const frames = [frame(null, assistantAnswerPhase())];
   for (let i = 0; i < DELTA_COUNT; i += 1) {
     const n = String(i).padStart(2, "0");
     frames.push(`data: PERSIST-GATE-LINE-${n} 填充文字撑高度\n\n`);
@@ -203,7 +202,7 @@ test("出错收尾仍落盘（终态结构落盘兜底）", async ({ page }) => 
   await installMockSse(
     page,
     [
-      `id: 1\ndata: {"type":"CUSTOM","customType":"assistant_answer_phase"}\n\n`,
+      frame(1, assistantAnswerPhase()),
       `id: 2\ndata: PERSIST-ERR-LINE 文本\n\n`,
       `id: 3\ndata: {"type":"RUN_ERROR","error":{"message":"e2e intentional failure","code":"E2E_STREAM_FAIL"}}\n\n`,
     ].join(""),
@@ -236,9 +235,7 @@ test("用户中止仍落盘（中止前的正文进桶）", async ({ page }) => 
   // `persist_chat_sessions_at_stream_end`，靠 `user_abort.rs` 的
   // `flush_stream_overlay_for_message` + 收口写回 `sessions` → 结构落盘；
   // 断言「已流出的正文 + 收口标记」都进了桶，而不只是空壳。
-  const frames = [
-    `data: {"type":"CUSTOM","customType":"assistant_answer_phase"}\n\n`,
-  ];
+  const frames = [frame(null, assistantAnswerPhase())];
   for (let i = 0; i < 20; i += 1) {
     const n = String(i).padStart(2, "0");
     frames.push(`data: ABORT-GATE-LINE-${n} 中止前的正文\n\n`);

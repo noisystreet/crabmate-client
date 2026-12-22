@@ -20,6 +20,7 @@ import {
   resolveWebApiBearerToken,
   sendMessage,
 } from "../fixtures/helpers";
+import { assistantAnswerPhase, delta, frame, json } from "../fixtures/sse";
 
 const SID_A = "s_e2e_bg_stream_a";
 const SID_B = "s_e2e_bg_stream_b";
@@ -201,11 +202,11 @@ function streamRequests(page: Page) {
 
 test("流式进行中切换会话不丢流且不错写 conversation_id", async ({ page }) => {
   const sseEvents = [
-    'id: 1\ndata: {"type":"CUSTOM","customType":"assistant_answer_phase"}\n\n',
-    "id: 2\ndata: 第一段\n\n",
-    "id: 3\ndata: 第二段\n\n",
+    frame(1, assistantAnswerPhase()),
+    frame(2, delta("第一段")),
+    frame(3, delta("第二段")),
     `id: 4\ndata: ${ANSWER}\n\n`,
-    'id: 5\ndata: {"type":"RUN_FINISHED"}\n\n',
+    frame(5, json({ type: "RUN_FINISHED" })),
   ];
 
   await seedTwoSessions(page);

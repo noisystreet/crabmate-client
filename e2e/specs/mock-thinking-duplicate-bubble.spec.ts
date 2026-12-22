@@ -19,7 +19,15 @@ import {
   seedSession,
   sendMessage,
 } from "../fixtures/helpers";
-import { frame } from "../fixtures/sse";
+import {
+  assistantAnswerPhase,
+  frame,
+  reasoning,
+  runFinished,
+  toolCallResult,
+  toolCallStart,
+  turnToolPhaseEnd,
+} from "../fixtures/sse";
 
 const STREAM_DELAY_MS = 120;
 const THINK_1 = "第一轮：我先看看工作区里装了哪些技能，";
@@ -42,15 +50,13 @@ interface DupSample {
 
 /** 单轮：思考 → answer_phase → 旁白 → 工具 → 终答。 */
 function singleRoundSse(): string[] {
-  const r = (type: Record<string, unknown>) => JSON.stringify(type);
   return [
-    frame(1, r({ type: "REASONING_MESSAGE_CONTENT", delta: THINK_1 })),
-    frame(2, r({ type: "CUSTOM", customType: "assistant_answer_phase" })),
+    frame(1, reasoning(THINK_1)),
+    frame(2, assistantAnswerPhase()),
     frame(3, COMMENTARY),
     frame(
       4,
-      r({
-        type: "TOOL_CALL_START",
+      toolCallStart({
         toolCallId: TOOL_CALL_ID,
         name: TOOL_NAME,
         summary: TOOL_SUMMARY,
@@ -58,38 +64,28 @@ function singleRoundSse(): string[] {
     ),
     frame(
       5,
-      r({
-        type: "TOOL_CALL_RESULT",
+      toolCallResult({
         toolCallId: TOOL_CALL_ID,
         content: "错误：未设置工作区。",
         metadata: { name: TOOL_NAME, ok: false, summary: TOOL_SUMMARY },
       }),
     ),
-    frame(
-      6,
-      r({
-        type: "CUSTOM",
-        customType: "turn_tool_phase_end",
-        data: { phase: "tool_end" },
-      }),
-    ),
-    frame(7, r({ type: "CUSTOM", customType: "assistant_answer_phase" })),
+    frame(6, turnToolPhaseEnd()),
+    frame(7, assistantAnswerPhase()),
     frame(8, FINAL_ANSWER),
-    frame(9, r({ type: "RUN_FINISHED", threadId: "", runId: "1" })),
+    frame(9, runFinished()),
   ];
 }
 
 /** 两轮：工具前思考 → 工具 → **工具后再思考** → 终答（用户说的「前后各有一条」）。 */
 function twoRoundSse(): string[] {
-  const r = (type: Record<string, unknown>) => JSON.stringify(type);
   return [
-    frame(1, r({ type: "REASONING_MESSAGE_CONTENT", delta: THINK_1 })),
-    frame(2, r({ type: "CUSTOM", customType: "assistant_answer_phase" })),
+    frame(1, reasoning(THINK_1)),
+    frame(2, assistantAnswerPhase()),
     frame(3, COMMENTARY),
     frame(
       4,
-      r({
-        type: "TOOL_CALL_START",
+      toolCallStart({
         toolCallId: TOOL_CALL_ID,
         name: TOOL_NAME,
         summary: TOOL_SUMMARY,
@@ -97,25 +93,17 @@ function twoRoundSse(): string[] {
     ),
     frame(
       5,
-      r({
-        type: "TOOL_CALL_RESULT",
+      toolCallResult({
         toolCallId: TOOL_CALL_ID,
         content: "错误：未设置工作区。",
         metadata: { name: TOOL_NAME, ok: false, summary: TOOL_SUMMARY },
       }),
     ),
-    frame(
-      6,
-      r({
-        type: "CUSTOM",
-        customType: "turn_tool_phase_end",
-        data: { phase: "tool_end" },
-      }),
-    ),
-    frame(7, r({ type: "REASONING_MESSAGE_CONTENT", delta: THINK_2 })),
-    frame(8, r({ type: "CUSTOM", customType: "assistant_answer_phase" })),
+    frame(6, turnToolPhaseEnd()),
+    frame(7, reasoning(THINK_2)),
+    frame(8, assistantAnswerPhase()),
     frame(9, FINAL_ANSWER),
-    frame(10, r({ type: "RUN_FINISHED", threadId: "", runId: "1" })),
+    frame(10, runFinished()),
   ];
 }
 

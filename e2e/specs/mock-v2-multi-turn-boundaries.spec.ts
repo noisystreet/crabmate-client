@@ -6,6 +6,14 @@ import {
   seedSession,
   sendMessage,
 } from "../fixtures/helpers";
+import {
+  assistantAnswerPhase,
+  frame,
+  json,
+  turnSegmentEnd,
+  turnSegmentStart,
+  turnToolPhaseEnd,
+} from "../fixtures/sse";
 
 type PersistedMessage = {
   id: string;
@@ -27,24 +35,31 @@ function toolTurnSse(
   answer: string,
 ): string {
   return [
-    'id: 1\ndata: {"type":"CUSTOM","customType":"assistant_answer_phase"}\n\n',
-    `id: 2\ndata: {"type":"CUSTOM","customType":"turn_segment_start","data":{"segmentId":"seg-before-${toolCallId}","kind":"commentary","beforeToolCallId":"${toolCallId}"}}\n\n`,
+    frame(1, assistantAnswerPhase()),
+    frame(
+      2,
+      turnSegmentStart({
+        segmentId: `seg-before-${toolCallId}`,
+        kind: "commentary",
+        beforeToolCallId: toolCallId,
+      }),
+    ),
     `id: 3\ndata: ${commentary}\n\n`,
-    `id: 4\ndata: {"type":"CUSTOM","customType":"turn_segment_end","data":{"segmentId":"seg-before-${toolCallId}"}}\n\n`,
+    frame(4, turnSegmentEnd({ segmentId: `seg-before-${toolCallId}` })),
     `id: 5\ndata: {"type":"TOOL_CALL_START","toolCallId":"${toolCallId}","name":"read_file","summary":"读取文件"}\n\n`,
     `id: 6\ndata: {"type":"TOOL_CALL_RESULT","toolCallId":"${toolCallId}","content":"ok","metadata":{"name":"read_file","ok":true,"summary":"读取成功"}}\n\n`,
-    'id: 7\ndata: {"type":"CUSTOM","customType":"turn_tool_phase_end","data":{"phase":"tool_end"}}\n\n',
-    'id: 8\ndata: {"type":"CUSTOM","customType":"assistant_answer_phase"}\n\n',
+    frame(7, turnToolPhaseEnd()),
+    frame(8, assistantAnswerPhase()),
     `id: 9\ndata: ${answer}\n\n`,
-    'id: 10\ndata: {"type":"RUN_FINISHED"}\n\n',
+    frame(10, json({ type: "RUN_FINISHED" })),
   ].join("");
 }
 
 function answerOnlySse(answer: string): string {
   return [
-    'id: 1\ndata: {"type":"CUSTOM","customType":"assistant_answer_phase"}\n\n',
+    frame(1, assistantAnswerPhase()),
     `id: 2\ndata: ${answer}\n\n`,
-    'id: 3\ndata: {"type":"RUN_FINISHED"}\n\n',
+    frame(3, json({ type: "RUN_FINISHED" })),
   ].join("");
 }
 

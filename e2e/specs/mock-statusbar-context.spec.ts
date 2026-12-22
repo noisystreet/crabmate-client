@@ -29,7 +29,13 @@ import {
   seedSession,
   sendMessage,
 } from "../fixtures/helpers";
-import { numbered, sseBody } from "../fixtures/sse";
+import {
+  assistantAnswerPhase,
+  json,
+  numbered,
+  sseBody,
+  timelineLog,
+} from "../fixtures/sse";
 
 const CONTEXT_CHIP_SELECTOR = '[data-testid="status-bar"] .status-chip-context';
 /** 主读数：整数占比（如 `62%`）；估算基线带 `~`，上限未知时改为 tokens 文本。 */
@@ -94,20 +100,14 @@ function sseBodyForTurn(t: TurnTokens): string {
     runId: "1",
     tiktokenPromptTokens: tiktokenObject(t),
   };
-  const frames: string[] = [
-    '{"type":"CUSTOM","customType":"assistant_answer_phase"}',
-  ];
+  const frames: string[] = [assistantAnswerPhase()];
   if (t.trimAfterTokens !== undefined) {
     // 与真实服务端同形：`kind=context_trim`，`detail` 为 JSON 字符串（after_tokens 供水位回落）。
     frames.push(
-      JSON.stringify({
-        type: "CUSTOM",
-        customType: "timeline_log",
-        data: {
-          kind: "context_trim",
-          title: "已裁剪历史",
-          detail: JSON.stringify({ after_tokens: t.trimAfterTokens }),
-        },
+      timelineLog({
+        kind: "context_trim",
+        title: "已裁剪历史",
+        detail: json({ after_tokens: t.trimAfterTokens }),
       }),
     );
   }

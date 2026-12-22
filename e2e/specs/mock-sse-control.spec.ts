@@ -12,6 +12,12 @@
 import { test, expect } from "../fixtures/diagnostics";
 import type { Page } from "@playwright/test";
 import { seedSession, sendMessage } from "../fixtures/helpers";
+import {
+  assistantAnswerPhase,
+  clarificationQuestionnaire,
+  commandApproval,
+  frame,
+} from "../fixtures/sse";
 
 /** 审批会话 id：审批弹窗靠响应头拿到它才能把裁决发回去。 */
 const APPROVAL_SESSION_ID = "mock-appr-session-001";
@@ -49,12 +55,7 @@ async function stubApprovalReply(page: Page) {
 
 /** 一条 `command_approval` 帧（V2：CUSTOM + customType，data 为 camelCase）。 */
 function approvalFrame(id: number, command: string, args: string): string {
-  const data = JSON.stringify({
-    command,
-    args,
-    allowlistKey: command,
-  });
-  return `id: ${id}\ndata: {"type":"CUSTOM","customType":"command_approval","data":${data}}\n\n`;
+  return frame(id, commandApproval({ command, args, allowlistKey: command }));
 }
 
 test("流错误在聊天列显示失败提示", async ({ page }) => {
@@ -62,7 +63,7 @@ test("流错误在聊天列显示失败提示", async ({ page }) => {
 
   await installSequenceSse(page, [
     [
-      `id: 1\ndata: {"type":"CUSTOM","customType":"assistant_answer_phase"}\n\n`,
+      frame(1, assistantAnswerPhase()),
       `id: 2\ndata: 开始执行。\n\n`,
       `id: 3\ndata: {"type":"RUN_ERROR","error":{"message":"e2e intentional failure","code":"E2E_STREAM_FAIL"}}\n\n`,
     ].join(""),
@@ -82,7 +83,7 @@ test("命令审批弹窗显示命令预览，拒绝后关闭", async ({ page }) 
 
   await installSequenceSse(page, [
     [
-      `id: 1\ndata: {"type":"CUSTOM","customType":"assistant_answer_phase"}\n\n`,
+      frame(1, assistantAnswerPhase()),
       `id: 2\ndata: e2e approval ping.\n\n`,
       approvalFrame(3, "git", "status"),
       `id: 4\ndata: {"type":"RUN_FINISHED"}\n\n`,
@@ -107,7 +108,7 @@ test("拒绝审批只关弹窗，不出现失败横幅", async ({ page }) => {
 
   await installSequenceSse(page, [
     [
-      `id: 1\ndata: {"type":"CUSTOM","customType":"assistant_answer_phase"}\n\n`,
+      frame(1, assistantAnswerPhase()),
       `id: 2\ndata: e2e approve.\n\n`,
       approvalFrame(3, "true", ""),
       `id: 4\ndata: {"type":"RUN_FINISHED"}\n\n`,
@@ -123,21 +124,21 @@ test("拒绝审批只关弹窗，不出现失败横幅", async ({ page }) => {
 test("澄清问卷提交后触发第二轮流并收起面板", async ({ page }) => {
   await seedSession(page, "s_e2e_clarify");
 
-  const questionnaire = JSON.stringify({
+  const questionnaire = {
     questionnaireId: "e2e-q1",
     intro: "E2E please clarify",
     questions: [{ id: "scope", label: "Scope?", required: true }],
-  });
+  };
 
   await installSequenceSse(page, [
     // 第一轮：只发问卷
     [
-      `id: 1\ndata: {"type":"CUSTOM","customType":"clarification_questionnaire","data":${questionnaire}}\n\n`,
+      frame(1, clarificationQuestionnaire(questionnaire)),
       `id: 2\ndata: {"type":"RUN_FINISHED"}\n\n`,
     ].join(""),
     // 第二轮：提交答案后的正文
     [
-      `id: 1\ndata: {"type":"CUSTOM","customType":"assistant_answer_phase"}\n\n`,
+      frame(1, assistantAnswerPhase()),
       `id: 2\ndata: E2E after clarify.\n\n`,
       `id: 3\ndata: {"type":"RUN_FINISHED"}\n\n`,
     ].join(""),

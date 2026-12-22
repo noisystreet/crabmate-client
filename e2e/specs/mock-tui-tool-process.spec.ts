@@ -1,5 +1,13 @@
 import { test, expect } from "../fixtures/diagnostics";
 import { installMockSse, seedSession, sendMessage } from "../fixtures/helpers";
+import {
+  assistantAnswerPhase,
+  delta,
+  frame,
+  json,
+  toolCallStart,
+  toolRunning,
+} from "../fixtures/sse";
 
 const SID = "e2e-tui-tool-process";
 
@@ -7,22 +15,29 @@ test("终端流工具过程：一行摘要 + 可展开详情", async ({ page }) 
   const postToolAnswer = "已读取文件内容。";
   const toolOutput = 'fn main() {\n    println!("Hello");\n}';
   const sse = [
-    'id: 1\ndata: {"type":"CUSTOM","customType":"assistant_answer_phase"}\n\n',
-    "id: 2\ndata: 我来读取文件。\n\n",
-    'id: 3\ndata: {"type":"TOOL_CALL_START","toolCallId":"tc-tui-1","name":"read_file","summary":"读取成功"}\n\n',
-    'id: 4\ndata: {"type":"CUSTOM","customType":"tool_running","data":{"running":true}}\n\n',
+    frame(1, assistantAnswerPhase()),
+    frame(2, delta("我来读取文件。")),
+    frame(
+      3,
+      toolCallStart({
+        toolCallId: "tc-tui-1",
+        name: "read_file",
+        summary: "读取成功",
+      }),
+    ),
+    frame(4, toolRunning(true)),
     `id: 5\ndata: ${JSON.stringify({
       type: "TOOL_CALL_RESULT",
       toolCallId: "tc-tui-1",
       content: toolOutput,
       metadata: { name: "read_file", ok: true, summary: "读取成功" },
     })}\n\n`,
-    'id: 6\ndata: {"type":"CUSTOM","customType":"assistant_answer_phase"}\n\n',
+    frame(6, assistantAnswerPhase()),
     `id: 7\ndata: ${JSON.stringify({
       type: "TEXT_MESSAGE_CONTENT",
       delta: postToolAnswer,
     })}\n\n`,
-    'id: 8\ndata: {"type":"RUN_FINISHED"}\n\n',
+    frame(8, json({ type: "RUN_FINISHED" })),
   ].join("");
 
   await installMockSse(page, sse);

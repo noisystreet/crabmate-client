@@ -18,7 +18,15 @@
  */
 import { test, expect } from "../fixtures/diagnostics";
 import { seedSession, sendMessage } from "../fixtures/helpers";
-import { frameSeq } from "../fixtures/sse";
+import {
+  assistantAnswerPhase,
+  frameSeq,
+  parsingToolCalls,
+  runFinished,
+  turnSegmentEnd,
+  turnSegmentStart,
+  turnToolPhaseEnd,
+} from "../fixtures/sse";
 
 const STREAM_DELAY_MS = 120;
 const CONV_ID = "e2e-thinking-bubble-drift";
@@ -51,27 +59,10 @@ function buildReasoningThenToolSse(): string[] {
       }),
     ),
     // ② 正文相开始 + 工具前旁白
-    next(
-      JSON.stringify({
-        type: "CUSTOM",
-        customType: "assistant_answer_phase",
-      }),
-    ),
+    next(assistantAnswerPhase()),
     next(COMMENTARY),
-    next(
-      JSON.stringify({
-        type: "CUSTOM",
-        customType: "turn_segment_end",
-        data: { segmentId: "seg-before-skill" },
-      }),
-    ),
-    next(
-      JSON.stringify({
-        type: "CUSTOM",
-        customType: "parsing_tool_calls",
-        data: { parsing: true },
-      }),
-    ),
+    next(turnSegmentEnd({ segmentId: "seg-before-skill" })),
+    next(parsingToolCalls(true)),
     next(
       JSON.stringify({
         type: "TOOL_CALL_START",
@@ -88,28 +79,11 @@ function buildReasoningThenToolSse(): string[] {
         metadata: { name: TOOL_NAME, ok: false, summary: TOOL_SUMMARY },
       }),
     ),
-    next(
-      JSON.stringify({
-        type: "CUSTOM",
-        customType: "turn_tool_phase_end",
-        data: { phase: "tool_end" },
-      }),
-    ),
-    next(
-      JSON.stringify({
-        type: "CUSTOM",
-        customType: "turn_segment_start",
-        data: { segmentId: "seg-final", kind: "answer" },
-      }),
-    ),
-    next(
-      JSON.stringify({
-        type: "CUSTOM",
-        customType: "assistant_answer_phase",
-      }),
-    ),
+    next(turnToolPhaseEnd()),
+    next(turnSegmentStart({ segmentId: "seg-final", kind: "answer" })),
+    next(assistantAnswerPhase()),
     next(FINAL_ANSWER),
-    next(JSON.stringify({ type: "RUN_FINISHED", threadId: "", runId: "1" })),
+    next(runFinished()),
   ];
 }
 

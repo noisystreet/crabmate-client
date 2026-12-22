@@ -14,6 +14,13 @@
 
 import { test, expect } from "../fixtures/diagnostics";
 import { seedSession, sendMessage, installMockSse } from "../fixtures/helpers";
+import {
+  assistantAnswerPhase,
+  delta,
+  frame,
+  json,
+  timelineLog,
+} from "../fixtures/sse";
 
 const SID = "s_e2e_mock_overlay";
 
@@ -26,15 +33,22 @@ test.describe("overlay 消费时序回归", () => {
   }) => {
     const sse = [
       // AG-UI: 正文相开始
-      'id: 1\ndata: {"type":"CUSTOM","customType":"assistant_answer_phase"}\n\n',
+      frame(1, assistantAnswerPhase()),
       // 纯文本 delta
-      "id: 2\ndata: 我具备以下技能：文件读写、代码分析、命令执行与调试。\n\n",
+      frame(2, delta("我具备以下技能：文件读写、代码分析、命令执行与调试。")),
       // AG-UI: timeline_log final_response
-      'id: 3\ndata: {"type":"CUSTOM","customType":"timeline_log","data":{"kind":"","title":"final_response","detail":"我具备以下技能：文件读写、代码分析、命令执行与调试。"}}\n\n',
+      frame(
+        3,
+        timelineLog({
+          kind: "",
+          title: "final_response",
+          detail: "我具备以下技能：文件读写、代码分析、命令执行与调试。",
+        }),
+      ),
       // AG-UI: 第二次 assistant_answer_phase（触发 PendingFollowup）
-      'id: 4\ndata: {"type":"CUSTOM","customType":"assistant_answer_phase"}\n\n',
+      frame(4, assistantAnswerPhase()),
       // AG-UI: 流结束 → on_done 处理
-      'id: 5\ndata: {"type":"RUN_FINISHED"}\n\n',
+      frame(5, json({ type: "RUN_FINISHED" })),
     ].join("");
 
     await installMockSse(page, sse);
@@ -63,11 +77,11 @@ test.describe("overlay 消费时序回归", () => {
       "以上功能均已通过 E2E 验证，确认终答气泡在无工具场景下正确显示完整内容。";
 
     const sse = [
-      'id: 1\ndata: {"type":"CUSTOM","customType":"assistant_answer_phase"}\n\n',
+      frame(1, assistantAnswerPhase()),
       `id: 2\ndata: ${answerHead}\n\n`,
       `id: 3\ndata: ${answerBody}\n\n`,
       `id: 4\ndata: ${answerTail}\n\n`,
-      'id: 5\ndata: {"type":"RUN_FINISHED"}\n\n',
+      frame(5, json({ type: "RUN_FINISHED" })),
     ].join("");
 
     await installMockSse(page, sse);
@@ -105,12 +119,12 @@ test.describe("overlay 消费时序回归", () => {
   }) => {
     const sse = [
       // 第一轮 text message
-      'id: 1\ndata: {"type":"CUSTOM","customType":"assistant_answer_phase"}\n\n',
-      "id: 2\ndata: 文件读写功能已就绪。\n\n",
+      frame(1, assistantAnswerPhase()),
+      frame(2, delta("文件读写功能已就绪。")),
       // 第二轮 answer_phase（触发 PendingFollowup），无 delta →
       // followup_pending 保留到 on_done 中处理
-      'id: 3\ndata: {"type":"CUSTOM","customType":"assistant_answer_phase"}\n\n',
-      'id: 4\ndata: {"type":"RUN_FINISHED"}\n\n',
+      frame(3, assistantAnswerPhase()),
+      frame(4, json({ type: "RUN_FINISHED" })),
     ].join("");
 
     await installMockSse(page, sse);

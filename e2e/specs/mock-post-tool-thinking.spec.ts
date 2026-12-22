@@ -24,7 +24,15 @@
  */
 import { test, expect } from "../fixtures/diagnostics";
 import { seedSession, sendMessage } from "../fixtures/helpers";
-import { frameSeq } from "../fixtures/sse";
+import {
+  assistantAnswerPhase,
+  frameSeq,
+  parsingToolCalls,
+  runFinished,
+  turnSegmentEnd,
+  turnSegmentStart,
+  turnToolPhaseEnd,
+} from "../fixtures/sse";
 
 const STREAM_DELAY_MS = 120;
 const CONV_ID = "e2e-post-tool-thinking";
@@ -52,22 +60,11 @@ function buildPostToolReasoningSse(): string[] {
       }),
     ),
     // ② 首段正文前：进入正文相
-    next(
-      JSON.stringify({
-        type: "CUSTOM",
-        customType: "assistant_answer_phase",
-      }),
-    ),
+    next(assistantAnswerPhase()),
     // ③ 工具前旁白
     next(COMMENTARY),
     // ④ 解析工具调用
-    next(
-      JSON.stringify({
-        type: "CUSTOM",
-        customType: "parsing_tool_calls",
-        data: { parsing: true },
-      }),
-    ),
+    next(parsingToolCalls(true)),
     // ⑤ 工具调用声明
     next(
       JSON.stringify({
@@ -87,36 +84,13 @@ function buildPostToolReasoningSse(): string[] {
       }),
     ),
     // ⑦ 工具批结束
-    next(
-      JSON.stringify({
-        type: "CUSTOM",
-        customType: "turn_tool_phase_end",
-        data: { phase: "tool_end" },
-      }),
-    ),
+    next(turnToolPhaseEnd()),
     // ⑧ 上一段结束
-    next(
-      JSON.stringify({
-        type: "CUSTOM",
-        customType: "turn_segment_end",
-        data: { segmentId: "seg-model-round-1" },
-      }),
-    ),
+    next(turnSegmentEnd({ segmentId: "seg-model-round-1" })),
     // ⑨ 新一轮 answer 段开始（outer loop 非首轮）
-    next(
-      JSON.stringify({
-        type: "CUSTOM",
-        customType: "turn_segment_start",
-        data: { segmentId: "seg-model-round-2", kind: "answer" },
-      }),
-    ),
+    next(turnSegmentStart({ segmentId: "seg-model-round-2", kind: "answer" })),
     // ⑩ outer loop 非首轮：模型调用前发 answer_phase
-    next(
-      JSON.stringify({
-        type: "CUSTOM",
-        customType: "assistant_answer_phase",
-      }),
-    ),
+    next(assistantAnswerPhase()),
     // ⑪ 工具后第二段 reasoning ← 本用例的 bug 触发点
     next(
       JSON.stringify({
@@ -126,15 +100,10 @@ function buildPostToolReasoningSse(): string[] {
       }),
     ),
     // ⑫ 本轮首段正文前：再发一次 answer_phase
-    next(
-      JSON.stringify({
-        type: "CUSTOM",
-        customType: "assistant_answer_phase",
-      }),
-    ),
+    next(assistantAnswerPhase()),
     // ⑬ 终答
     next(FINAL_ANSWER),
-    next(JSON.stringify({ type: "RUN_FINISHED", threadId: "", runId: "1" })),
+    next(runFinished()),
   ];
 }
 

@@ -25,6 +25,21 @@ import {
   seedSession,
   sendMessage,
 } from "../fixtures/helpers";
+import {
+  assistantAnswerPhase,
+  delta,
+  frame,
+  json,
+  multiDataFrame,
+  toolCallArgs,
+  toolCallEnd,
+  toolCallResult,
+  toolCallStart,
+  toolRunning,
+  turnSegmentEnd,
+  turnSegmentStart,
+  turnToolPhaseEnd,
+} from "../fixtures/sse";
 
 const SID = "e2e-fold-across-turns";
 
@@ -43,17 +58,35 @@ function toolRow(id: string, name: string, body: string) {
 
 /** 新一轮（带一个工具调用）的 SSE 事件，逐条延迟推送以留出流式窗口。 */
 const NEXT_TURN_EVENTS = [
-  'id: 1\ndata: {"type":"CUSTOM","customType":"assistant_answer_phase"}\n\n',
-  'id: 2\ndata: {"type":"CUSTOM","customType":"turn_segment_start","data":{"segmentId":"seg-before-tc-9","kind":"commentary","beforeToolCallId":"tc-9"}}\n\n',
-  "id: 3\ndata: 再读一个文件。\n\n",
-  'id: 4\ndata: {"type":"CUSTOM","customType":"turn_segment_end","data":{"segmentId":"seg-before-tc-9"}}\n\n',
-  'id: 5\ndata: {"type":"TOOL_CALL_START","toolCallId":"tc-9","name":"read_file"}\ndata: {"type":"TOOL_CALL_ARGS","toolCallId":"tc-9"}\ndata: {"type":"TOOL_CALL_END","toolCallId":"tc-9"}\n\n',
-  'id: 6\ndata: {"type":"CUSTOM","customType":"tool_running","data":{"running":true}}\n\n',
-  'id: 7\ndata: {"type":"TOOL_CALL_RESULT","toolCallId":"tc-9","content":"第三份结果正文","metadata":{"name":"read_file","ok":true}}\n\n',
-  'id: 8\ndata: {"type":"CUSTOM","customType":"turn_tool_phase_end","data":{"phase":"tool_end"}}\n\n',
-  'id: 9\ndata: {"type":"CUSTOM","customType":"assistant_answer_phase"}\n\n',
-  "id: 10\ndata: 第二轮答案。\n\n",
-  'id: 11\ndata: {"type":"RUN_FINISHED"}\n\n',
+  frame(1, assistantAnswerPhase()),
+  frame(
+    2,
+    turnSegmentStart({
+      segmentId: "seg-before-tc-9",
+      kind: "commentary",
+      beforeToolCallId: "tc-9",
+    }),
+  ),
+  frame(3, delta("再读一个文件。")),
+  frame(4, turnSegmentEnd({ segmentId: "seg-before-tc-9" })),
+  multiDataFrame(5, [
+    toolCallStart({ toolCallId: "tc-9", name: "read_file" }),
+    toolCallArgs({ toolCallId: "tc-9" }),
+    toolCallEnd({ toolCallId: "tc-9" }),
+  ]),
+  frame(6, toolRunning(true)),
+  frame(
+    7,
+    toolCallResult({
+      toolCallId: "tc-9",
+      content: "第三份结果正文",
+      metadata: { name: "read_file", ok: true },
+    }),
+  ),
+  frame(8, turnToolPhaseEnd()),
+  frame(9, assistantAnswerPhase()),
+  frame(10, delta("第二轮答案。")),
+  frame(11, json({ type: "RUN_FINISHED" })),
 ];
 
 test("折叠过的过程段在发新一轮（带工具调用）期间不得自己展开", async ({

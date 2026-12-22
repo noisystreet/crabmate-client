@@ -5,6 +5,7 @@ import {
   seedSession,
   sendMessage,
 } from "../fixtures/helpers";
+import { assistantAnswerPhase, frame, json } from "../fixtures/sse";
 const SID = "e2e-tui-actions";
 
 /**
@@ -75,12 +76,9 @@ test("终端流：右键菜单含复制/再生/分支并可复制助手正文", 
   await installDelayedMockSse(
     page,
     [
-      'id: 1\ndata: {"type":"CUSTOM","customType":"assistant_answer_phase"}\n\n',
-      `id: 2\ndata: ${JSON.stringify({
-        type: "TEXT_MESSAGE_CONTENT",
-        delta: "可复制正文",
-      })}\n\n`,
-      'id: 3\ndata: {"type":"RUN_FINISHED"}\n\n',
+      frame(1, assistantAnswerPhase()),
+      `id: 2\ndata: ${json({ type: "TEXT_MESSAGE_CONTENT", delta: "可复制正文" })}\n\n`,
+      frame(3, json({ type: "RUN_FINISHED" })),
     ],
     120,
   );
@@ -175,12 +173,9 @@ test("终端流：失败助手右键菜单可点重试", async ({ page }) => {
     }
     streamHits += 1;
     const sse = [
-      'id: 1\ndata: {"type":"CUSTOM","customType":"assistant_answer_phase"}\n\n',
-      `id: 2\ndata: ${JSON.stringify({
-        type: "TEXT_MESSAGE_CONTENT",
-        delta: "重试成功",
-      })}\n\n`,
-      'id: 3\ndata: {"type":"RUN_FINISHED"}\n\n',
+      frame(1, assistantAnswerPhase()),
+      `id: 2\ndata: ${json({ type: "TEXT_MESSAGE_CONTENT", delta: "重试成功" })}\n\n`,
+      frame(3, json({ type: "RUN_FINISHED" })),
     ].join("");
     await route.fulfill({
       status: 200,

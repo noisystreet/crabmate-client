@@ -14,6 +14,12 @@
 
 import { test, expect } from "../fixtures/diagnostics";
 import { seedSession, sendMessage, installMockSse } from "../fixtures/helpers";
+import {
+  assistantAnswerPhase,
+  frame,
+  json,
+  turnSegmentStart,
+} from "../fixtures/sse";
 
 const TURN1_TEXT = "第一轮：分析项目结构。";
 const TURN2_TEXT = "第二轮：生成构建脚本。";
@@ -22,14 +28,14 @@ test("单流内两轮气泡轮换不多产生空气泡", async ({ page }) => {
   // 模拟真实后端事件序列（同一 SSE 流内）
   const sse = [
     // 第一轮
-    'id: 1\ndata: {"type":"CUSTOM","customType":"assistant_answer_phase"}\n\n',
+    frame(1, assistantAnswerPhase()),
     `id: 2\ndata: ${TURN1_TEXT}\n\n`,
     // 第二轮：turn_segment_start + assistant_answer_phase（顺序与后端一致）
-    'id: 3\ndata: {"type":"CUSTOM","customType":"turn_segment_start","data":{"segmentId":"seg-2","kind":"answer"}}\n\n',
-    'id: 4\ndata: {"type":"CUSTOM","customType":"assistant_answer_phase"}\n\n',
+    frame(3, turnSegmentStart({ segmentId: "seg-2", kind: "answer" })),
+    frame(4, assistantAnswerPhase()),
     `id: 5\ndata: ${TURN2_TEXT}\n\n`,
     // 流结束
-    'id: 6\ndata: {"type":"RUN_FINISHED"}\n\n',
+    frame(6, json({ type: "RUN_FINISHED" })),
   ].join("");
 
   await installMockSse(page, sse);
