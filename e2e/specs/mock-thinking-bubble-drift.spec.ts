@@ -18,6 +18,7 @@
  */
 import { test, expect } from "../fixtures/diagnostics";
 import { seedSession, sendMessage } from "../fixtures/helpers";
+import { frameSeq } from "../fixtures/sse";
 
 const STREAM_DELAY_MS = 120;
 const CONV_ID = "e2e-thinking-bubble-drift";
@@ -39,12 +40,7 @@ type DriftSample = {
 };
 
 function buildReasoningThenToolSse(): string[] {
-  let id = 1;
-  const next = (payload: string) => {
-    const line = `id: ${id}\ndata: ${payload}\n\n`;
-    id += 1;
-    return line;
-  };
+  const next = frameSeq(1);
   return [
     // ① pre-tool 思维链（正文相之前：lane 默认 Reasoning，走 overlay.reasoning）
     next(

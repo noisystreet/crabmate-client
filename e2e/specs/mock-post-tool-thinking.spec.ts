@@ -24,6 +24,7 @@
  */
 import { test, expect } from "../fixtures/diagnostics";
 import { seedSession, sendMessage } from "../fixtures/helpers";
+import { frameSeq } from "../fixtures/sse";
 
 const STREAM_DELAY_MS = 120;
 const CONV_ID = "e2e-post-tool-thinking";
@@ -40,12 +41,7 @@ const POST_TOOL_THINKING =
 const FINAL_ANSWER = "下面是按分组整理的 25 个技能清单。";
 
 function buildPostToolReasoningSse(): string[] {
-  let id = 1;
-  const next = (payload: string) => {
-    const line = `id: ${id}\ndata: ${payload}\n\n`;
-    id += 1;
-    return line;
-  };
+  const next = frameSeq(1);
   return [
     // ① pre-tool 思维链（lane 默认 Reasoning）
     next(

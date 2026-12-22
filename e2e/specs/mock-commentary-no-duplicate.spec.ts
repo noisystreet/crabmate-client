@@ -11,6 +11,7 @@
 import { test, expect } from "../fixtures/diagnostics";
 import { Page, Route } from "@playwright/test";
 import { apiUrl, seedSession, sendMessage } from "../fixtures/helpers";
+import { frameSeq } from "../fixtures/sse";
 
 const STREAM_DELAY_MS = 80;
 const COMMENTARY =
@@ -41,12 +42,7 @@ function toolTurnSse(
   answer: string,
   toolCallId: string,
 ): string[] {
-  let id = 1;
-  const next = (payload: string) => {
-    const line = `id: ${id}\ndata: ${payload}\n\n`;
-    id += 1;
-    return line;
-  };
+  const next = frameSeq(1);
   return [
     next(
       JSON.stringify({

@@ -29,6 +29,7 @@ import {
   sampleCommentaryStepsDuringStream,
 } from "../fixtures/session_assertions";
 import { seedSession, sendMessage } from "../fixtures/helpers";
+import { frameAt } from "../fixtures/sse";
 
 const STREAM_DELAY_MS = 55;
 const CONV_ID = "e2e-mid-process-commentary-dup";
@@ -78,12 +79,6 @@ const FINAL_ANSWER = `已完成。项目结构如下：
 
 Hello from CrabMate!`;
 
-function nextId(state: { id: number }, payload: string): string {
-  const line = `id: ${state.id}\ndata: ${payload}\n\n`;
-  state.id += 1;
-  return line;
-}
-
 function toolPair(
   state: { id: number },
   toolCallId: string,
@@ -92,7 +87,7 @@ function toolPair(
   result: string,
 ): string[] {
   return [
-    nextId(
+    frameAt(
       state,
       JSON.stringify({
         type: "TOOL_CALL_START",
@@ -101,7 +96,7 @@ function toolPair(
         summary,
       }),
     ),
-    nextId(
+    frameAt(
       state,
       JSON.stringify({
         type: "TOOL_CALL_RESULT",
@@ -196,7 +191,7 @@ function buildExportLikeSse(): string[] {
   for (const [stepIndex, step] of steps.entries()) {
     if (stepIndex > 0) {
       events.push(
-        nextId(
+        frameAt(
           state,
           JSON.stringify({
             type: "CUSTOM",
@@ -210,7 +205,7 @@ function buildExportLikeSse(): string[] {
       );
     }
     events.push(
-      nextId(
+      frameAt(
         state,
         JSON.stringify({
           type: "CUSTOM",
@@ -218,9 +213,9 @@ function buildExportLikeSse(): string[] {
         }),
       ),
     );
-    events.push(nextId(state, step.commentary));
+    events.push(frameAt(state, step.commentary));
     events.push(
-      nextId(
+      frameAt(
         state,
         JSON.stringify({
           type: "CUSTOM",
@@ -230,7 +225,7 @@ function buildExportLikeSse(): string[] {
       ),
     );
     events.push(
-      nextId(
+      frameAt(
         state,
         JSON.stringify({
           type: "CUSTOM",
@@ -240,7 +235,7 @@ function buildExportLikeSse(): string[] {
       ),
     );
     events.push(
-      nextId(
+      frameAt(
         state,
         JSON.stringify({
           type: "CUSTOM",
@@ -255,7 +250,7 @@ function buildExportLikeSse(): string[] {
       );
     }
     events.push(
-      nextId(
+      frameAt(
         state,
         JSON.stringify({
           type: "CUSTOM",
@@ -267,7 +262,7 @@ function buildExportLikeSse(): string[] {
   }
 
   events.push(
-    nextId(
+    frameAt(
       state,
       JSON.stringify({
         type: "CUSTOM",
@@ -277,7 +272,7 @@ function buildExportLikeSse(): string[] {
     ),
   );
   events.push(
-    nextId(
+    frameAt(
       state,
       JSON.stringify({
         type: "CUSTOM",
@@ -285,9 +280,9 @@ function buildExportLikeSse(): string[] {
       }),
     ),
   );
-  events.push(nextId(state, FINAL_ANSWER));
+  events.push(frameAt(state, FINAL_ANSWER));
   events.push(
-    nextId(
+    frameAt(
       state,
       JSON.stringify({ type: "RUN_FINISHED", threadId: "", runId: "1" }),
     ),

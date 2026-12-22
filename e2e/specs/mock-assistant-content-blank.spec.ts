@@ -10,6 +10,7 @@
  */
 import { test, expect } from "../fixtures/diagnostics";
 import { seedSession, sendMessage, waitForDomQuiet } from "../fixtures/helpers";
+import { frameSeq } from "../fixtures/sse";
 
 const STREAM_DELAY_MS = 100;
 const CONV_ID = "e2e-assistant-content-blank";
@@ -18,12 +19,7 @@ const COMMENTARY =
 const COMMENTARY_PREFIX = COMMENTARY.slice(0, 12);
 
 function buildSse(): string[] {
-  let id = 1;
-  const next = (payload: string) => {
-    const line = `id: ${id}\ndata: ${payload}\n\n`;
-    id += 1;
-    return line;
-  };
+  const next = frameSeq(1);
   const events: string[] = [];
   events.push(
     next(

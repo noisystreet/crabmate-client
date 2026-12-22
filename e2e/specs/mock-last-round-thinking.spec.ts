@@ -29,6 +29,7 @@ import {
   seedSession,
   sendMessage,
 } from "../fixtures/helpers";
+import { frameSeq } from "../fixtures/sse";
 import { fetchPersistedSession } from "../fixtures/session_assertions";
 
 const STREAM_DELAY_MS = 60;
@@ -46,12 +47,7 @@ const LAST_ROUND_THINKING =
 const FINAL_ANSWER = "结论：末轮思考在收尾时被丢掉。";
 
 function buildLastRoundThinkingSse(): string[] {
-  let id = 1;
-  const next = (payload: string) => {
-    const line = `id: ${id}\ndata: ${payload}\n\n`;
-    id += 1;
-    return line;
-  };
+  const next = frameSeq(1);
   return [
     // ① 工具前思维链（lane 默认 Reasoning）
     next(

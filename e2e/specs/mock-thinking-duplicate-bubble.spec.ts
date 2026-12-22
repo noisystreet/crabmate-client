@@ -19,6 +19,7 @@ import {
   seedSession,
   sendMessage,
 } from "../fixtures/helpers";
+import { frame } from "../fixtures/sse";
 
 const STREAM_DELAY_MS = 120;
 const THINK_1 = "第一轮：我先看看工作区里装了哪些技能，";
@@ -37,10 +38,6 @@ interface DupSample {
   /** 各气泡的（角色, 前 20 字）快照，诊断用。 */
   turns: string[];
   atMs: number;
-}
-
-function frame(id: number, payload: string): string {
-  return `id: ${id}\ndata: ${payload}\n\n`;
 }
 
 /** 单轮：思考 → answer_phase → 旁白 → 工具 → 终答。 */

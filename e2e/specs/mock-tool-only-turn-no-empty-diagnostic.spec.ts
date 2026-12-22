@@ -26,6 +26,7 @@
  */
 import { test, expect } from "../fixtures/diagnostics";
 import { installMockSse, seedSession, sendMessage } from "../fixtures/helpers";
+import { frameSeq } from "../fixtures/sse";
 
 const CONV_ID = "e2e-tool-only-turn-no-empty-diagnostic";
 const COMMENTARY = "我先看一下工作区当前的结构。";
@@ -38,12 +39,7 @@ const EMPTY_REPLY_PREFIX = "无回复";
 
 /** tool_call 收尾、工具后直接 RUN_FINISHED（无终答正文）。 */
 function buildToolOnlyTurnSse(): string {
-  let id = 1;
-  const next = (payload: string) => {
-    const line = `id: ${id}\ndata: ${payload}\n\n`;
-    id += 1;
-    return line;
-  };
+  const next = frameSeq(1);
   return [
     next(
       JSON.stringify({
