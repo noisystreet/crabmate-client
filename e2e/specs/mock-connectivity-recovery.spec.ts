@@ -104,6 +104,43 @@ test("多个恢复事件不会并发发起重复请求", async ({ page }) => {
   expect(gate.calls - before, "5 个抖动事件只该放行一次恢复").toBe(1);
 });
 
+test("冷却窗内后续事件不再放行恢复（#815）", async ({ page }) => {
+  // 冷却闸读 `Date.now()`。把日期**冻住** ⇒ 1.5s 冷却窗永不过期，断言才是确定的
+  // （`setFixedTime` 只假 Date，定时器照常跑，页面渲染不受影响）。
+  await page.clock.setFixedTime(new Date("2026-12-20T00:00:00Z"));
+
+  const gate = await installStatusGate(page);
+  await seedSession(page, "s_e2e_conn_cooldown");
+  await expect(page.locator(RETRY)).toBeVisible();
+
+  const before = gate.calls;
+  const recovered = page.waitForResponse((r) =>
+    /\/status(\?.*)?$/.test(r.url()),
+  );
+  // 抖动一批 → 恰好放行一次恢复。注意这一步会把 `/status` 置成 `Fetching` ——
+  // 旧代码正是在这里把退避额度 `healed()` 清零的（#815）。
+  await fireOnlineBurst(page, 5);
+  await expect
+    .poll(() => gate.calls - before, {
+      message: "5 个抖动事件应恰好放行一次恢复",
+    })
+    .toBe(1);
+  await recovered;
+  await waitForDomQuiet(page, '[data-testid="status-bar"]');
+
+  // 再单独来一个事件：时间冻着 ⇒ 仍在冷却窗内 ⇒ 不该再放行。
+  await fireOnline(page);
+  // 「不该放行」是负向断言，所以拿**手动重试**当探针：它不受冷却闸管，成功即收起错误
+  // 面板（可等的信号）。走到那一刻，上面那个事件若真发过请求也早已落地。
+  gate.failing = false;
+  await page.locator(RETRY).click();
+  await expect(page.locator(RETRY)).toBeHidden();
+  expect(
+    gate.calls - before,
+    "冷却窗内多派的事件不得再放行（1 次自动 + 1 次手动）",
+  ).toBe(2);
+});
+
 test("手动重试入口仍然有效", async ({ page }) => {
   const gate = await installStatusGate(page);
   await seedSession(page, "s_e2e_conn_manual");

@@ -13,6 +13,7 @@
 //! | 只补失败项 | `Ready` / `Idle` 一律不碰，切标签不会顺带刷新健康数据 |
 //! | 并发闸 | 目标正在 `Fetching` / 加载中 → 跳过（`refresh_status` 本身也幂等） |
 //! | 冷却 + 退避 | `online` 与 `visible` 常同时到达；连续失败时按 1s→2s→4s… 上限 30s 退避 |
+//! | 额度只在确定健康时清零 | 两路都是 `Ready` 才 [`RecoveryGate::healed`]（[`both_ready`]）；`Fetching` / `Idle` / `Loading` 是「未知」，算健康会把刚记下的额度清空（#815） |
 //!
 //! prefs 侧只**读**不写：`user_prefs_allows_persist` 已经限定「只有 `Ready` / `SaveFailed`
 //! 才 PUT」，恢复路径递增 `user_prefs_reload_nonce` 只会重新 GET，不会用默认值覆盖服务端
@@ -103,6 +104,20 @@ pub fn recovery_targets(status: StatusFetchPhase, prefs: UserPrefsSyncPhase) -> 
     )
 }
 
+/// 两路是否都**确定健康** —— 只有这时候才允许把冷却 / 退避额度清零。
+///
+/// `Fetching` / `Idle` / `Loading` 是「未知」而不是健康（#815）：一次恢复请求发出的
+/// 瞬间 `refresh_status` 就把相位置成 `Fetching`，同一批抖动事件里的下一个会看到
+/// 「没有可补项」而顺手 `healed()`，把刚记下的 `attempts` 清零 —— 于是再下一个事件
+/// 因为 `backoff_ms(0) == 0` 又能立刻发一次，冷却与退避形同虚设。
+///
+/// `SaveFailed` 也不算健康：PUT 失败说明这条连接仍可疑，退避不该在这里清零
+/// （最坏情况退避封顶 30s，不会无限等）。
+#[must_use]
+pub fn both_ready(status: StatusFetchPhase, prefs: UserPrefsSyncPhase) -> bool {
+    status == StatusFetchPhase::Ready && prefs == UserPrefsSyncPhase::Ready
+}
+
 /// 事件恢复需要的信号。收成一个结构体，避免 6 个位置参数撞上 `fn-param` 门禁。
 pub struct ConnectivityRecoveryArgs {
     pub status: StatusTasksSignals,
@@ -166,13 +181,16 @@ fn recover_if_needed(args: &ConnectivityRecoveryArgs, gate: &Cell<RecoveryGate>)
     if !matches!(args.phase.get_untracked(), LanePhase::Foreground) {
         return;
     }
-    let (recover_status, recover_prefs) = recovery_targets(
-        args.status.status_fetch_phase.get_untracked(),
-        args.prefs_phase.get_untracked(),
-    );
+    // 两路各读一次，后面判「要不要补」和「能不能清额度」用同一份读数。
+    let status_phase = args.status.status_fetch_phase.get_untracked();
+    let prefs_phase = args.prefs_phase.get_untracked();
+    let (recover_status, recover_prefs) = recovery_targets(status_phase, prefs_phase);
     if !recover_status && !recover_prefs {
-        // 都健康：把退避额度清掉，下次真出问题从最短冷却重新算。
-        gate.set(gate.get().healed());
+        // 只有**确定健康**才清退避额度（#815）：`Fetching` / `Idle` / `Loading` 是「未知」，
+        // 一次恢复刚发出时状态就是 `Fetching`，在这里清额度会让冷却与退避形同虚设。
+        if both_ready(status_phase, prefs_phase) {
+            gate.set(gate.get().healed());
+        }
         return;
     }
     let now = now_ms();
@@ -193,7 +211,8 @@ fn recover_if_needed(args: &ConnectivityRecoveryArgs, gate: &Cell<RecoveryGate>)
 #[cfg(test)]
 mod tests {
     use super::{
-        BACKOFF_MAX_MS, MIN_INTERVAL_MS, RecoveryGate, backoff_ms, recovery_targets, should_recover,
+        BACKOFF_MAX_MS, MIN_INTERVAL_MS, RecoveryGate, backoff_ms, both_ready, recovery_targets,
+        should_recover,
     };
 
     /// 退避序列：1s / 2s / 4s / 8s / 16s / 30s（封顶）—— 失败越多等越久，但有上界，
@@ -223,6 +242,34 @@ mod tests {
         assert_eq!(recovery_targets(S::Fetching, P::Ready), (false, false));
         // `Idle` 不补：那是「还没拉过」，由初始化的 Effect 负责，恢复不该抢。
         assert_eq!(recovery_targets(S::Idle, P::Ready), (false, false));
+    }
+
+    /// 只有两路都 `Ready` 才允许清退避额度（#815）。
+    ///
+    /// 回归现场：一次恢复刚把 `/status` 置成 `Fetching`，同一批抖动事件里的下一个就会
+    /// 看到「没有可补项」—— 旧代码在这里 `healed()` 清掉 attempts，再下一个事件因为
+    /// `backoff_ms(0) == 0` 立刻又能发一次，冷却与退避形同虚设。
+    #[test]
+    fn only_ready_heals_the_gate() {
+        use crate::app::shell::status::fetch_state::StatusFetchPhase as S;
+        use crate::user_prefs_sync_state::UserPrefsSyncPhase as P;
+
+        assert!(both_ready(S::Ready, P::Ready), "两路都 Ready 才算健康");
+        for (status, prefs) in [
+            (S::Fetching, P::Ready),
+            (S::Idle, P::Ready),
+            (S::Failed, P::Ready),
+            (S::Ready, P::Loading),
+            (S::Ready, P::Pending),
+            (S::Ready, P::LoadFailed),
+            (S::Ready, P::SaveFailed),
+            (S::Fetching, P::LoadFailed),
+        ] {
+            assert!(
+                !both_ready(status, prefs),
+                "只有 Ready+Ready 才能清退避额度：{status:?} / {prefs:?}"
+            );
+        }
     }
 
     /// 冷却：`online` 与 `visible` 同时到达时只放行一次。
