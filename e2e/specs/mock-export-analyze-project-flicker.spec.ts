@@ -8,7 +8,17 @@
  */
 import { test, expect } from "../fixtures/diagnostics";
 import { seedSession, sendMessage, waitForDomQuiet } from "../fixtures/helpers";
-import { frameSeq } from "../fixtures/sse";
+import {
+  assistantAnswerPhase,
+  conversationSaved,
+  frameSeq,
+  parsingToolCalls,
+  runFinished,
+  toolRunning,
+  turnSegmentEnd,
+  turnSegmentStart,
+  turnToolPhaseEnd,
+} from "../fixtures/sse";
 
 const STREAM_DELAY_MS = 90;
 const CONV_ID = "e2e-export-analyze-project";
@@ -77,43 +87,12 @@ function buildExportLikeSse(): string[] {
   const next = frameSeq(1);
 
   const events: string[] = [];
-  events.push(
-    next(
-      JSON.stringify({
-        type: "CUSTOM",
-        customType: "assistant_answer_phase",
-      }),
-    ),
-  );
+  events.push(next(assistantAnswerPhase()));
   events.push(next(COMMENTARY));
-  events.push(
-    next(
-      JSON.stringify({
-        type: "CUSTOM",
-        customType: "turn_segment_end",
-        data: { segmentId: "seg-commentary" },
-      }),
-    ),
-  );
+  events.push(next(turnSegmentEnd({ segmentId: "seg-commentary" })));
   // 单独一帧 demote：与真实 LLM 的 parsing_tool_calls 对齐，跨 Effect 绘制。
-  events.push(
-    next(
-      JSON.stringify({
-        type: "CUSTOM",
-        customType: "parsing_tool_calls",
-        data: { parsing: true },
-      }),
-    ),
-  );
-  events.push(
-    next(
-      JSON.stringify({
-        type: "CUSTOM",
-        customType: "tool_running",
-        data: { running: true },
-      }),
-    ),
-  );
+  events.push(next(parsingToolCalls(true)));
+  events.push(next(toolRunning(true)));
 
   for (const [i, file] of READ_FILES.entries()) {
     const toolCallId = `t-read-${i + 1}`;
@@ -145,47 +124,16 @@ function buildExportLikeSse(): string[] {
       ),
     );
   }
+  events.push(next(turnToolPhaseEnd()));
   events.push(
-    next(
-      JSON.stringify({
-        type: "CUSTOM",
-        customType: "turn_tool_phase_end",
-        data: { phase: "tool_end" },
-      }),
-    ),
+    next(turnSegmentStart({ segmentId: "seg-final", kind: "answer" })),
   );
-  events.push(
-    next(
-      JSON.stringify({
-        type: "CUSTOM",
-        customType: "turn_segment_start",
-        data: { segmentId: "seg-final", kind: "answer" },
-      }),
-    ),
-  );
-  events.push(
-    next(
-      JSON.stringify({
-        type: "CUSTOM",
-        customType: "assistant_answer_phase",
-      }),
-    ),
-  );
+  events.push(next(assistantAnswerPhase()));
   for (const part of chunkText(FINAL_ANSWER, 48)) {
     events.push(next(part));
   }
-  events.push(
-    next(JSON.stringify({ type: "RUN_FINISHED", threadId: "", runId: "1" })),
-  );
-  events.push(
-    next(
-      JSON.stringify({
-        type: "CUSTOM",
-        customType: "conversation_saved",
-        data: { revision: 1 },
-      }),
-    ),
-  );
+  events.push(next(runFinished()));
+  events.push(next(conversationSaved({ revision: 1 })));
   return events;
 }
 

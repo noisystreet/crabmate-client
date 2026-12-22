@@ -25,6 +25,8 @@ On release: move `[Unreleased]` entries into a new version section and tag (e.g.
 
 - **Recovery backoff no longer resets while `/status` is in flight.** (#815)
 
+- **E2E: 45 more hand-written `customType` frames migrate to `fixtures/sse.ts`.** (#776)
+
 ## [0.10.0-alpha.0] - 2026-12-20
 
 ### Added

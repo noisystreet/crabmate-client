@@ -29,7 +29,16 @@ import {
   sampleCommentaryStepsDuringStream,
 } from "../fixtures/session_assertions";
 import { seedSession, sendMessage } from "../fixtures/helpers";
-import { frameAt } from "../fixtures/sse";
+import {
+  assistantAnswerPhase,
+  frameAt,
+  parsingToolCalls,
+  runFinished,
+  toolRunning,
+  turnSegmentEnd,
+  turnSegmentStart,
+  turnToolPhaseEnd,
+} from "../fixtures/sse";
 
 const STREAM_DELAY_MS = 55;
 const CONV_ID = "e2e-mid-process-commentary-dup";
@@ -193,100 +202,40 @@ function buildExportLikeSse(): string[] {
       events.push(
         frameAt(
           state,
-          JSON.stringify({
-            type: "CUSTOM",
-            customType: "turn_segment_start",
-            data: {
-              segmentId: `seg-step-${stepIndex}`,
-              kind: "answer",
-            },
+          turnSegmentStart({
+            segmentId: `seg-step-${stepIndex}`,
+            kind: "answer",
           }),
         ),
       );
     }
-    events.push(
-      frameAt(
-        state,
-        JSON.stringify({
-          type: "CUSTOM",
-          customType: "assistant_answer_phase",
-        }),
-      ),
-    );
+    events.push(frameAt(state, assistantAnswerPhase()));
     events.push(frameAt(state, step.commentary));
     events.push(
       frameAt(
         state,
-        JSON.stringify({
-          type: "CUSTOM",
-          customType: "turn_segment_end",
-          data: { segmentId: `seg-commentary-${stepIndex}` },
-        }),
+        turnSegmentEnd({ segmentId: `seg-commentary-${stepIndex}` }),
       ),
     );
-    events.push(
-      frameAt(
-        state,
-        JSON.stringify({
-          type: "CUSTOM",
-          customType: "parsing_tool_calls",
-          data: { parsing: true },
-        }),
-      ),
-    );
-    events.push(
-      frameAt(
-        state,
-        JSON.stringify({
-          type: "CUSTOM",
-          customType: "tool_running",
-          data: { running: true },
-        }),
-      ),
-    );
+    events.push(frameAt(state, parsingToolCalls(true)));
+    events.push(frameAt(state, toolRunning(true)));
     for (const tool of step.tools) {
       events.push(
         ...toolPair(state, tool.id, tool.name, tool.summary, tool.result),
       );
     }
-    events.push(
-      frameAt(
-        state,
-        JSON.stringify({
-          type: "CUSTOM",
-          customType: "turn_tool_phase_end",
-          data: { phase: "tool_end" },
-        }),
-      ),
-    );
+    events.push(frameAt(state, turnToolPhaseEnd()));
   }
 
   events.push(
     frameAt(
       state,
-      JSON.stringify({
-        type: "CUSTOM",
-        customType: "turn_segment_start",
-        data: { segmentId: "seg-final", kind: "answer" },
-      }),
+      turnSegmentStart({ segmentId: "seg-final", kind: "answer" }),
     ),
   );
-  events.push(
-    frameAt(
-      state,
-      JSON.stringify({
-        type: "CUSTOM",
-        customType: "assistant_answer_phase",
-      }),
-    ),
-  );
+  events.push(frameAt(state, assistantAnswerPhase()));
   events.push(frameAt(state, FINAL_ANSWER));
-  events.push(
-    frameAt(
-      state,
-      JSON.stringify({ type: "RUN_FINISHED", threadId: "", runId: "1" }),
-    ),
-  );
+  events.push(frameAt(state, runFinished()));
   return events;
 }
 
