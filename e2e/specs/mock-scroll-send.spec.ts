@@ -16,7 +16,7 @@ import {
   installMockSse,
   installDelayedMockSse,
 } from "../fixtures/helpers";
-import { assistantAnswerPhase, frame } from "../fixtures/sse";
+import { assistantAnswerPhase, delta, frame, json } from "../fixtures/sse";
 
 /** 与前端 `STICKY_BOTTOM_THRESHOLD_PX` 对齐（留 4px 容差）。 */
 const FOLLOW_GAP_MAX_PX = 84;
@@ -116,8 +116,8 @@ test("已有消息的会话里发送新消息会滚到底", async ({ page }) => 
     page,
     [
       frame(1, assistantAnswerPhase()),
-      `id: 2\ndata: Hello from E2E scroll test.\n\n`,
-      `id: 3\ndata: {"type":"RUN_FINISHED"}\n\n`,
+      frame(2, delta("Hello from E2E scroll test.")),
+      frame(3, json({ type: "RUN_FINISHED" })),
     ].join(""),
   );
 
@@ -149,8 +149,8 @@ test("空会话发送首条消息也会滚到底", async ({ page }) => {
     page,
     [
       frame(1, assistantAnswerPhase()),
-      `id: 2\ndata: First message reply.\n\n`,
-      `id: 3\ndata: {"type":"RUN_FINISHED"}\n\n`,
+      frame(2, delta("First message reply.")),
+      frame(3, json({ type: "RUN_FINISHED" })),
     ].join(""),
   );
 

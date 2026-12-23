@@ -5,7 +5,12 @@ import {
   seedSession,
   sendMessage,
 } from "../fixtures/helpers";
-import { assistantAnswerPhase, frame, json } from "../fixtures/sse";
+import {
+  assistantAnswerPhase,
+  frame,
+  json,
+  textMessageContent,
+} from "../fixtures/sse";
 
 // 回归测试（合帧调度已统一到 frontend/src/frame_schedule.rs，#762）：
 //
@@ -121,8 +126,8 @@ test("rAF 停摆期间气泡由兜底通道出现，且不攒回调、恢复后�
     page,
     [
       frame(1, assistantAnswerPhase()),
-      `id: 2\ndata: ${json({ type: "TEXT_MESSAGE_CONTENT", delta: "**第一段" })}\n\n`,
-      `id: 3\ndata: ${json({ type: "TEXT_MESSAGE_CONTENT", delta: "，第二段**" })}\n\n`,
+      frame(2, textMessageContent("**第一段")),
+      frame(3, textMessageContent("，第二段**")),
       frame(4, json({ type: "RUN_FINISHED" })),
     ],
     120,

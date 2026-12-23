@@ -21,7 +21,7 @@ import {
   seedSession,
   sendMessage,
 } from "../fixtures/helpers";
-import { assistantAnswerPhase, frame } from "../fixtures/sse";
+import { assistantAnswerPhase, delta, frame, runError } from "../fixtures/sse";
 
 const SESSIONS_PATH = "/user-data/workspaces/current/sessions";
 /** 帧间隔取前端 `PERSIST_SESSIONS_DEBOUNCE_MS`（400ms）的 1.75 倍：
@@ -203,8 +203,14 @@ test("出错收尾仍落盘（终态结构落盘兜底）", async ({ page }) => 
     page,
     [
       frame(1, assistantAnswerPhase()),
-      `id: 2\ndata: PERSIST-ERR-LINE 文本\n\n`,
-      `id: 3\ndata: {"type":"RUN_ERROR","error":{"message":"e2e intentional failure","code":"E2E_STREAM_FAIL"}}\n\n`,
+      frame(2, delta("PERSIST-ERR-LINE 文本")),
+      frame(
+        3,
+        runError({
+          message: "e2e intentional failure",
+          code: "E2E_STREAM_FAIL",
+        }),
+      ),
     ].join(""),
   );
 

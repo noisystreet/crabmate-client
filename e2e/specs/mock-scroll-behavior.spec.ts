@@ -11,6 +11,8 @@ import {
   assistantAnswerPhase,
   frame,
   json,
+  textMessageContent,
+  toolCallResult,
   toolCallStart,
   toolRunning,
   turnToolPhaseEnd,
@@ -50,12 +52,7 @@ function buildLongSseEvents(chunkCount = 100): string[] {
     const delta =
       `stream-chunk-${chunkId}：这是一段用于验证长内容滚动稳定性的文本，` +
       `包含足够多的字符使消息区域持续增高。${suffix}\n`;
-    events.push(
-      `id: ${index + 2}\ndata: ${JSON.stringify({
-        type: "TEXT_MESSAGE_CONTENT",
-        delta,
-      })}\n\n`,
-    );
+    events.push(frame(index + 2, textMessageContent(delta)));
   }
   events.push(frame(chunkCount + 2, json({ type: "RUN_FINISHED" })));
   return events;
@@ -386,7 +383,7 @@ function buildToolHeavySseEvents(): string[] {
   ).join("\n");
   const events = [
     frame(1, assistantAnswerPhase()),
-    `id: 2\ndata: ${json({ type: "TEXT_MESSAGE_CONTENT", delta: "先说一句，随后调用工具。\n" })}\n\n`,
+    frame(2, textMessageContent("先说一句，随后调用工具。\n")),
     frame(
       3,
       toolCallStart({
@@ -401,39 +398,35 @@ function buildToolHeavySseEvents(): string[] {
   for (let i = 0; i < 12; i += 1) {
     const chunk = `chunk-${i} ${"y".repeat(120)}\n`;
     events.push(
-      `id: ${5 + i}\ndata: ${JSON.stringify({
-        type: "TOOL_CALL_RESULT",
-        toolCallId: "tc-scroll-1",
-        content: chunk,
-        metadata: {
-          name: "read_file",
-          partial: true,
-          seq: i,
-        },
-      })}\n\n`,
+      frame(
+        5 + i,
+        toolCallResult({
+          toolCallId: "tc-scroll-1",
+          content: chunk,
+          metadata: { name: "read_file", partial: true, seq: i },
+        }),
+      ),
     );
   }
   events.push(
-    `id: 20\ndata: ${JSON.stringify({
-      type: "TOOL_CALL_RESULT",
-      toolCallId: "tc-scroll-1",
-      content: longToolBody,
-      metadata: {
-        name: "read_file",
-        ok: true,
-        summary: "读取成功",
-      },
-    })}\n\n`,
+    frame(
+      20,
+      toolCallResult({
+        toolCallId: "tc-scroll-1",
+        content: longToolBody,
+        metadata: { name: "read_file", ok: true, summary: "读取成功" },
+      }),
+    ),
   );
   events.push(frame(21, turnToolPhaseEnd()));
   events.push(frame(22, assistantAnswerPhase()));
   for (let i = 0; i < 30; i += 1) {
     const suffix = i === 29 ? FINAL_MARKER : "";
     events.push(
-      `id: ${23 + i}\ndata: ${JSON.stringify({
-        type: "TEXT_MESSAGE_CONTENT",
-        delta: `after-tool-${i}: 工具后继续流式增高。${suffix}\n`,
-      })}\n\n`,
+      frame(
+        23 + i,
+        textMessageContent(`after-tool-${i}: 工具后继续流式增高。${suffix}\n`),
+      ),
     );
   }
   events.push(frame(60, json({ type: "RUN_FINISHED" })));

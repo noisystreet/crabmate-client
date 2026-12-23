@@ -17,7 +17,13 @@ import {
   sendMessage,
   installMockSse,
 } from "../fixtures/helpers";
-import { assistantAnswerPhase, frame, timelineLog } from "../fixtures/sse";
+import {
+  assistantAnswerPhase,
+  delta,
+  frame,
+  json,
+  timelineLog,
+} from "../fixtures/sse";
 
 /** 聊天列中可见的 assistant 回合数（与 victauri 版同口径）。 */
 async function visibleAssistantCount(page: Page): Promise<number> {
@@ -137,8 +143,8 @@ test("实时流里的 orchestration_route 不进聊天气泡", async ({ page }) 
       ),
       // 正文要先进入 answer_phase，否则 delta 不计入（delta_chars=0 → 「未进入正文阶段」）
       frame(2, assistantAnswerPhase()),
-      `id: 3\ndata: 当前目录下有三个压缩包。\n\n`,
-      `id: 4\ndata: {"type":"RUN_FINISHED"}\n\n`,
+      frame(3, delta("当前目录下有三个压缩包。")),
+      frame(4, json({ type: "RUN_FINISHED" })),
     ].join(""),
   );
 

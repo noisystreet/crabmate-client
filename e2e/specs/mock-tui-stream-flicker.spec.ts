@@ -13,6 +13,7 @@ import { seedSession, sendMessage, waitForDomQuiet } from "../fixtures/helpers";
 import {
   assistantAnswerPhase,
   conversationSaved,
+  delta,
   frame,
   runFinished,
   toolCallResult,
@@ -31,7 +32,7 @@ const CONV_ID = "e2e-tui-stream-flicker";
 
 const SSE_CHUNKS = [
   frame(1, assistantAnswerPhase()),
-  `id: 2\ndata: ${MARKER_A}\n\n`,
+  frame(2, delta(MARKER_A)),
   frame(
     3,
     toolCallStart({ toolCallId: "t1", name: "list_tree", summary: "列出目录" }),
@@ -47,8 +48,8 @@ const SSE_CHUNKS = [
   frame(5, turnToolPhaseEnd()),
   frame(6, turnSegmentStart({ segmentId: "seg-2", kind: "answer" })),
   frame(7, assistantAnswerPhase()),
-  `id: 8\ndata: ${MARKER_B_PREFIX}\n\n`,
-  `id: 9\ndata: _FINAL\n\n`,
+  frame(8, delta(MARKER_B_PREFIX)),
+  frame(9, delta("_FINAL")),
   frame(10, runFinished()),
   frame(11, conversationSaved({ revision: 1 })),
 ];

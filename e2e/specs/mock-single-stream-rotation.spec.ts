@@ -16,6 +16,7 @@ import { test, expect } from "../fixtures/diagnostics";
 import { seedSession, sendMessage, installMockSse } from "../fixtures/helpers";
 import {
   assistantAnswerPhase,
+  delta,
   frame,
   json,
   turnSegmentStart,
@@ -29,11 +30,11 @@ test("单流内两轮气泡轮换不多产生空气泡", async ({ page }) => {
   const sse = [
     // 第一轮
     frame(1, assistantAnswerPhase()),
-    `id: 2\ndata: ${TURN1_TEXT}\n\n`,
+    frame(2, delta(TURN1_TEXT)),
     // 第二轮：turn_segment_start + assistant_answer_phase（顺序与后端一致）
     frame(3, turnSegmentStart({ segmentId: "seg-2", kind: "answer" })),
     frame(4, assistantAnswerPhase()),
-    `id: 5\ndata: ${TURN2_TEXT}\n\n`,
+    frame(5, delta(TURN2_TEXT)),
     // 流结束
     frame(6, json({ type: "RUN_FINISHED" })),
   ].join("");

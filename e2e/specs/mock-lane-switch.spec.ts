@@ -31,7 +31,12 @@ import {
   homeUrlWithOptionalWebBearer,
   installDelayedMockSse,
 } from "../fixtures/helpers";
-import { assistantAnswerPhase, frame, json } from "../fixtures/sse";
+import {
+  assistantAnswerPhase,
+  frame,
+  json,
+  textMessageContent,
+} from "../fixtures/sse";
 
 /** 第二台 serve 的「地址」：不可解析，只用于让请求落到本 spec 的 route 上。 */
 const LANE_B_ORIGIN = "https://lane-b.test";
@@ -324,10 +329,8 @@ test("断开一条正在流式的 lane：不会把页面打死，剩下的那条
 
   const frames = [
     frame(1, assistantAnswerPhase()),
-    ...Array.from(
-      { length: 40 },
-      (_, i) =>
-        `id: ${i + 2}\ndata: ${JSON.stringify({ type: "TEXT_MESSAGE_CONTENT", delta: `chunk-${i} ` })}\n\n`,
+    ...Array.from({ length: 40 }, (_, i) =>
+      frame(i + 2, textMessageContent(`chunk-${i} `)),
     ),
     frame(99, json({ type: "RUN_FINISHED" })),
   ];

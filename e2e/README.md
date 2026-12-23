@@ -95,7 +95,9 @@ e2e/
    `type Page` / `Route` 这类类型导入照旧从 `@playwright/test` 取
 4. SSE mock 帧用 `fixtures/sse.ts` 的构造器（`frame(id, body)` / `frameSeq` / `frameAt` /
    `numbered` / `custom` / `toolCall*`，整轮剧本用 `zeroToolTurn` / `toolTurn` /
-   `thinkingTurn`），**不要**再手写 `'id: N\ndata: {...}\n\n'`（门禁 `check-e2e-custom-type` 会拦）。
+   `thinkingTurn`），**不要**再手写 `'id: N\ndata: {...}\n\n'` —— 帧体按类型取
+   `delta(text)` / `textMessageContent(text)` / `json({...})` / `runFinished()` /
+   `runError({...})` / `toolCall*()`。门禁 `check-e2e-custom-type` 与 `check-e2e-sse-literal` 都会拦。
    字段形状以仓根 `fixtures/sse_ag_ui_golden.jsonl` 为准，由 `specs/sse-fixture-shape.spec.ts` 核对
 
 ### 公共辅助函数
@@ -275,6 +277,13 @@ workflow 里**不**再维护名单 —— 手写名单曾漏掉 21 个「本机�
 `fixtures/sse.ts`；它的形状由 `specs/sse-fixture-shape.spec.ts` 对着
 `fixtures/sse_ag_ui_golden.jsonl` 核对（`type` / `customType` 必须命中、字段名 ⊆ 金样字段，
 客户端扩展登记在 `ALLOWED_EXTRA`）。
+
+门禁 `scripts/check-e2e-sse-literal.sh` 是上一条的**补集**：`customType` 清零之后，spec 里还散着
+不含 customType 的手写帧（纯文本 delta、`TEXT_MESSAGE_CONTENT` / `RUN_FINISHED` / `RUN_ERROR` /
+`TOOL_CALL_*`）。它数 `e2e/specs/**/*.ts` 里 `\ndata: ` 这个**手写帧信封**的出现次数，规则同上
+（`scripts/e2e_sse_literal_budget.txt`，棘轮；`specs/sse-fixture-shape.spec.ts` 同样在 `EXEMPT` 里）。
+帧体按类型取 `delta(text)` / `textMessageContent(text)` / `json({...})` / `runFinished()` /
+`runError({...})` / `toolCall*()`。
 
 门禁 `scripts/check-e2e-diagnostics-import.sh` 盯**取证接线**：每个 spec 的 `test` 必须来自
 `../fixtures/diagnostics`，且 `e2e/` 里任何 `*.ts` 都不得从 `@playwright/test` 导 `test` ——

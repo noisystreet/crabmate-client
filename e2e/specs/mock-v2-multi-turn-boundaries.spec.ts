@@ -8,8 +8,11 @@ import {
 } from "../fixtures/helpers";
 import {
   assistantAnswerPhase,
+  delta,
   frame,
   json,
+  toolCallResult,
+  toolCallStart,
   turnSegmentEnd,
   turnSegmentStart,
   turnToolPhaseEnd,
@@ -44,13 +47,23 @@ function toolTurnSse(
         beforeToolCallId: toolCallId,
       }),
     ),
-    `id: 3\ndata: ${commentary}\n\n`,
+    frame(3, delta(commentary)),
     frame(4, turnSegmentEnd({ segmentId: `seg-before-${toolCallId}` })),
-    `id: 5\ndata: {"type":"TOOL_CALL_START","toolCallId":"${toolCallId}","name":"read_file","summary":"读取文件"}\n\n`,
-    `id: 6\ndata: {"type":"TOOL_CALL_RESULT","toolCallId":"${toolCallId}","content":"ok","metadata":{"name":"read_file","ok":true,"summary":"读取成功"}}\n\n`,
+    frame(
+      5,
+      toolCallStart({ toolCallId, name: "read_file", summary: "读取文件" }),
+    ),
+    frame(
+      6,
+      toolCallResult({
+        toolCallId,
+        content: "ok",
+        metadata: { name: "read_file", ok: true, summary: "读取成功" },
+      }),
+    ),
     frame(7, turnToolPhaseEnd()),
     frame(8, assistantAnswerPhase()),
-    `id: 9\ndata: ${answer}\n\n`,
+    frame(9, delta(answer)),
     frame(10, json({ type: "RUN_FINISHED" })),
   ].join("");
 }
@@ -58,7 +71,7 @@ function toolTurnSse(
 function answerOnlySse(answer: string): string {
   return [
     frame(1, assistantAnswerPhase()),
-    `id: 2\ndata: ${answer}\n\n`,
+    frame(2, delta(answer)),
     frame(3, json({ type: "RUN_FINISHED" })),
   ].join("");
 }

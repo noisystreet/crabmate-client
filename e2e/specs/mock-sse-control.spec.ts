@@ -16,7 +16,10 @@ import {
   assistantAnswerPhase,
   clarificationQuestionnaire,
   commandApproval,
+  delta,
   frame,
+  json,
+  runError,
 } from "../fixtures/sse";
 
 /** 审批会话 id：审批弹窗靠响应头拿到它才能把裁决发回去。 */
@@ -64,8 +67,14 @@ test("流错误在聊天列显示失败提示", async ({ page }) => {
   await installSequenceSse(page, [
     [
       frame(1, assistantAnswerPhase()),
-      `id: 2\ndata: 开始执行。\n\n`,
-      `id: 3\ndata: {"type":"RUN_ERROR","error":{"message":"e2e intentional failure","code":"E2E_STREAM_FAIL"}}\n\n`,
+      frame(2, delta("开始执行。")),
+      frame(
+        3,
+        runError({
+          message: "e2e intentional failure",
+          code: "E2E_STREAM_FAIL",
+        }),
+      ),
     ].join(""),
   ]);
 
@@ -84,9 +93,9 @@ test("命令审批弹窗显示命令预览，拒绝后关闭", async ({ page }) 
   await installSequenceSse(page, [
     [
       frame(1, assistantAnswerPhase()),
-      `id: 2\ndata: e2e approval ping.\n\n`,
+      frame(2, delta("e2e approval ping.")),
       approvalFrame(3, "git", "status"),
-      `id: 4\ndata: {"type":"RUN_FINISHED"}\n\n`,
+      frame(4, json({ type: "RUN_FINISHED" })),
     ].join(""),
   ]);
 
@@ -109,9 +118,9 @@ test("拒绝审批只关弹窗，不出现失败横幅", async ({ page }) => {
   await installSequenceSse(page, [
     [
       frame(1, assistantAnswerPhase()),
-      `id: 2\ndata: e2e approve.\n\n`,
+      frame(2, delta("e2e approve.")),
       approvalFrame(3, "true", ""),
-      `id: 4\ndata: {"type":"RUN_FINISHED"}\n\n`,
+      frame(4, json({ type: "RUN_FINISHED" })),
     ].join(""),
   ]);
 
@@ -134,13 +143,13 @@ test("澄清问卷提交后触发第二轮流并收起面板", async ({ page }) 
     // 第一轮：只发问卷
     [
       frame(1, clarificationQuestionnaire(questionnaire)),
-      `id: 2\ndata: {"type":"RUN_FINISHED"}\n\n`,
+      frame(2, json({ type: "RUN_FINISHED" })),
     ].join(""),
     // 第二轮：提交答案后的正文
     [
       frame(1, assistantAnswerPhase()),
-      `id: 2\ndata: E2E after clarify.\n\n`,
-      `id: 3\ndata: {"type":"RUN_FINISHED"}\n\n`,
+      frame(2, delta("E2E after clarify.")),
+      frame(3, json({ type: "RUN_FINISHED" })),
     ].join(""),
   ]);
 

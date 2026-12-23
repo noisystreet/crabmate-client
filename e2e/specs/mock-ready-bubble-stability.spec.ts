@@ -6,6 +6,7 @@ import { test, expect } from "../fixtures/diagnostics";
 import { seedSession, sendMessage } from "../fixtures/helpers";
 import {
   assistantAnswerPhase,
+  delta,
   frame,
   runFinished,
   toolCallResult,
@@ -21,7 +22,7 @@ const FINAL_TEXT = "这是最终回答。";
 
 const SSE_CHUNKS = [
   frame(1, assistantAnswerPhase()),
-  `id: 2\ndata: ${FIRST_READY_TEXT}\n\n`,
+  frame(2, delta(FIRST_READY_TEXT)),
   frame(
     3,
     toolCallStart({ toolCallId: "t1", name: "list_tree", summary: "列出目录" }),
@@ -37,7 +38,7 @@ const SSE_CHUNKS = [
   frame(5, turnToolPhaseEnd()),
   frame(6, turnSegmentStart({ segmentId: "seg-2", kind: "answer" })),
   frame(7, assistantAnswerPhase()),
-  `id: 8\ndata: ${SECOND_READY_TEXT}\n\n`,
+  frame(8, delta(SECOND_READY_TEXT)),
   frame(
     9,
     toolCallStart({ toolCallId: "t2", name: "read_file", summary: "读取文件" }),
@@ -53,7 +54,7 @@ const SSE_CHUNKS = [
   frame(11, turnToolPhaseEnd()),
   frame(12, turnSegmentStart({ segmentId: "seg-3", kind: "answer" })),
   frame(13, assistantAnswerPhase()),
-  `id: 14\ndata: ${FINAL_TEXT}\n\n`,
+  frame(14, delta(FINAL_TEXT)),
   frame(15, runFinished()),
 ];
 
