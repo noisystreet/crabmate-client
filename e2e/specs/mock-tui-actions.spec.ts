@@ -1,5 +1,6 @@
 import { test, expect } from "../fixtures/diagnostics";
 import {
+  installChatStreamRoute,
   installDelayedMockSse,
   openSessionInRail,
   seedSession,
@@ -170,33 +171,20 @@ test("终端流：失败助手右键菜单可点重试", async ({ page }) => {
   const retry = page.getByTestId("message-turn-ctx-retry");
   await expect(retry).toBeVisible();
 
-  let streamHits = 0;
-  await page.route("**/chat/stream", async (route) => {
-    if (route.request().method() !== "POST") {
-      await route.continue();
-      return;
-    }
-    streamHits += 1;
-    const sse = [
+  const { posts: streamHits } = await installChatStreamRoute(
+    page,
+    [
       frame(1, assistantAnswerPhase()),
       frame(2, textMessageContent("重试成功")),
       frame(3, json({ type: "RUN_FINISHED" })),
-    ].join("");
-    await route.fulfill({
-      status: 200,
-      headers: {
-        "Content-Type": "text/event-stream",
-        "x-conversation-id": "e2e-retry-conv",
-        "x-stream-job-id": "e2e-retry-job",
-      },
-      body: sse,
-    });
-  });
+    ].join(""),
+    { conversationId: "e2e-retry-conv", streamJobId: "e2e-retry-job" },
+  );
 
   await retry.click();
   await expect(page.getByTestId("chat-tui-transcript")).toContainText(
     "重试成功",
     { timeout: 10_000 },
   );
-  expect(streamHits).toBeGreaterThanOrEqual(1);
+  expect(streamHits()).toBeGreaterThanOrEqual(1);
 });

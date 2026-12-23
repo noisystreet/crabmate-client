@@ -80,7 +80,7 @@ e2e/
 │   ├── helpers.ts         — 公共辅助的**入口 barrel**（只 `export *`；spec 照旧只认它）
 │   ├── api.ts             — serve API 基址 / Web Bearer / `#…` 交接 URL（handoff 键读 golden）
 │   ├── session.ts         — seedSession / openSessionInRail / sendMessage
-│   ├── sse_mock.ts        — installMockSse / installDelayedMockSse / waitForMockSseDone
+│   ├── sse_mock.ts        — installChatStreamRoute（/chat/stream 唯一入口）/ installMockSse / installDelayedMockSse / waitForMockSseDone
 │   ├── wait.ts            — 通用 DOM 等待原语（waitForDomQuiet / waitForText）
 │   ├── real_llm.ts        — 真实 LLM 凭证解析 / setupRealLLMSession* / waitForHealth / waitForReadyWhileApproving
 │   ├── http.ts            — 改真实响应里的个别字段（route.fetch，不手写整份 mock）
@@ -294,6 +294,14 @@ workflow 里**不**再维护名单 —— 手写名单曾漏掉 21 个「本机�
 （`scripts/e2e_sse_literal_budget.txt`，棘轮；`specs/sse-fixture-shape.spec.ts` 同样在 `EXEMPT` 里）。
 帧体按类型取 `delta(text)` / `textMessageContent(text)` / `json({...})` / `runFinished()` /
 `runError({...})` / `toolCall*()`。
+
+门禁 `scripts/check-e2e-chat-stream-route.sh` 盯 **mock 入口**：`e2e/**` 里不许再自己写
+`page.route("**/chat/stream")`（硬零，无预算文件；实现本身 `fixtures/sse_mock.ts` 除外）。该端点的 mock 只有 `fixtures/sse_mock.ts`
+一个入口 —— `installChatStreamRoute(page, script, opts)`：`script` 可以是固定正文、正文数组
+（按调用序号取、不足沿用最后一条）或 `(call) => 正文`；`opts` 给 `conversationId` /
+`streamJobId`（省略则按调用序号自增）/ `headers`；它自带 SSE 头（含 `access-control-expose-headers`）
+并回 `{ posts }` 计数读口。`installMockSse` 就是它的老签名包装（`streamJobId: "1"`）。
+fetch 层的分块流式 mock 仍是 `installDelayedMockSse`（不是 `page.route`，不受该门禁约束）。
 
 门禁 `scripts/check-e2e-diagnostics-import.sh` 盯**取证接线**：每个 spec 的 `test` 必须来自
 `../fixtures/diagnostics`，且 `e2e/` 里任何 `*.ts` 都不得从 `@playwright/test` 导 `test` ——

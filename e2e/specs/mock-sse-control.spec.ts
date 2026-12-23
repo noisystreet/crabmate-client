@@ -11,7 +11,11 @@
 
 import { test, expect } from "../fixtures/diagnostics";
 import type { Page } from "@playwright/test";
-import { seedSession, sendMessage } from "../fixtures/helpers";
+import {
+  installChatStreamRoute,
+  seedSession,
+  sendMessage,
+} from "../fixtures/helpers";
 import {
   assistantAnswerPhase,
   clarificationQuestionnaire,
@@ -25,26 +29,17 @@ import {
 /** 审批会话 id：审批弹窗靠响应头拿到它才能把裁决发回去。 */
 const APPROVAL_SESSION_ID = "mock-appr-session-001";
 
-function sseHeaders() {
-  return {
-    "content-type": "text/event-stream; charset=utf-8",
-    // 跨 Origin 时前端要读这几个头，必须显式 expose
-    "access-control-expose-headers":
-      "x-conversation-id,x-stream-job-id,x-approval-session-id",
-    "x-conversation-id": "e2e-sse",
-    "x-stream-job-id": "1",
-    "x-approval-session-id": APPROVAL_SESSION_ID,
-  };
-}
-
 /** 按序返回多个 SSE 正文（澄清问卷需要「第一轮问卷 → 第二轮正文」）。 */
 async function installSequenceSse(page: Page, bodies: string[]) {
-  let index = 0;
-  await page.route("**/chat/stream", (route) => {
-    if (route.request().method() !== "POST") return route.continue();
-    const body = bodies[Math.min(index, bodies.length - 1)];
-    index += 1;
-    return route.fulfill({ status: 200, headers: sseHeaders(), body });
+  await installChatStreamRoute(page, bodies, {
+    conversationId: "e2e-sse",
+    streamJobId: "1",
+    headers: {
+      // 跨 Origin 时前端要读这几个头：比默认多 expose 一个 x-approval-session-id
+      "access-control-expose-headers":
+        "x-conversation-id,x-stream-job-id,x-approval-session-id",
+      "x-approval-session-id": APPROVAL_SESSION_ID,
+    },
   });
 }
 

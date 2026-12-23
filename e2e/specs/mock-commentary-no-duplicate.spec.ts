@@ -9,8 +9,13 @@
  *   cd e2e && no_proxy=127.0.0.1,localhost npx playwright test specs/mock-commentary-no-duplicate.spec.ts
  */
 import { test, expect } from "../fixtures/diagnostics";
-import { Page, Route } from "@playwright/test";
-import { apiUrl, seedSession, sendMessage } from "../fixtures/helpers";
+import { Page } from "@playwright/test";
+import {
+  apiUrl,
+  installChatStreamRoute,
+  seedSession,
+  sendMessage,
+} from "../fixtures/helpers";
 import {
   assistantAnswerPhase,
   frameSeq,
@@ -149,30 +154,14 @@ async function installDelayedStream(
   );
 }
 
-async function installSequentialDelayedStreams(
-  page: Page,
-  streams: string[][],
-) {
-  let callIndex = 0;
-  await page.route("**/chat/stream", async (route: Route) => {
-    if (route.request().method() !== "POST") {
-      return route.continue();
-    }
-    const chunks = streams[Math.min(callIndex, streams.length - 1)] ?? [];
-    callIndex += 1;
-    const body = chunks.join("");
-    // 用分块 ReadableStream 模拟时序；route.fulfill 不支持自定义 stream，改为整包 + 短延迟由页面侧处理。
-    // 此处改走 fulfill 整包：多轮边界仍覆盖「旧 commentary 已存在」的移交条件。
-    return route.fulfill({
-      status: 200,
-      headers: {
-        "content-type": "text/event-stream; charset=utf-8",
-        "x-conversation-id": "e2e-commentary-multi",
-        "x-stream-job-id": String(callIndex),
-      },
-      body,
-    });
-  });
+async function installSequentialStreams(page: Page, streams: string[][]) {
+  // 每轮给一组帧，拼成整包回给页面（`route.fulfill` 不支持自定义 stream；分批那条路是
+  // `installDelayedMockSse` 的 fetch 层）。多轮边界仍覆盖「旧 commentary 已存在」的移交条件。
+  await installChatStreamRoute(
+    page,
+    streams.map((chunks) => chunks.join("")),
+    { conversationId: "e2e-commentary-multi" },
+  );
 }
 
 async function persistedSession(page: Page, sid: string) {
@@ -249,7 +238,7 @@ test("second-turn commentary must not vanish when prior commentary exists", asyn
   page,
 }) => {
   const sid = `s_e2e_commentary_multiturn_${Date.now()}`;
-  await installSequentialDelayedStreams(page, [
+  await installSequentialStreams(page, [
     toolTurnSse("1", PRIOR_COMMENTARY, PRIOR_ANSWER, "t-read-prior"),
     toolTurnSse("2", SECOND_COMMENTARY, SECOND_ANSWER, "t-read-second"),
   ]);

@@ -11,6 +11,8 @@ On release: move `[Unreleased]` entries into a new version section and tag (e.g.
 
 ## [Unreleased]
 
+- **E2E: `/chat/stream` mocks now go through one helper; hand-rolled routes are gated.** (#776)
+
 - **Bump `ammonia` to 4.2.7 for RUSTSEC-2026-0716 (XSS in `set` tag namespaces).**
 
 - **E2E: `fixtures/helpers.ts` splits into 5 domain modules; it is a barrel now.** (#776)

@@ -1,6 +1,10 @@
 import { test, expect } from "../fixtures/diagnostics";
 import type { Page } from "@playwright/test";
-import { seedSession, sendMessage } from "../fixtures/helpers";
+import {
+  installChatStreamRoute,
+  seedSession,
+  sendMessage,
+} from "../fixtures/helpers";
 import { frame, textMessageContent } from "../fixtures/sse";
 
 // #780 回归：SSE 流**没有终态帧**就 EOF 时，不能被当成「回合完成」。
@@ -16,22 +20,13 @@ const SID = "e2e-stream-eof-no-terminal";
 
 /** 装一个「正文吐完就 EOF、没有 RUN_FINISHED / stream_ended」的 mock，并返回 POST 计数读口。 */
 async function installEofMockSse(page: Page): Promise<() => number> {
-  let posts = 0;
-  await page.route("**/chat/stream", (route) => {
-    if (route.request().method() !== "POST") return route.continue();
-    posts += 1;
-    return route.fulfill({
-      status: 200,
-      headers: {
-        "content-type": "text/event-stream; charset=utf-8",
-        "access-control-expose-headers": "x-conversation-id,x-stream-job-id",
-        "x-conversation-id": "e2e-eof-conv",
-        "x-stream-job-id": "7",
-      },
-      body: frame(1, textMessageContent("只有正文，没有终态帧")),
-    });
-  });
-  return () => posts;
+  const { posts } = await installChatStreamRoute(
+    page,
+    frame(1, textMessageContent("只有正文，没有终态帧")),
+    // 固定 job id：续流请求带的还是同一个 job，才能验证「同一 job 被再次请求」。
+    { conversationId: "e2e-eof-conv", streamJobId: "7" },
+  );
+  return posts;
 }
 
 test("没有终态帧的 EOF 不算回合完成：会带 stream_resume 再请求", async ({
