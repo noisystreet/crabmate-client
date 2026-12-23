@@ -6,7 +6,8 @@
  * 收成一处；字段形状以仓根 `fixtures/sse_ag_ui_golden.jsonl` 为准，由
  * `specs/sse-fixture-shape.spec.ts` 核对。
  *
- * 门禁 `scripts/check-e2e-custom-type.sh`：`e2e/specs/**` 不许再手写 `customType`。
+ * 门禁 `scripts/check-e2e-custom-type.sh`（`e2e/specs/**` 不许再手写 `customType`）与
+ * `scripts/check-e2e-sse-literal.sh`（不许再手写 `\ndata: ` 帧文本）—— 帧只从这里的构造器出。
  *
  * 分两层：**帧**（`frame` 等，带 id 与信封）与**帧体**（`delta` / `custom` / `toolCallStart`
  * 等，就是 `data:` 后面那段）。帧体可以喂给 `frame(id, body)`，也可以塞进 `numbered()`。
@@ -83,6 +84,11 @@ export function custom(type: string, data?: unknown): SseBody {
 }
 
 // ── 帧体：AG-UI 内置帧 ──────────────────────────────────────────────────
+
+/** 正文 delta 帧体（`TEXT_MESSAGE_CONTENT`）—— 与纯文本 `delta()` 的区别是它带 JSON 信封。 */
+export function textMessageContent(text: string): SseBody {
+  return json({ type: "TEXT_MESSAGE_CONTENT", delta: text });
+}
 
 /** 思考 delta。 */
 export function reasoning(deltaText: string, messageId?: string): SseBody {

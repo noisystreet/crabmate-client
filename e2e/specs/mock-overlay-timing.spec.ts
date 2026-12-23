@@ -78,9 +78,9 @@ test.describe("overlay 消费时序回归", () => {
 
     const sse = [
       frame(1, assistantAnswerPhase()),
-      `id: 2\ndata: ${answerHead}\n\n`,
-      `id: 3\ndata: ${answerBody}\n\n`,
-      `id: 4\ndata: ${answerTail}\n\n`,
+      frame(2, delta(answerHead)),
+      frame(3, delta(answerBody)),
+      frame(4, delta(answerTail)),
       frame(5, json({ type: "RUN_FINISHED" })),
     ].join("");
 

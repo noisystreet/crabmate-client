@@ -11,6 +11,8 @@ On release: move `[Unreleased]` entries into a new version section and tag (e.g.
 
 ## [Unreleased]
 
+- **E2E: 59 remaining hand-written SSE frames move to `fixtures/sse.ts`; literal ratchet.** (#822)
+
 - **Live answer dedupe now goes by row identity, not text equality.** (#801)
 
 - **E2E clears 4 more `waitForTimeout`: monitor settle, chip poll and rAF pairing.** (#776)

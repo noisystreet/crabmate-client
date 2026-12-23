@@ -105,6 +105,9 @@ bash "$ROOT/scripts/check-e2e-no-sleep.sh"
 echo "[check] e2e customType budget (frames go through fixtures/sse.ts)"
 bash "$ROOT/scripts/check-e2e-custom-type.sh"
 
+echo "[check] e2e sse literal budget (no hand-written \\ndata: frames)"
+bash "$ROOT/scripts/check-e2e-sse-literal.sh"
+
 echo "[check] e2e diagnostics import (spec test/expect come from fixtures/diagnostics)"
 bash "$ROOT/scripts/check-e2e-diagnostics-import.sh"
 

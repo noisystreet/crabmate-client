@@ -1,0 +1,5 @@
+# E2E spec 里手写 SSE 帧文本（`\ndata: ` 形状）的剩余额度（棘轮，#822）。
+# 格式：`<e2e 下相对路径> max=<n>`；只减不增，清掉一处就把数字改小（清零就删掉这条）；
+# 条目的数字大于实际也失败。
+# 帧要走 `e2e/fixtures/sse.ts` 的构造器（形状由 `e2e/specs/sse-fixture-shape.spec.ts` 核对）。
+# 判据见 scripts/e2e_sse_literal_check.py。

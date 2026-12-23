@@ -6,7 +6,12 @@ import {
   seedSession,
   waitForMockSseDone,
 } from "../fixtures/helpers";
-import { assistantAnswerPhase, frame, json } from "../fixtures/sse";
+import {
+  assistantAnswerPhase,
+  frame,
+  json,
+  textMessageContent,
+} from "../fixtures/sse";
 
 // 通道选择的回归守卫（#762；实现见 `frontend/src/frame_schedule`）。
 //
@@ -65,8 +70,8 @@ function transcriptLane(stats: FrameStats): FrameLaneStats {
 /** 4 帧 mock SSE：answer 相 → 两段正文 → `RUN_FINISHED`（与 `raf-stall-repro` 同形）。 */
 const SSE_EVENTS = [
   frame(1, assistantAnswerPhase()),
-  `id: 2\ndata: ${json({ type: "TEXT_MESSAGE_CONTENT", delta: "**第一段" })}\n\n`,
-  `id: 3\ndata: ${json({ type: "TEXT_MESSAGE_CONTENT", delta: "，第二段**" })}\n\n`,
+  frame(2, textMessageContent("**第一段")),
+  frame(3, textMessageContent("，第二段**")),
   frame(4, json({ type: "RUN_FINISHED" })),
 ];
 

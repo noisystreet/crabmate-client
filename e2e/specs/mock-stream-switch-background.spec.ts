@@ -205,7 +205,7 @@ test("流式进行中切换会话不丢流且不错写 conversation_id", async (
     frame(1, assistantAnswerPhase()),
     frame(2, delta("第一段")),
     frame(3, delta("第二段")),
-    `id: 4\ndata: ${ANSWER}\n\n`,
+    frame(4, delta(ANSWER)),
     frame(5, json({ type: "RUN_FINISHED" })),
   ];
 

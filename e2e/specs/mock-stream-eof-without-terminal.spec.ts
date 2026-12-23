@@ -1,6 +1,7 @@
 import { test, expect } from "../fixtures/diagnostics";
 import type { Page } from "@playwright/test";
 import { seedSession, sendMessage } from "../fixtures/helpers";
+import { frame, textMessageContent } from "../fixtures/sse";
 
 // #780 回归：SSE 流**没有终态帧**就 EOF 时，不能被当成「回合完成」。
 //
@@ -27,7 +28,7 @@ async function installEofMockSse(page: Page): Promise<() => number> {
         "x-conversation-id": "e2e-eof-conv",
         "x-stream-job-id": "7",
       },
-      body: 'id: 1\ndata: {"type":"TEXT_MESSAGE_CONTENT","delta":"只有正文，没有终态帧"}\n\n',
+      body: frame(1, textMessageContent("只有正文，没有终态帧")),
     });
   });
   return () => posts;

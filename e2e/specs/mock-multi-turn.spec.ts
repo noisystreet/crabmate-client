@@ -12,7 +12,7 @@
 
 import { test, expect } from "../fixtures/diagnostics";
 import { seedSession, sendMessage } from "../fixtures/helpers";
-import { assistantAnswerPhase, frame, json } from "../fixtures/sse";
+import { assistantAnswerPhase, delta, frame, json } from "../fixtures/sse";
 
 test.describe("多轮对话回归", () => {
   test("two_turns_both_answers_visible", async ({ page }) => {
@@ -22,13 +22,13 @@ test.describe("多轮对话回归", () => {
 
     const sse1 = [
       frame(1, assistantAnswerPhase()),
-      `id: 2\ndata: ${turn1Answer}\n\n`,
+      frame(2, delta(turn1Answer)),
       frame(3, json({ type: "RUN_FINISHED" })),
     ].join("");
 
     const sse2 = [
       frame(1, assistantAnswerPhase()),
-      `id: 2\ndata: ${turn2Answer}\n\n`,
+      frame(2, delta(turn2Answer)),
       frame(3, json({ type: "RUN_FINISHED" })),
     ].join("");
 

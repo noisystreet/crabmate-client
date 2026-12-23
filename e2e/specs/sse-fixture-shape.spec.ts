@@ -164,6 +164,7 @@ test("每个帧体的形状都在金样里", () => {
       intro: "请补充",
       questions: [{ id: "a", label: "A?", required: true }],
     }),
+    sse.textMessageContent("第一段"),
     sse.reasoning("想一下"),
     sse.runFinished(),
     sse.runFinished({ threadId: "th", runId: "r" }),

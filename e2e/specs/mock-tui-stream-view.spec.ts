@@ -4,7 +4,12 @@ import {
   seedSession,
   sendMessage,
 } from "../fixtures/helpers";
-import { assistantAnswerPhase, frame, json } from "../fixtures/sse";
+import {
+  assistantAnswerPhase,
+  frame,
+  json,
+  textMessageContent,
+} from "../fixtures/sse";
 
 const SID = "e2e-tui-stream-view";
 
@@ -18,8 +23,8 @@ test("终端流按行渲染：流式半行纯文本，结束后 Markdown 生效"
     page,
     [
       frame(1, assistantAnswerPhase()),
-      `id: 2\ndata: ${json({ type: "TEXT_MESSAGE_CONTENT", delta: "**第一段" })}\n\n`,
-      `id: 3\ndata: ${json({ type: "TEXT_MESSAGE_CONTENT", delta: "，第二段**" })}\n\n`,
+      frame(2, textMessageContent("**第一段")),
+      frame(3, textMessageContent("，第二段**")),
       frame(4, json({ type: "RUN_FINISHED" })),
     ],
     220,

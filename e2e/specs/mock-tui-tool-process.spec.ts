@@ -5,6 +5,8 @@ import {
   delta,
   frame,
   json,
+  textMessageContent,
+  toolCallResult,
   toolCallStart,
   toolRunning,
 } from "../fixtures/sse";
@@ -26,17 +28,16 @@ test("终端流工具过程：一行摘要 + 可展开详情", async ({ page }) 
       }),
     ),
     frame(4, toolRunning(true)),
-    `id: 5\ndata: ${JSON.stringify({
-      type: "TOOL_CALL_RESULT",
-      toolCallId: "tc-tui-1",
-      content: toolOutput,
-      metadata: { name: "read_file", ok: true, summary: "读取成功" },
-    })}\n\n`,
+    frame(
+      5,
+      toolCallResult({
+        toolCallId: "tc-tui-1",
+        content: toolOutput,
+        metadata: { name: "read_file", ok: true, summary: "读取成功" },
+      }),
+    ),
     frame(6, assistantAnswerPhase()),
-    `id: 7\ndata: ${JSON.stringify({
-      type: "TEXT_MESSAGE_CONTENT",
-      delta: postToolAnswer,
-    })}\n\n`,
+    frame(7, textMessageContent(postToolAnswer)),
     frame(8, json({ type: "RUN_FINISHED" })),
   ].join("");
 
