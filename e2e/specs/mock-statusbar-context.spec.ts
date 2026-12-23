@@ -25,7 +25,7 @@ import { test, expect } from "../fixtures/diagnostics";
 import type { Page } from "@playwright/test";
 import { stubJson } from "../fixtures/http";
 import {
-  MOCK_SSE_CORS_EXPOSE,
+  installChatStreamRoute,
   seedSession,
   sendMessage,
 } from "../fixtures/helpers";
@@ -122,24 +122,11 @@ function installSequencedMockSse(
   turns: TurnTokens[],
   convId: string,
 ) {
-  let callCount = 0;
-  return page.route("**/chat/stream", (route) => {
-    if (route.request().method() !== "POST") {
-      return route.continue();
-    }
-    const idx = Math.min(callCount, turns.length - 1);
-    callCount++;
-    return route.fulfill({
-      status: 200,
-      headers: {
-        "content-type": "text/event-stream; charset=utf-8",
-        ...MOCK_SSE_CORS_EXPOSE,
-        "x-conversation-id": convId,
-        "x-stream-job-id": String(callCount),
-      },
-      body: sseBodyForTurn(turns[idx]),
-    });
-  });
+  return installChatStreamRoute(
+    page,
+    (call) => sseBodyForTurn(turns[Math.min(call.index, turns.length - 1)]),
+    { conversationId: convId },
+  );
 }
 
 /**

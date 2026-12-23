@@ -11,7 +11,11 @@
  */
 
 import { test, expect } from "../fixtures/diagnostics";
-import { seedSession, sendMessage } from "../fixtures/helpers";
+import {
+  installChatStreamRoute,
+  seedSession,
+  sendMessage,
+} from "../fixtures/helpers";
 import { assistantAnswerPhase, delta, frame, json } from "../fixtures/sse";
 
 test.describe("多轮对话回归", () => {
@@ -32,22 +36,8 @@ test.describe("多轮对话回归", () => {
       frame(3, json({ type: "RUN_FINISHED" })),
     ].join("");
 
-    // 注册路由，根据调用次数返回不同的 SSE
-    let callCount = 0;
-    await page.route("**/chat/stream", (route) => {
-      if (route.request().method() !== "POST") return route.continue();
-      callCount++;
-      const body = callCount === 1 ? sse1 : sse2;
-      return route.fulfill({
-        status: 200,
-        headers: {
-          "content-type": "text/event-stream; charset=utf-8",
-          "x-conversation-id": "e2e-conv",
-          "x-stream-job-id": String(callCount),
-        },
-        body,
-      });
-    });
+    // 注册路由：第 1 轮 sse1，之后每轮 sse2（正文序列「不足则沿用最后一条」）
+    await installChatStreamRoute(page, [sse1, sse2]);
 
     await seedSession(page, "s_e2e_mock_multi");
 

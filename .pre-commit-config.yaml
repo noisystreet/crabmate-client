@@ -321,6 +321,14 @@ repos:
         always_run: true
         stages: [pre-commit]
 
+      - id: check-e2e-chat-stream-route
+        name: e2e chat-stream route (use installChatStreamRoute; no page.route)
+        entry: bash scripts/check-e2e-chat-stream-route.sh
+        language: system
+        pass_filenames: false
+        always_run: true
+        stages: [pre-commit]
+
       - id: check-e2e-diagnostics-import
         name: e2e diagnostics import (spec test/expect come from fixtures/diagnostics)
         entry: bash scripts/check-e2e-diagnostics-import.sh

@@ -1,7 +1,8 @@
 import { test, expect } from "../fixtures/diagnostics";
-import { Page, Route } from "@playwright/test";
+import { Page } from "@playwright/test";
 import {
   apiUrl,
+  installChatStreamRoute,
   openSessionInRail,
   seedSession,
   sendMessage,
@@ -77,22 +78,8 @@ function answerOnlySse(answer: string): string {
 }
 
 async function installSequentialStreams(page: Page, streams: string[]) {
-  let callIndex = 0;
-  await page.route("**/chat/stream", (route: Route) => {
-    if (route.request().method() !== "POST") {
-      return route.continue();
-    }
-    const body = streams[Math.min(callIndex, streams.length - 1)];
-    callIndex += 1;
-    return route.fulfill({
-      status: 200,
-      headers: {
-        "content-type": "text/event-stream; charset=utf-8",
-        "x-conversation-id": "e2e-v2-multi-turn",
-        "x-stream-job-id": String(callIndex),
-      },
-      body,
-    });
+  await installChatStreamRoute(page, streams, {
+    conversationId: "e2e-v2-multi-turn",
   });
 }
 

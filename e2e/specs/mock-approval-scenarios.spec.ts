@@ -11,7 +11,11 @@
 
 import { test, expect } from "../fixtures/diagnostics";
 import { Page, Route } from "@playwright/test";
-import { seedSession, sendMessage } from "../fixtures/helpers";
+import {
+  installChatStreamRoute,
+  seedSession,
+  sendMessage,
+} from "../fixtures/helpers";
 import {
   assistantAnswerPhase,
   commandApproval,
@@ -33,30 +37,20 @@ const BASE_SID = "s_e2e_mock_approval";
  * 安装 mock SSE 响应，并在响应头中包含 approval-session-id。
  * 同时拦截 /chat/approval POST 以防止真实后端因无对应 session 报错。
  */
-function installMockSseWithApproval(
+async function installMockSseWithApproval(
   page: Page,
   sseBody: string,
   convId = "e2e-conv-approval",
 ) {
   // 拦截 /chat/stream 返回 mock SSE，含 x-approval-session-id 头
-  void page.route("**/chat/stream", (route: Route) => {
-    if (route.request().method() !== "POST") {
-      return route.continue();
-    }
-    return route.fulfill({
-      status: 200,
-      headers: {
-        "content-type": "text/event-stream; charset=utf-8",
-        "x-conversation-id": convId,
-        "x-stream-job-id": "1",
-        "x-approval-session-id": "mock-appr-session-001",
-      },
-      body: sseBody,
-    });
+  await installChatStreamRoute(page, sseBody, {
+    conversationId: convId,
+    streamJobId: "1",
+    headers: { "x-approval-session-id": "mock-appr-session-001" },
   });
 
   // 拦截 /chat/approval POST 返回 204（模拟后端接受的审批决策）
-  void page.route("**/chat/approval", (route: Route) => {
+  await page.route("**/chat/approval", (route: Route) => {
     if (route.request().method() !== "POST") {
       return route.continue();
     }
