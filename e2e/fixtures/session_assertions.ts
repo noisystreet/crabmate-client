@@ -6,7 +6,8 @@
  * 本模块提供 **就绪后立刻** 可跑的检查，不依赖 server_revision 稳定。
  */
 import { expect, type Page } from "@playwright/test";
-import { apiUrl, openSessionInRail } from "./helpers";
+import { apiUrl } from "./api";
+import { openSessionInRail } from "./session";
 
 export type PersistedMessage = {
   id?: string;

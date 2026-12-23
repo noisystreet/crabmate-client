@@ -77,7 +77,15 @@ e2e/
 ├── .gitignore
 ├── fixtures/
 │   ├── diagnostics.ts     — 扩展 test：失败时附 console / pageerror（spec 的 test 从这里导）
-│   ├── helpers.ts         — 公共辅助函数
+│   ├── helpers.ts         — 公共辅助的**入口 barrel**（只 `export *`；spec 照旧只认它）
+│   ├── api.ts             — serve API 基址 / Web Bearer / `#…` 交接 URL（handoff 键读 golden）
+│   ├── session.ts         — seedSession / openSessionInRail / sendMessage
+│   ├── sse_mock.ts        — installMockSse / installDelayedMockSse / waitForMockSseDone
+│   ├── wait.ts            — 通用 DOM 等待原语（waitForDomQuiet / waitForText）
+│   ├── real_llm.ts        — 真实 LLM 凭证解析 / setupRealLLMSession* / waitForHealth / waitForReadyWhileApproving
+│   ├── http.ts            — 改真实响应里的个别字段（route.fetch，不手写整份 mock）
+│   ├── session_assertions.ts — 会话双写 / 导出一致性断言
+│   ├── style.ts           — 读计算样式（断言颜色 / 尺寸的唯一入口）
 │   └── sse.ts             — SSE 帧构造器（信封 + 帧体 + 三种剧本）；spec 不再手写帧文本
 └── specs/
     ├── mock-overlay-timing.spec.ts  — mock SSE 回归测试（CI 运行）
@@ -89,7 +97,9 @@ e2e/
 ### 添加新测试
 
 1. 在 `specs/` 下创建 `*.spec.ts`
-2. 引入 `fixtures/helpers.ts` 中的辅助函数
+2. 引入 `fixtures/helpers.ts` 中的辅助函数（它是 **barrel**：实际按域拆在 `api.ts` /
+   `session.ts` / `sse_mock.ts` / `wait.ts` / `real_llm.ts`。新 helper 落对应域的模块，
+   并在 `helpers.ts` 补一行 `export *` —— 别把 barrel 养回几百行的杂物间）
 3. `test` / `expect` 从 `../fixtures/diagnostics` 导入（失败取证 fixture 挂在那个 `test` 上；
    从 `@playwright/test` 导 `test` 会静默丢 console，门禁 `check-e2e-diagnostics-import` 会拦）。
    `type Page` / `Route` 这类类型导入照旧从 `@playwright/test` 取

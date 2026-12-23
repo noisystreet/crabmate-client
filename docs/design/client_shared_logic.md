@@ -275,7 +275,7 @@ insert 首词必须是 `Head::as_str()`、三处差异逐条钉住（顺带钉 `
 | connect | `handoff.rs` → `build_*_handoff_url` |
 | frontend | `api/connect_handoff.rs`（消费 + `replaceState`） |
 | web-host | `root.rs` → `page_url` |
-| Playwright | `e2e/fixtures/helpers.ts`（TS 不能依赖 crate；字面量须与常量一致） |
+| Playwright | `e2e/fixtures/api.ts`（TS 不能依赖 crate；字面量须与常量一致） |
 
 共享：`API_BASE_HASH_KEY` / `BEARER_HASH_KEY`、`percent_encode_unreserved`、`handoff_hash_fragment`。`history.replaceState`、hash 解析解码仍留 WASM（`urlencoding`）。
 

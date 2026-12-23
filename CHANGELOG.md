@@ -13,6 +13,8 @@ On release: move `[Unreleased]` entries into a new version section and tag (e.g.
 
 - **Bump `ammonia` to 4.2.7 for RUSTSEC-2026-0716 (XSS in `set` tag namespaces).**
 
+- **E2E: `fixtures/helpers.ts` splits into 5 domain modules; it is a barrel now.** (#776)
+
 - **E2E: 59 remaining hand-written SSE frames move to `fixtures/sse.ts`; literal ratchet.** (#822)
 
 - **Live answer dedupe now goes by row identity, not text equality.** (#801)
