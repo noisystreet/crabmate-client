@@ -27,7 +27,7 @@
  */
 import { test, expect } from "../fixtures/diagnostics";
 import type { Page } from "@playwright/test";
-import { apiUrl, openSessionInRail } from "../fixtures/helpers";
+import { openSessionInRail } from "../fixtures/helpers";
 import {
   fetchPersistedSession,
   type PersistedMessage,
@@ -144,40 +144,19 @@ test.describe("水合双工具卡 / 终答夹心（export 20260808）", () => {
   }) => {
     const sid = `s_e2e_hydrate_dup_cold_${Date.now()}`;
     const conversationId = `conv-hydrate-dup-cold-${Date.now()}`;
-    await seed(sid);
+    // mock 路由与桶都要在首帧水合之前到位（`seed` 绑着一次导航）：页面载入后再 PUT 桶会与
+    // SPA 的 400ms 防抖整表回写竞态（见 `seedSession` 头注）。
     await installOpenAiHistoryRoute(page, conversationId, 1);
-
-    await page.evaluate(
-      async ({ url, sessionId, cid }) => {
-        await fetch(url, {
-          method: "PUT",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({
-            sessions: [
-              {
-                id: sessionId,
-                // 冷启动：无 v2 projection，走服务端快照替换
-                layout_schema_version: 1,
-                title: "e2e-hydrate-dup-cold",
-                draft: "",
-                updated_at: Date.now(),
-                pinned: false,
-                starred: false,
-                server_conversation_id: cid,
-                server_revision: 0,
-                messages: [],
-              },
-            ],
-            active_session_id: sessionId,
-          }),
-        });
+    await seed(sid, {
+      session: {
+        // 冷启动：无 v2 projection，走服务端快照替换
+        layout_schema_version: 1,
+        title: "e2e-hydrate-dup-cold",
+        server_conversation_id: conversationId,
+        server_revision: 0,
+        messages: [],
       },
-      {
-        url: apiUrl("/user-data/workspaces/current/sessions"),
-        sessionId: sid,
-        cid: conversationId,
-      },
-    );
+    });
 
     await page.reload({ waitUntil: "networkidle", timeout: 20_000 });
     await page.waitForSelector(`[data-testid="${TESTID.chatComposerInput}"]`);
@@ -225,79 +204,44 @@ test.describe("水合双工具卡 / 终答夹心（export 20260808）", () => {
   }) => {
     const sid = `s_e2e_hydrate_dup_merge_${Date.now()}`;
     const conversationId = `conv-hydrate-dup-merge-${Date.now()}`;
-    await seed(sid);
+    // 同上：路由与桶都要在 `seed` 的导航之前到位。
     await installOpenAiHistoryRoute(page, conversationId, 2);
-
-    await page.evaluate(
-      async ({
-        url,
-        sessionId,
-        cid,
-        callCard,
-        finalAnswer,
-        resultBody,
-        userPrompt,
-      }) => {
-        await fetch(url, {
-          method: "PUT",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({
-            sessions: [
-              {
-                id: sessionId,
-                layout_schema_version: 1,
-                title: "e2e-hydrate-dup-merge",
-                draft: "",
-                updated_at: Date.now(),
-                pinned: false,
-                starred: false,
-                server_conversation_id: cid,
-                server_revision: 1,
-                history_window_start: 0,
-                messages: [
-                  {
-                    id: "u-local",
-                    role: "user",
-                    text: userPrompt,
-                    reasoning_text: "",
-                    created_at: 1,
-                  },
-                  // 本地只有 1 条结果工具行（与 export 前半一致）；水合后被服务端快照替换
-                  {
-                    id: "sse-tool-result",
-                    role: "system",
-                    text: "get_current_time",
-                    reasoning_text: resultBody,
-                    is_tool: true,
-                    tool_call_id: "tc_time",
-                    tool_name: "get_current_time",
-                    created_at: 2,
-                  },
-                  {
-                    id: "a-local",
-                    role: "assistant",
-                    text: finalAnswer,
-                    reasoning_text: "",
-                    created_at: 3,
-                  },
-                ],
-              },
-            ],
-            active_session_id: sessionId,
-          }),
-        });
-        void callCard;
+    await seed(sid, {
+      session: {
+        layout_schema_version: 1,
+        title: "e2e-hydrate-dup-merge",
+        server_conversation_id: conversationId,
+        server_revision: 1,
+        history_window_start: 0,
+        messages: [
+          {
+            id: "u-local",
+            role: "user",
+            text: USER_PROMPT,
+            reasoning_text: "",
+            created_at: 1,
+          },
+          // 本地只有 1 条结果工具行（与 export 前半一致）；水合后被服务端快照替换
+          {
+            id: "sse-tool-result",
+            role: "system",
+            text: "get_current_time",
+            reasoning_text: TOOL_RESULT_BODY,
+            is_tool: true,
+            tool_call_id: "tc_time",
+            tool_name: "get_current_time",
+            created_at: 2,
+          },
+          {
+            id: "a-local",
+            role: "assistant",
+            text: FINAL_ANSWER,
+            reasoning_text: "",
+            created_at: 3,
+          },
+        ],
       },
-      {
-        url: apiUrl("/user-data/workspaces/current/sessions"),
-        sessionId: sid,
-        cid: conversationId,
-        callCard: CALL_CARD_TEXT,
-        finalAnswer: FINAL_ANSWER,
-        resultBody: TOOL_RESULT_BODY,
-        userPrompt: USER_PROMPT,
-      },
-    );
+    });
 
     await page.reload({ waitUntil: "networkidle", timeout: 20_000 });
     await page.waitForSelector(`[data-testid="${TESTID.chatComposerInput}"]`);
