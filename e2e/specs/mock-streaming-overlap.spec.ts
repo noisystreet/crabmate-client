@@ -17,6 +17,7 @@ import {
   turnSegmentStart,
   turnToolPhaseEnd,
 } from "../fixtures/sse";
+import { TESTID } from "../fixtures/testids";
 
 const DELAYED_SSE_CHUNKS = [
   frame(1, assistantAnswerPhase()),
@@ -205,12 +206,12 @@ test("delayed multi-tool stream reuses each active row without overlap", async (
   await seedSession(page, "s_e2e_stream_overlap");
   await sendMessage(page, "编写一个简单 C++ 程序");
   await expect(
-    page.locator('[data-testid="chat-messages-scroller"]'),
+    page.locator(`[data-testid="${TESTID.chatMessagesScroller}"]`),
   ).toContainText("C++ 程序已成功编译并执行", { timeout: 30_000 });
   // 收尾等两个信号（此前是 `waitForTimeout(300)`）：本轮流把最后一帧交出去，
   // 再等滚动容器的 DOM 连续 8 帧没变 —— 采样这才算覆盖到终态渲染。
   await waitForMockSseDone(page);
-  await waitForDomQuiet(page, '[data-testid="chat-messages-scroller"]');
+  await waitForDomQuiet(page, `[data-testid="${TESTID.chatMessagesScroller}"]`);
 
   const overlap = await page.evaluate(() => {
     const state = globalThis as typeof globalThis & {

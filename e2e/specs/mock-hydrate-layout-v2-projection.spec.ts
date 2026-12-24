@@ -21,6 +21,7 @@ import { test, expect } from "../fixtures/diagnostics";
 import type { Page } from "@playwright/test";
 import { apiUrl, openSessionInRail, seedSession } from "../fixtures/helpers";
 import { fetchPersistedSession } from "../fixtures/session_assertions";
+import { TESTID } from "../fixtures/testids";
 
 const TOOL_NAME = "get_current_time";
 const TOOL_CALL_ID = "tc_time";
@@ -137,7 +138,7 @@ test.describe("水合按 layout 升级 v2 投影（#545）", () => {
     await seedEmptyBoundSession(page, sid, conversationId);
 
     await page.reload({ waitUntil: "networkidle", timeout: 20_000 });
-    await page.waitForSelector('[data-testid="chat-composer-input"]');
+    await page.waitForSelector(`[data-testid="${TESTID.chatComposerInput}"]`);
     await openSessionInRail(page, sid);
 
     await expect
@@ -170,7 +171,7 @@ test.describe("水合按 layout 升级 v2 投影（#545）", () => {
     expect(firstSession?.layout_schema_version).toBe(2);
 
     await page.reload({ waitUntil: "networkidle", timeout: 20_000 });
-    await page.waitForSelector('[data-testid="chat-composer-input"]');
+    await page.waitForSelector(`[data-testid="${TESTID.chatComposerInput}"]`);
     await openSessionInRail(page, sid);
     await expect
       .poll(async () => countDomToolTurns(page), { timeout: 15_000 })

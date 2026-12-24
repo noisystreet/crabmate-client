@@ -21,6 +21,7 @@ import {
   json,
   turnSegmentStart,
 } from "../fixtures/sse";
+import { TESTID } from "../fixtures/testids";
 
 const TURN1_TEXT = "第一轮：分析项目结构。";
 const TURN2_TEXT = "第二轮：生成构建脚本。";
@@ -44,13 +45,14 @@ test("单流内两轮气泡轮换不多产生空气泡", async ({ page }) => {
   await sendMessage(page, "分析并构造项目");
 
   // 等待流结束
-  await expect(page.locator('[data-testid="status-bar"]')).toContainText(
-    "就绪",
-    { timeout: 25000 },
-  );
+  await expect(
+    page.locator(`[data-testid="${TESTID.statusBar}"]`),
+  ).toContainText("就绪", { timeout: 25000 });
 
   // 两轮的回答正文均可见
-  const scroller = page.locator('[data-testid="chat-messages-scroller"]');
+  const scroller = page.locator(
+    `[data-testid="${TESTID.chatMessagesScroller}"]`,
+  );
   await expect(scroller).toContainText(TURN1_TEXT, { timeout: 5000 });
   await expect(scroller).toContainText(TURN2_TEXT, { timeout: 5000 });
 

@@ -41,16 +41,17 @@ import {
   setupRealLLMSessionPreferringKeyring,
   waitForReadyWhileApproving,
 } from "../fixtures/helpers";
+import { TESTID } from "../fixtures/testids";
 
 const API_KEY = resolveOptionalApiKeyFromEnvOrToml();
 
-const SCROLLER = '[data-testid="chat-messages-scroller"]';
-const STATUS_BAR = '[data-testid="status-bar"]';
-const STOP_BUTTON = '[data-testid="chat-stop-button"]';
-const TOOL_PROCESS = '[data-testid="chat-tui-tool-process"]';
+const SCROLLER = `[data-testid="${TESTID.chatMessagesScroller}"]`;
+const STATUS_BAR = `[data-testid="${TESTID.statusBar}"]`;
+const STOP_BUTTON = `[data-testid="${TESTID.chatStopButton}"]`;
+const TOOL_PROCESS = `[data-testid="${TESTID.chatTuiToolProcess}"]`;
 const TOOL_STATUS = `${TOOL_PROCESS} .chat-tui-tool-status`;
 const TOOL_NAME = `${TOOL_PROCESS} .chat-tui-tool-name`;
-const APPROVAL_MODAL = '[data-testid="approval-modal"]';
+const APPROVAL_MODAL = `[data-testid="${TESTID.approvalModal}"]`;
 
 /** 强约束：同步执行长命令，确保工具卡有稳定的运行态窗口可中断。 */
 const LONG_TOOL_PROMPT =
@@ -108,7 +109,7 @@ async function ensureTempWorkspace(page: Page): Promise<string> {
   }
 
   await page.reload({ waitUntil: "networkidle", timeout: 20_000 });
-  await page.waitForSelector('[data-testid="chat-composer-input"]', {
+  await page.waitForSelector(`[data-testid="${TESTID.chatComposerInput}"]`, {
     timeout: 15_000,
   });
   return wsDir;
@@ -118,11 +119,13 @@ async function ensureTempWorkspace(page: Page): Promise<string> {
 async function approveIfVisible(page: Page): Promise<boolean> {
   const modal = page.locator(APPROVAL_MODAL);
   if (!(await modal.isVisible().catch(() => false))) return false;
-  const allowAlways = page.locator('[data-testid="approval-allow-always"]');
+  const allowAlways = page.locator(
+    `[data-testid="${TESTID.approvalAllowAlways}"]`,
+  );
   if (await allowAlways.isVisible().catch(() => false)) {
     await allowAlways.click();
   } else {
-    await page.locator('[data-testid="approval-allow-once"]').click();
+    await page.locator(`[data-testid="${TESTID.approvalAllowOnce}"]`).click();
   }
   await expect(modal).not.toBeVisible({ timeout: 10_000 });
   return true;
@@ -271,7 +274,7 @@ test.describe("真实 LLM：长工具执行中停止后继续必须能拿到回�
       ).toBe(false);
 
       const errorToasts = await page
-        .locator('[data-testid="error-toast"]')
+        .locator(`[data-testid="${TESTID.errorToast}"]`)
         .count();
       expect(errorToasts).toBe(0);
     } finally {

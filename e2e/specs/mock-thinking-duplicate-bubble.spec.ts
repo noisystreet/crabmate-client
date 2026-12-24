@@ -28,6 +28,7 @@ import {
   toolCallStart,
   turnToolPhaseEnd,
 } from "../fixtures/sse";
+import { TESTID } from "../fixtures/testids";
 
 const STREAM_DELAY_MS = 120;
 const THINK_1 = "第一轮：我先看看工作区里装了哪些技能，";
@@ -189,11 +190,11 @@ for (const scenario of [
     await installDupSampler(page, scenario.needles);
     await sendMessage(page, "你有哪些技能");
 
-    const transcript = page.getByTestId("chat-tui-transcript");
+    const transcript = page.getByTestId(TESTID.chatTuiTranscript);
     await expect(transcript).toContainText(scenario.firstText, {
       timeout: 20_000,
     });
-    await expect(page.getByTestId("status-bar")).toContainText("就绪", {
+    await expect(page.getByTestId(TESTID.statusBar)).toContainText("就绪", {
       timeout: 45_000,
     });
 

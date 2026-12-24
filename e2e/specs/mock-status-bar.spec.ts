@@ -11,20 +11,21 @@
 
 import { test, expect } from "../fixtures/diagnostics";
 import { seedSession } from "../fixtures/helpers";
+import { TESTID } from "../fixtures/testids";
 
 test("页面加载后 footer 状态栏可见", async ({ page }) => {
   await seedSession(page, "s_e2e_status", { sidePanelView: "workspace" });
 
-  await expect(page.getByTestId("status-bar")).toBeVisible();
+  await expect(page.getByTestId(TESTID.statusBar)).toBeVisible();
 });
 
 test("点击 agent role 触发器弹出向上菜单", async ({ page }) => {
   await seedSession(page, "s_e2e_role", { sidePanelView: "workspace" });
 
   // 先确认状态栏在位，否则下面的点击失败会指向错误的原因
-  await expect(page.getByTestId("status-bar")).toBeVisible();
+  await expect(page.getByTestId(TESTID.statusBar)).toBeVisible();
 
-  await page.getByTestId("status-agent-role-trigger").click();
+  await page.getByTestId(TESTID.statusAgentRoleTrigger).click();
 
   await expect(page.locator(".status-chip-menu")).toBeVisible();
 });

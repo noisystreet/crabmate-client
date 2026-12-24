@@ -23,6 +23,7 @@ import {
   setupRealLLMSessionPreferringKeyring,
   waitForReadyWhileApproving,
 } from "../fixtures/helpers";
+import { TESTID } from "../fixtures/testids";
 
 const API_KEY = resolveOptionalApiKeyFromEnvOrToml();
 const SID_BASE = "s_e2e_real_tool_call";
@@ -67,7 +68,7 @@ async function ensureTempWorkspace(page: Page): Promise<string> {
   }
 
   await page.reload({ waitUntil: "networkidle", timeout: 20_000 });
-  await page.waitForSelector('[data-testid="chat-composer-input"]', {
+  await page.waitForSelector(`[data-testid="${TESTID.chatComposerInput}"]`, {
     timeout: 15_000,
   });
   return wsDir;
@@ -118,17 +119,19 @@ test.describe("真实 LLM：工具调用场景", () => {
         throw new Error("PUT /user-data/workspaces/current/sessions 失败");
       }
       await page.reload({ waitUntil: "networkidle", timeout: 20_000 });
-      await page.waitForSelector('[data-testid="chat-composer-input"]', {
-        timeout: 15_000,
-      });
+      await page.waitForSelector(
+        `[data-testid="${TESTID.chatComposerInput}"]`,
+        {
+          timeout: 15_000,
+        },
+      );
       await sendMessage(page, "列出当前工作区目录结构，用列表工具。");
 
       await waitForReadyWhileApproving(page, 180_000);
 
-      await expect(page.locator('[data-testid="status-bar"]')).toContainText(
-        "就绪",
-        { timeout: 5_000 },
-      );
+      await expect(
+        page.locator(`[data-testid="${TESTID.statusBar}"]`),
+      ).toContainText("就绪", { timeout: 5_000 });
 
       const toolCards = await page
         .locator("section.chat-tui-turn--tool")
@@ -136,11 +139,11 @@ test.describe("真实 LLM：工具调用场景", () => {
       expect(toolCards).toBeGreaterThanOrEqual(1);
 
       await expect(
-        page.locator('[data-testid="chat-messages-scroller"]'),
+        page.locator(`[data-testid="${TESTID.chatMessagesScroller}"]`),
       ).not.toBeEmpty({ timeout: 5_000 });
 
       const errorToasts = await page
-        .locator('[data-testid="error-toast"]')
+        .locator(`[data-testid="${TESTID.errorToast}"]`)
         .count();
       expect(errorToasts).toBe(0);
     } finally {

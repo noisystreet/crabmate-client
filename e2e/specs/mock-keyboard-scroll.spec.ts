@@ -14,8 +14,9 @@ import {
   installMockSse,
 } from "../fixtures/helpers";
 import { assistantAnswerPhase, delta, frame, json } from "../fixtures/sse";
+import { TESTID } from "../fixtures/testids";
 
-const SCROLLER = '[data-testid="chat-messages-scroller"]';
+const SCROLLER = `[data-testid="${TESTID.chatMessagesScroller}"]`;
 
 /** 播种 N 条 user 消息（足够撑出滚动区域）。 */
 async function seedScrollSession(page: Page, sid: string, prefix: string) {
@@ -49,7 +50,7 @@ function atBottom(page: Page) {
 test("End 键把消息区滚到底", async ({ page }) => {
   await seedScrollSession(page, "s_e2e_keys", "e2e-scroll");
 
-  await page.getByTestId("chat-composer-input").focus();
+  await page.getByTestId(TESTID.chatComposerInput).focus();
 
   // 先滚到顶，确保 End 有距离可走
   await page.keyboard.press("Home");
@@ -69,7 +70,7 @@ test("Home 键把消息区滚到顶", async ({ page }) => {
   }, SCROLLER);
   expect(await scrollTop(page)).toBeGreaterThan(0);
 
-  await page.getByTestId("chat-composer-input").focus();
+  await page.getByTestId(TESTID.chatComposerInput).focus();
   await page.keyboard.press("Home");
 
   await expect.poll(() => scrollTop(page)).toBe(0);

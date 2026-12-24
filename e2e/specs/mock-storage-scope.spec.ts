@@ -19,6 +19,7 @@ import { test, expect } from "../fixtures/diagnostics";
 import type { Page } from "@playwright/test";
 
 import { homeUrlWithOptionalWebBearer } from "../fixtures/helpers";
+import { TESTID } from "../fixtures/testids";
 
 /** 思考模式：本机两态、且按连接分域（换成另一台 serve 时模型配置本就不同）。 */
 const THINKING_MODE_KEY = "crabmate-llm-thinking-mode";
@@ -94,7 +95,7 @@ async function openWithStorage(
     timeout: 20_000,
   });
   // 等前端挂载完成：思考模式在这一刻已经从 `localStorage` 读过一次。
-  await page.waitForSelector('[data-testid="chat-composer-input"]', {
+  await page.waitForSelector(`[data-testid="${TESTID.chatComposerInput}"]`, {
     timeout: 20_000,
   });
 }
@@ -138,7 +139,7 @@ test("一级键没有锚时直接采用，不迁移出连接级键", async ({ pa
   // 注：`aria-checked` 目前只以 JS property 存在（Leptos `prop:` 前缀不落 DOM attribute），
   // 属独立的 a11y 问题，不在本 spec 范围 —— 所以这里断言产品实际用来表达状态的 class。
   await expect(
-    page.locator('[data-testid="status-thinking-toggle"]'),
+    page.locator(`[data-testid="${TESTID.statusThinkingToggle}"]`),
   ).toHaveClass(/settings-model-toggle-on/);
   // 一级键保持原样（只读，不覆盖）。
   expect(await readKey(page, `${THINKING_MODE_KEY}#lane-a`)).toBe("on");

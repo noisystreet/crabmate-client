@@ -17,6 +17,7 @@ import {
   toolRunning,
   turnToolPhaseEnd,
 } from "../fixtures/sse";
+import { TESTID } from "../fixtures/testids";
 
 const FINAL_MARKER = "scroll-stream-final-marker";
 
@@ -194,9 +195,9 @@ async function dragScrollbarUp(page: Page, pixels = 320) {
 
 async function waitForStreamDone(page: Page) {
   await waitForText(page, FINAL_MARKER);
-  await expect(page.locator('[data-testid="status-bar"]')).toContainText(
-    "就绪",
-  );
+  await expect(
+    page.locator(`[data-testid="${TESTID.statusBar}"]`),
+  ).toContainText("就绪");
   // 终态 Markdown 的收尾排版是异步的：等滚动容器高度连续几帧不变再读几何量，
   // 不再固定等一段墙钟（原先这里等 200ms）。
   await waitForLayoutQuiet(page);
@@ -440,7 +441,7 @@ test("含工具调用与输出 chunk 时仍保持跟底", async ({ page }) => {
   await waitForText(page, "先说一句，随后调用工具");
   await waitForScrollToBottom(page);
 
-  await expect(page.getByTestId("chat-tui-tool-process")).toBeVisible({
+  await expect(page.getByTestId(TESTID.chatTuiToolProcess)).toBeVisible({
     timeout: 10_000,
   });
   // 工具过程更新期间 gap 不应长期偏离底部

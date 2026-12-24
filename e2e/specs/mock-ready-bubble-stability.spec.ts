@@ -14,6 +14,7 @@ import {
   turnSegmentStart,
   turnToolPhaseEnd,
 } from "../fixtures/sse";
+import { TESTID } from "../fixtures/testids";
 
 const STREAM_CHUNK_DELAY_MS = 350;
 const FIRST_READY_TEXT = "第一段已经完成。";
@@ -135,7 +136,7 @@ test("ready TUI turns remain immutable and visible while streaming", async ({
   );
 
   await seedSession(page, `s_e2e_ready_bubble_${Date.now()}`);
-  await expect(page.getByTestId("chat-tui-stream-view")).toBeVisible();
+  await expect(page.getByTestId(TESTID.chatTuiStreamView)).toBeVisible();
   await sendMessage(page, "检查已完成气泡在流式生成期间保持稳定");
 
   const freezeReadyTurn = async (
@@ -284,13 +285,13 @@ test("ready TUI turns remain immutable and visible while streaming", async ({
   await freezeReadyTurn(FIRST_READY_TEXT, 4);
   await freezeReadyTurn(SECOND_READY_TEXT, 10);
 
-  await expect(page.getByTestId("chat-tui-transcript")).toContainText(
+  await expect(page.getByTestId(TESTID.chatTuiTranscript)).toContainText(
     FINAL_TEXT,
     { timeout: 20_000 },
   );
-  await expect(page.locator('[data-testid="status-bar"]')).toContainText(
-    "就绪",
-  );
+  await expect(
+    page.locator(`[data-testid="${TESTID.statusBar}"]`),
+  ).toContainText("就绪");
   await page.evaluate(
     () =>
       new Promise<void>((resolve) => requestAnimationFrame(() => resolve())),

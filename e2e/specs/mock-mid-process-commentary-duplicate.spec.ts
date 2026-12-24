@@ -39,6 +39,7 @@ import {
   turnSegmentStart,
   turnToolPhaseEnd,
 } from "../fixtures/sse";
+import { TESTID } from "../fixtures/testids";
 
 const STREAM_DELAY_MS = 55;
 const CONV_ID = "e2e-mid-process-commentary-dup";
@@ -299,7 +300,7 @@ test("export-shaped multi-step commentaries must each appear exactly once", asyn
   await seedSession(page, sid);
   await sendMessage(page, "编写一个简单c++程序，使用cmake编译执行");
 
-  const transcript = page.getByTestId("chat-tui-transcript");
+  const transcript = page.getByTestId(TESTID.chatTuiTranscript);
 
   // ⓪ 流中采样（delayed SSE）：每步旁白 / 工具边界立刻查 DOM 双写
   await sampleCommentaryStepsDuringStream({
@@ -309,7 +310,7 @@ test("export-shaped multi-step commentaries must each appear exactly once", asyn
     timeoutMs: 45_000,
   });
 
-  await expect(page.getByTestId("status-bar")).toContainText("就绪", {
+  await expect(page.getByTestId(TESTID.statusBar)).toContainText("就绪", {
     timeout: 60_000,
   });
   await expect(transcript).toContainText("Hello from CrabMate", {

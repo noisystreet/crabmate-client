@@ -19,6 +19,7 @@
 import { test, expect } from "../fixtures/diagnostics";
 import type { Page } from "@playwright/test";
 import { seedSession } from "../fixtures/helpers";
+import { TESTID } from "../fixtures/testids";
 
 /** 与 `domain/changelist.rs` 单测里的 `sample_body(true)` 同形。 */
 const CHANGELOG_MARKDOWN = [
@@ -95,33 +96,33 @@ test("宽屏：分区渲染 + 点路径关弹窗进 IDE；已删除不给链接"
   await expect(page.locator(".changelist-modal")).toBeVisible({
     timeout: 15_000,
   });
-  await expect(page.getByTestId("changelist-files")).toBeVisible();
+  await expect(page.getByTestId(TESTID.changelistFiles)).toBeVisible();
 
   // 三档分区都在，且正文顺序（改 → 增 → 删）与分区顺序（增 → 改 → 删）无关。
-  await expect(page.getByTestId("changelist-files-added")).toContainText(
+  await expect(page.getByTestId(TESTID.changelistFilesAdded)).toContainText(
     "src/b.rs",
   );
-  await expect(page.getByTestId("changelist-files-modified")).toContainText(
+  await expect(page.getByTestId(TESTID.changelistFilesModified)).toContainText(
     "src/a.rs",
   );
-  await expect(page.getByTestId("changelist-files-deleted")).toContainText(
+  await expect(page.getByTestId(TESTID.changelistFilesDeleted)).toContainText(
     "docs/gone.md",
   );
 
   // 「已删除」永远是纯文本：那一组里没有任何按钮。
   await expect(
-    page.getByTestId("changelist-files-deleted").locator("button"),
+    page.getByTestId(TESTID.changelistFilesDeleted).locator("button"),
   ).toHaveCount(0);
 
   // 可点的（修改）是按钮：点它 → 弹窗先关，IDE 打开那个文件。
   const link = page
-    .getByTestId("changelist-files-modified")
+    .getByTestId(TESTID.changelistFilesModified)
     .getByRole("button", { name: /src\/a\.rs/ });
   await expect(link).toBeVisible();
   await link.click();
 
   await expect(page.locator(".changelist-modal")).toBeHidden();
-  const tab = page.locator('[data-testid="ide-tab-0"]');
+  const tab = page.locator(`[data-testid="${TESTID.ideTab0}"]`);
   await expect(tab).toBeVisible({ timeout: 15_000 });
   await expect(tab).toContainText("a.rs");
 });

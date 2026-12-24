@@ -40,6 +40,7 @@ import {
   turnSegmentStart,
   turnToolPhaseEnd,
 } from "../fixtures/sse";
+import { TESTID } from "../fixtures/testids";
 
 const SID = "e2e-fold-across-turns";
 
@@ -116,7 +117,7 @@ test("折叠过的过程段在发新一轮（带工具调用）期间不得自�
   });
   await openSessionInRail(page, SID);
 
-  const transcript = page.getByTestId("chat-tui-transcript");
+  const transcript = page.getByTestId(TESTID.chatTuiTranscript);
   const summary = transcript.locator(".chat-tui-fold-summary");
   await expect(summary).toHaveCount(1);
   await expect(summary).toHaveAttribute("aria-expanded", "false");
@@ -150,10 +151,9 @@ test("折叠过的过程段在发新一轮（带工具调用）期间不得自�
   await sendMessage(page, "再来一轮，读第三个文件");
 
   // 等这一轮收口。
-  await expect(page.locator('[data-testid="status-bar"]')).toContainText(
-    "就绪",
-    { timeout: 30000 },
-  );
+  await expect(
+    page.locator(`[data-testid="${TESTID.statusBar}"]`),
+  ).toContainText("就绪", { timeout: 30000 });
   await expect(transcript).toContainText("第二轮答案。", { timeout: 10000 });
 
   const trace = await page.evaluate(() => {

@@ -11,6 +11,7 @@
 import { test, expect } from "../fixtures/diagnostics";
 import type { Page } from "@playwright/test";
 import { seedSession, openSessionInRail } from "../fixtures/helpers";
+import { TESTID } from "../fixtures/testids";
 
 const KEEP = "s_e2e_keep";
 const DROP = "s_e2e_drop";
@@ -43,7 +44,7 @@ async function seedTwoSessions(page: Page) {
 async function openSessionListModal(page: Page) {
   await page.locator(".nav-rail-scroll").click({ button: "right" });
   await page.getByText("管理会话").click();
-  await expect(page.getByTestId("session-list-modal")).toBeVisible();
+  await expect(page.getByTestId(TESTID.sessionListModal)).toBeVisible();
 }
 
 test("新建对话复用已有空会话，不堆积 rail 条目", async ({ page }) => {
@@ -53,7 +54,7 @@ test("新建对话复用已有空会话，不堆积 rail 条目", async ({ page 
   await expect(railRows(page)).toHaveCount(3);
 
   // 当前活动会话就是那个空会话，所以「新对话」换掉它的 id 而不新增条目
-  await page.getByTestId("nav-new-chat").click();
+  await page.getByTestId(TESTID.navNewChat).click();
 
   await expect(railRows(page)).toHaveCount(3);
 });
@@ -65,7 +66,7 @@ test("在管理模态框里固定会话后 rail 条目带上 is-pinned", async (
   await page.getByTestId(`session-modal-pin-${DROP}`).click();
 
   await page.keyboard.press("Escape");
-  await expect(page.getByTestId("session-list-modal")).toBeHidden();
+  await expect(page.getByTestId(TESTID.sessionListModal)).toBeHidden();
 
   await expect(page.getByTestId(`nav-session-${DROP}`)).toHaveClass(
     /is-pinned/,
@@ -79,8 +80,8 @@ test("确认删除后会话从模态框与 rail 同时移除", async ({ page }) 
   await page.getByTestId(`session-modal-delete-${DROP}`).click();
 
   // 删除走项目内确认框（`shell-confirm-*`），不是 window.confirm
-  await expect(page.getByTestId("shell-confirm-dialog")).toBeVisible();
-  await page.getByTestId("shell-confirm-ok").click();
+  await expect(page.getByTestId(TESTID.shellConfirmDialog)).toBeVisible();
+  await page.getByTestId(TESTID.shellConfirmOk).click();
 
   await expect(page.getByTestId(`session-modal-open-${DROP}`)).toHaveCount(0);
   await expect(page.getByTestId(`nav-session-${DROP}`)).toHaveCount(0);
@@ -91,7 +92,7 @@ test("Escape 关闭模态框不改变 rail", async ({ page }) => {
   await openSessionListModal(page);
 
   await page.keyboard.press("Escape");
-  await expect(page.getByTestId("session-list-modal")).toBeHidden();
+  await expect(page.getByTestId(TESTID.sessionListModal)).toBeHidden();
 
   await expect(railRows(page)).toHaveCount(3);
 });
@@ -105,7 +106,7 @@ test("管理模态框可以切换活动会话", async ({ page }) => {
   await openSessionListModal(page);
   await page.getByTestId(`session-modal-open-${DROP}`).click();
 
-  await expect(page.getByTestId("session-list-modal")).toBeHidden();
+  await expect(page.getByTestId(TESTID.sessionListModal)).toBeHidden();
   await expect(page.getByText("drop me").first()).toBeVisible();
   await expect(page.getByText("keep me")).toHaveCount(0);
 });

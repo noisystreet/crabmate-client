@@ -23,6 +23,7 @@ import { test, expect } from "../fixtures/diagnostics";
 import type { Page, Route } from "@playwright/test";
 
 import { seedSession } from "../fixtures/helpers";
+import { TESTID } from "../fixtures/testids";
 
 /** 与会话无关：徽标只看工作区，但 `seedSession` 要一个活动会话 id 才好落桶。 */
 const SID = "sess-git-badge";
@@ -150,11 +151,11 @@ async function stubWorkspaceRoot(page: Page): Promise<void> {
 async function openShell(page: Page): Promise<void> {
   await stubWorkspaceRoot(page);
   await seedSession(page, SID);
-  await page.getByTestId("side-view-trigger").click();
+  await page.getByTestId(TESTID.sideViewTrigger).click();
   const menu = page.locator(".toolbar-view-menu");
   await expect(menu).toBeVisible();
   await menu.getByRole("menuitemradio", { name: "工作区" }).click();
-  await expect(page.getByTestId("workspace-root-title")).toHaveText(
+  await expect(page.getByTestId(TESTID.workspaceRootTitle)).toHaveText(
     "/tmp/e2e-ws",
   );
 }
@@ -166,7 +167,7 @@ test.describe("顶栏 git 徽标", () => {
     }));
     await openShell(page);
 
-    const badge = page.getByTestId("workspace-git-badge");
+    const badge = page.getByTestId(TESTID.workspaceGitBadge);
     await expect(badge).toHaveText("main ●3");
     // 脏标记不靠颜色单独表达：字符 `●3` 本身就是信息，class 只负责着色。
     await expect(badge).toHaveClass(/shell-topbar-git-badge-dirty/);
@@ -186,7 +187,7 @@ test.describe("顶栏 git 徽标", () => {
     }));
     await openShell(page);
 
-    const badge = page.getByTestId("workspace-git-badge");
+    const badge = page.getByTestId(TESTID.workspaceGitBadge);
     await expect(badge).toHaveText("main");
     await expect(badge).not.toHaveClass(/shell-topbar-git-badge-dirty/);
     // 措辞是「当前工作区根下」而不是「仓库干净」：仓库根可能在工作区根之上。
@@ -199,7 +200,7 @@ test.describe("顶栏 git 徽标", () => {
     }));
     await openShell(page);
 
-    await expect(page.getByTestId("workspace-git-badge")).toHaveText(
+    await expect(page.getByTestId(TESTID.workspaceGitBadge)).toHaveText(
       "HEAD@1a2b3c4",
     );
   });
@@ -216,7 +217,7 @@ test.describe("顶栏 git 徽标", () => {
     }));
     await openShell(page);
 
-    await expect(page.getByTestId("workspace-git-badge")).toHaveText(
+    await expect(page.getByTestId(TESTID.workspaceGitBadge)).toHaveText(
       "非 git 仓库",
     );
   });
@@ -227,7 +228,7 @@ test.describe("顶栏 git 徽标", () => {
 
     // 先确认请求**确实发过**：否则「没有徽标」可能只是还没加载，断言等于没测。
     await expect.poll(() => queries.length).toBeGreaterThan(0);
-    await expect(page.getByTestId("workspace-git-badge")).toHaveCount(0);
+    await expect(page.getByTestId(TESTID.workspaceGitBadge)).toHaveCount(0);
   });
 
   test("点击徽标 = 强制刷新（请求带 refresh=true）", async ({ page }) => {
@@ -236,7 +237,7 @@ test.describe("顶栏 git 徽标", () => {
     }));
     await openShell(page);
 
-    const badge = page.getByTestId("workspace-git-badge");
+    const badge = page.getByTestId(TESTID.workspaceGitBadge);
     await expect(badge).toHaveText("main ●2");
     // 首次拉取不带 flag：那是常规 TTL 读，不该每次都打穿服务端缓存。
     expect(queries.every((q) => !q.includes("refresh=true"))).toBe(true);

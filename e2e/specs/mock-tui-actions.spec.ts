@@ -12,6 +12,7 @@ import {
   json,
   textMessageContent,
 } from "../fixtures/sse";
+import { TESTID } from "../fixtures/testids";
 const SID = "e2e-tui-actions";
 
 /**
@@ -68,7 +69,7 @@ async function openTurnMenu(
   wrap: import("@playwright/test").Locator,
 ) {
   await wrap.click({ button: "right" });
-  await expect(page.getByTestId("message-turn-ctx-menu")).toBeVisible({
+  await expect(page.getByTestId(TESTID.messageTurnCtxMenu)).toBeVisible({
     timeout: 5_000,
   });
 }
@@ -77,7 +78,7 @@ test("终端流：右键菜单含复制/再生/分支并可复制助手正文", 
   await seedSession(page, SID);
   // 必须在页面加载之后覆写：`stubClipboard` 是运行期替换，不是 init script。
   await stubClipboard(page);
-  await expect(page.getByTestId("chat-tui-turn-actions")).toHaveCount(0);
+  await expect(page.getByTestId(TESTID.chatTuiTurnActions)).toHaveCount(0);
 
   await installDelayedMockSse(
     page,
@@ -90,33 +91,33 @@ test("终端流：右键菜单含复制/再生/分支并可复制助手正文", 
   );
 
   await sendMessage(page, "触发操作菜单");
-  await expect(page.getByTestId("chat-tui-transcript")).toContainText(
+  await expect(page.getByTestId(TESTID.chatTuiTranscript)).toContainText(
     "可复制正文",
     { timeout: 10_000 },
   );
 
   // 下方常驻操作条已移除
-  await expect(page.getByTestId("chat-tui-turn-actions")).toHaveCount(0);
+  await expect(page.getByTestId(TESTID.chatTuiTurnActions)).toHaveCount(0);
 
   const userWrap = page.locator(".chat-tui-turn-wrap--user").first();
   await openTurnMenu(page, userWrap);
-  await expect(page.getByTestId("message-turn-ctx-copy")).toBeVisible();
-  await expect(page.getByTestId("message-turn-ctx-regen")).toBeVisible();
-  await expect(page.getByTestId("message-turn-ctx-branch")).toBeVisible();
+  await expect(page.getByTestId(TESTID.messageTurnCtxCopy)).toBeVisible();
+  await expect(page.getByTestId(TESTID.messageTurnCtxRegen)).toBeVisible();
+  await expect(page.getByTestId(TESTID.messageTurnCtxBranch)).toBeVisible();
   await page
-    .getByTestId("message-turn-ctx-menu")
+    .getByTestId(TESTID.messageTurnCtxMenu)
     .locator(".session-ctx-backdrop")
     .click();
-  await expect(page.getByTestId("message-turn-ctx-menu")).toHaveCount(0);
+  await expect(page.getByTestId(TESTID.messageTurnCtxMenu)).toHaveCount(0);
 
   const assistantWrap = page
     .locator(".chat-tui-turn-wrap:not(.chat-tui-turn-wrap--user)")
     .last();
   await openTurnMenu(page, assistantWrap);
-  await expect(page.getByTestId("message-turn-ctx-copy")).toBeVisible();
-  await expect(page.getByTestId("message-turn-ctx-retry")).toHaveCount(0);
+  await expect(page.getByTestId(TESTID.messageTurnCtxCopy)).toBeVisible();
+  await expect(page.getByTestId(TESTID.messageTurnCtxRetry)).toHaveCount(0);
 
-  await page.getByTestId("message-turn-ctx-copy").click();
+  await page.getByTestId(TESTID.messageTurnCtxCopy).click();
   // 剪贴板**内容**只在 stub 真接上时才断言。
   //
   // 已试过两条路都不行：`addInitScript` 里 `defineProperty(navigator,"clipboard")`，以及
@@ -168,7 +169,7 @@ test("终端流：失败助手右键菜单可点重试", async ({ page }) => {
   );
   await expect(failWrap).toBeVisible({ timeout: 10_000 });
   await openTurnMenu(page, failWrap);
-  const retry = page.getByTestId("message-turn-ctx-retry");
+  const retry = page.getByTestId(TESTID.messageTurnCtxRetry);
   await expect(retry).toBeVisible();
 
   const { posts: streamHits } = await installChatStreamRoute(
@@ -182,7 +183,7 @@ test("终端流：失败助手右键菜单可点重试", async ({ page }) => {
   );
 
   await retry.click();
-  await expect(page.getByTestId("chat-tui-transcript")).toContainText(
+  await expect(page.getByTestId(TESTID.chatTuiTranscript)).toContainText(
     "重试成功",
     { timeout: 10_000 },
   );

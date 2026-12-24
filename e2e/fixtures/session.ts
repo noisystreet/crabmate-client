@@ -11,6 +11,7 @@ import {
   homeUrlWithOptionalWebBearer,
   resolveWebApiBearerToken,
 } from "./api";
+import { TESTID } from "./testids";
 
 /** 设置 prefs、session，再导航一次等待输入框就绪（避免 SPA 防抖 PUT 盖住 seed）。
  *
@@ -119,7 +120,7 @@ export async function seedSession(
     waitUntil: "domcontentloaded",
     timeout: 20000,
   });
-  await page.waitForSelector('[data-testid="chat-composer-input"]', {
+  await page.waitForSelector(`[data-testid="${TESTID.chatComposerInput}"]`, {
     timeout: 15000,
   });
 
@@ -157,7 +158,7 @@ export async function openSessionInRail(page: Page, sid: string) {
 
 /** 在页面中发送消息（填值 + Enter）。*/
 export async function sendMessage(page: Page, text: string) {
-  await page.focus('[data-testid="chat-composer-input"]');
+  await page.focus(`[data-testid="${TESTID.chatComposerInput}"]`);
   await page.evaluate((msg: string) => {
     const el = document.querySelector<HTMLTextAreaElement>(
       '[data-testid="chat-composer-input"]',

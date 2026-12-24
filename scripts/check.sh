@@ -111,6 +111,9 @@ bash "$ROOT/scripts/check-e2e-sse-literal.sh"
 echo "[check] e2e chat-stream route (use installChatStreamRoute, not page.route)"
 bash "$ROOT/scripts/check-e2e-chat-stream-route.sh"
 
+echo "[check] e2e testid literal (use TESTID table, not string literals)"
+bash "$ROOT/scripts/check-e2e-testid-literal.sh"
+
 echo "[check] e2e diagnostics import (spec test/expect come from fixtures/diagnostics)"
 bash "$ROOT/scripts/check-e2e-diagnostics-import.sh"
 

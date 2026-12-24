@@ -35,6 +35,7 @@ import {
   turnSegmentEnd,
   turnToolPhaseEnd,
 } from "../fixtures/sse";
+import { TESTID } from "../fixtures/testids";
 
 const CONV_ID = "e2e-tool-only-turn-no-empty-diagnostic";
 const COMMENTARY = "我先看一下工作区当前的结构。";
@@ -81,12 +82,13 @@ test.describe("tool-only turn must not fill empty-reply diagnostic", () => {
     await seedSession(page, `s_e2e_tool_only_${Date.now()}`);
     await sendMessage(page, "看一下工作区");
 
-    await expect(page.locator('[data-testid="status-bar"]')).toContainText(
-      "就绪",
-      { timeout: 45_000 },
-    );
+    await expect(
+      page.locator(`[data-testid="${TESTID.statusBar}"]`),
+    ).toContainText("就绪", { timeout: 45_000 });
 
-    const scroller = page.locator('[data-testid="chat-messages-scroller"]');
+    const scroller = page.locator(
+      `[data-testid="${TESTID.chatMessagesScroller}"]`,
+    );
 
     // 1. 本回合确有可见输出：工具卡 + 工具前旁白。
     await expect(page.locator("section.chat-tui-turn--tool")).toHaveCount(1);

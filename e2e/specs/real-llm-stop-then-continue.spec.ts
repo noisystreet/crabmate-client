@@ -35,12 +35,13 @@ import {
   setupRealLLMSessionPreferringKeyring,
   waitForReadyWhileApproving,
 } from "../fixtures/helpers";
+import { TESTID } from "../fixtures/testids";
 
 const API_KEY = resolveOptionalApiKeyFromEnvOrToml();
 
-const SCROLLER = '[data-testid="chat-messages-scroller"]';
-const STATUS_BAR = '[data-testid="status-bar"]';
-const STOP_BUTTON = '[data-testid="chat-stop-button"]';
+const SCROLLER = `[data-testid="${TESTID.chatMessagesScroller}"]`;
+const STATUS_BAR = `[data-testid="${TESTID.statusBar}"]`;
+const STOP_BUTTON = `[data-testid="${TESTID.chatStopButton}"]`;
 
 /** 必然长时间流式的提示：逐行输出大量数字，保证「停止」有稳定可点的窗口。 */
 const LONG_STREAM_PROMPT =
@@ -157,7 +158,7 @@ test.describe("真实 LLM：中断后继续必须能拿到回复", () => {
     ).toBe(false);
 
     const errorToasts = await page
-      .locator('[data-testid="error-toast"]')
+      .locator(`[data-testid="${TESTID.errorToast}"]`)
       .count();
     expect(errorToasts).toBe(0);
   });

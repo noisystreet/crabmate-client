@@ -17,10 +17,11 @@ import {
   installDelayedMockSse,
 } from "../fixtures/helpers";
 import { assistantAnswerPhase, delta, frame, json } from "../fixtures/sse";
+import { TESTID } from "../fixtures/testids";
 
 /** 与前端 `STICKY_BOTTOM_THRESHOLD_PX` 对齐（留 4px 容差）。 */
 const FOLLOW_GAP_MAX_PX = 84;
-const SCROLLER = '[data-testid="chat-messages-scroller"]';
+const SCROLLER = `[data-testid="${TESTID.chatMessagesScroller}"]`;
 
 function scrollGap(page: Page) {
   return page.evaluate((sel) => {

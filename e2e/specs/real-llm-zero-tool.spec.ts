@@ -24,6 +24,7 @@ import {
   setupRealLLMSessionPreferringKeyring,
   waitForReadyWhileApproving,
 } from "../fixtures/helpers";
+import { TESTID } from "../fixtures/testids";
 
 const API_KEY = resolveOptionalApiKeyFromEnvOrToml();
 const SID = "s_e2e_real_zero_tool";
@@ -43,17 +44,16 @@ test.describe("真实 LLM：无工具终答场景", () => {
 
     await waitForReadyWhileApproving(page, 180_000);
 
-    await expect(page.locator('[data-testid="status-bar"]')).toContainText(
-      "就绪",
-      { timeout: 5_000 },
-    );
+    await expect(
+      page.locator(`[data-testid="${TESTID.statusBar}"]`),
+    ).toContainText("就绪", { timeout: 5_000 });
 
     await expect(
-      page.locator('[data-testid="chat-messages-scroller"]'),
+      page.locator(`[data-testid="${TESTID.chatMessagesScroller}"]`),
     ).not.toBeEmpty({ timeout: 5_000 });
 
     const errorToasts = await page
-      .locator('[data-testid="error-toast"]')
+      .locator(`[data-testid="${TESTID.errorToast}"]`)
       .count();
     expect(errorToasts).toBe(0);
   });

@@ -29,6 +29,7 @@ import {
   turnSegmentStart,
   turnToolPhaseEnd,
 } from "../fixtures/sse";
+import { TESTID } from "../fixtures/testids";
 
 const STREAM_DELAY_MS = 120;
 const CONV_ID = "e2e-commentary-before-tool-order";
@@ -325,7 +326,7 @@ test("during stream, pre-tool commentary must appear above its tool call", async
   await installOrderSampler(page, COMMENTARY, TOOL_SUMMARY);
   await sendMessage(page, "查看工作区结构");
 
-  const transcript = page.getByTestId("chat-tui-transcript");
+  const transcript = page.getByTestId(TESTID.chatTuiTranscript);
 
   // ① 旁白应先出现（工具尚未可见）
   await expect(transcript).toContainText(COMMENTARY, { timeout: 20_000 });
@@ -363,7 +364,7 @@ test("during stream, pre-tool commentary must appear above its tool call", async
     `IMMEDIATE when tool visible: commentary must be above tool (got tool-first). turns=${JSON.stringify(atToolVisible.turnLabels)}`,
   ).toBeLessThan(atToolVisible.toolIdx);
 
-  await expect(page.getByTestId("status-bar")).toContainText("就绪", {
+  await expect(page.getByTestId(TESTID.statusBar)).toContainText("就绪", {
     timeout: 45_000,
   });
 
@@ -399,7 +400,7 @@ test("mid-process second commentary must stay above its create tool during strea
   await installOrderSampler(page, secondCommentary, CREATE_HELLO_CPP_SIGNAL);
   await sendMessage(page, "创建简单 c++ 文件");
 
-  const transcript = page.getByTestId("chat-tui-transcript");
+  const transcript = page.getByTestId(TESTID.chatTuiTranscript);
   await expect(transcript).toContainText(secondCommentary, { timeout: 30_000 });
   await expect(transcript).toContainText(CREATE_HELLO_CPP_SIGNAL, {
     timeout: 20_000,
@@ -417,7 +418,7 @@ test("mid-process second commentary must stay above its create tool during strea
     `mid-process IMMEDIATE: second commentary must be above create tool. turns=${JSON.stringify(atToolVisible.turnLabels)}`,
   ).toBeLessThan(atToolVisible.toolIdx);
 
-  await expect(page.getByTestId("status-bar")).toContainText("就绪", {
+  await expect(page.getByTestId(TESTID.statusBar)).toContainText("就绪", {
     timeout: 45_000,
   });
 
@@ -492,7 +493,7 @@ test("when commentary arrives after tool_call, it must still render above the to
   await installOrderSampler(page, lateCommentary, createSummary);
   await sendMessage(page, "在空工作区创建文件");
 
-  const transcript = page.getByTestId("chat-tui-transcript");
+  const transcript = page.getByTestId(TESTID.chatTuiTranscript);
   await expect(transcript).toContainText(createSummary, { timeout: 20_000 });
   await expect(transcript).toContainText(lateCommentary, { timeout: 20_000 });
   const whenCommentaryArrives = await readCommentaryToolDomOrder(
@@ -507,7 +508,7 @@ test("when commentary arrives after tool_call, it must still render above the to
     `late commentary must jump above create tool immediately. turns=${JSON.stringify(whenCommentaryArrives.turnLabels)}`,
   ).toBeLessThan(whenCommentaryArrives.toolIdx);
 
-  await expect(page.getByTestId("status-bar")).toContainText("就绪", {
+  await expect(page.getByTestId(TESTID.statusBar)).toContainText("就绪", {
     timeout: 45_000,
   });
   const inverted = (await readOrderSamples(page)).filter(

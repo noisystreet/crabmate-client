@@ -25,6 +25,7 @@ import {
   turnSegmentStart,
   turnToolPhaseEnd,
 } from "../fixtures/sse";
+import { TESTID } from "../fixtures/testids";
 
 const STREAM_DELAY_MS = 80;
 const COMMENTARY =
@@ -206,8 +207,8 @@ test("pre-tool commentary must persist exactly once after ready", async ({
   await seedSession(page, sid);
   await sendMessage(page, "继续完善前先看待办");
 
-  const transcript = page.getByTestId("chat-tui-transcript");
-  await expect(page.getByTestId("status-bar")).toContainText("就绪", {
+  const transcript = page.getByTestId(TESTID.chatTuiTranscript);
+  await expect(page.getByTestId(TESTID.statusBar)).toContainText("就绪", {
     timeout: 45_000,
   });
   await expect(transcript).toContainText(FINAL_ANSWER, { timeout: 15_000 });
@@ -245,21 +246,21 @@ test("second-turn commentary must not vanish when prior commentary exists", asyn
   await seedSession(page, sid);
 
   await sendMessage(page, "先看 README");
-  await expect(page.getByTestId("status-bar")).toContainText("就绪", {
+  await expect(page.getByTestId(TESTID.statusBar)).toContainText("就绪", {
     timeout: 45_000,
   });
-  await expect(page.getByTestId("chat-tui-transcript")).toContainText(
+  await expect(page.getByTestId(TESTID.chatTuiTranscript)).toContainText(
     PRIOR_COMMENTARY,
   );
-  await expect(page.getByTestId("chat-tui-transcript")).toContainText(
+  await expect(page.getByTestId(TESTID.chatTuiTranscript)).toContainText(
     PRIOR_ANSWER,
   );
 
   await sendMessage(page, "继续完善前先看待办");
-  await expect(page.getByTestId("status-bar")).toContainText("就绪", {
+  await expect(page.getByTestId(TESTID.statusBar)).toContainText("就绪", {
     timeout: 45_000,
   });
-  const transcript = page.getByTestId("chat-tui-transcript");
+  const transcript = page.getByTestId(TESTID.chatTuiTranscript);
   await expect(transcript).toContainText(SECOND_ANSWER, { timeout: 15_000 });
   // 关键：上轮旁注仍在的前提下，本轮旁白不得被错误移交掏空。
   await expect(transcript).toContainText(SECOND_COMMENTARY, { timeout: 5_000 });

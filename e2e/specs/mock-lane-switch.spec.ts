@@ -37,6 +37,7 @@ import {
   json,
   textMessageContent,
 } from "../fixtures/sse";
+import { TESTID } from "../fixtures/testids";
 
 /** 第二台 serve 的「地址」：不可解析，只用于让请求落到本 spec 的 route 上。 */
 const LANE_B_ORIGIN = "https://lane-b.test";
@@ -141,17 +142,17 @@ async function openSecondLane(page: Page, extraInstances: unknown[] = []) {
     waitUntil: "domcontentloaded",
     timeout: 20000,
   });
-  await page.waitForSelector('[data-testid="chat-composer-input"]', {
+  await page.waitForSelector(`[data-testid="${TESTID.chatComposerInput}"]`, {
     timeout: 15000,
   });
 
-  const connect = page.getByTestId("nav-rail-ctl-connect").first();
+  const connect = page.getByTestId(TESTID.navRailCtlConnect).first();
   await expect(connect).toBeVisible({ timeout: 15000 });
   await connect.click();
 
   // 每条 lane 有自己一整棵子树（含侧栏），行要限定在前台那条里数。
   const activeSlot = page.locator(".lane-slot--active");
-  const laneRows = activeSlot.getByTestId("nav-rail-lane-row");
+  const laneRows = activeSlot.getByTestId(TESTID.navRailLaneRow);
   await expect(laneRows).toHaveCount(2, { timeout: 15000 });
   return { activeSlot, laneRows };
 }
@@ -164,11 +165,11 @@ test("第二条 lane 的会话桶按它自己的 serve 取（#569）", async ({ 
     waitUntil: "domcontentloaded",
     timeout: 20000,
   });
-  await page.waitForSelector('[data-testid="chat-composer-input"]', {
+  await page.waitForSelector(`[data-testid="${TESTID.chatComposerInput}"]`, {
     timeout: 15000,
   });
 
-  const connect = page.getByTestId("nav-rail-ctl-connect").first();
+  const connect = page.getByTestId(TESTID.navRailCtlConnect).first();
   await expect(connect).toBeVisible({ timeout: 15000 });
   await connect.click();
 
@@ -197,7 +198,7 @@ test("点第二条 lane 会把前台切过去（#569）", async ({ page }) => {
   });
 
   // 切回 #1：lane-b 的会话不能跟过来（那正是「切了不换内容」的反例）。
-  await activeSlot.getByTestId("nav-rail-lane-row").nth(0).click();
+  await activeSlot.getByTestId(TESTID.navRailLaneRow).nth(0).click();
   await expect(activeSlot).toHaveAttribute("data-lane", "0", {
     timeout: 15000,
   });
@@ -214,17 +215,17 @@ test("lane 行右键 → 断开连接：那一行消失，状态栏留一句提�
 
   // 右键第 2 条（lane-b）：菜单里只有一项「断开连接」。
   await laneRows.nth(1).click({ button: "right" });
-  const disconnect = activeSlot.getByTestId("ctx-lane-disconnect");
+  const disconnect = activeSlot.getByTestId(TESTID.ctxLaneDisconnect);
   await expect(disconnect).toBeVisible({ timeout: 15000 });
   await disconnect.click();
 
   // 那一行没了、前台仍是第 0 条（摘的不是当前，指针不动）。
-  await expect(activeSlot.getByTestId("nav-rail-lane-row")).toHaveCount(1, {
+  await expect(activeSlot.getByTestId(TESTID.navRailLaneRow)).toHaveCount(1, {
     timeout: 15000,
   });
   await expect(activeSlot).toHaveAttribute("data-lane", "0");
   // 状态栏那句一次性提示（窗口级 `notice`）。
-  await expect(page.getByTestId("status-bar")).toContainText("已断开", {
+  await expect(page.getByTestId(TESTID.statusBar)).toContainText("已断开", {
     timeout: 15000,
   });
 });
@@ -234,20 +235,20 @@ test("只剩一条 lane 时右键断开：不断，只提示", async ({ page }) 
   const { activeSlot, laneRows } = await openSecondLane(page);
   // 先断掉第 2 条 —— 只剩一条。
   await laneRows.nth(1).click({ button: "right" });
-  await activeSlot.getByTestId("ctx-lane-disconnect").click();
-  await expect(activeSlot.getByTestId("nav-rail-lane-row")).toHaveCount(1, {
+  await activeSlot.getByTestId(TESTID.ctxLaneDisconnect).click();
+  await expect(activeSlot.getByTestId(TESTID.navRailLaneRow)).toHaveCount(1, {
     timeout: 15000,
   });
 
   // 再断最后一条：不许断（与 TUI `/lane detach` 同规则），要说明为什么。
-  await activeSlot.getByTestId("nav-rail-lane-row").nth(0).click({
+  await activeSlot.getByTestId(TESTID.navRailLaneRow).nth(0).click({
     button: "right",
   });
-  await activeSlot.getByTestId("ctx-lane-disconnect").click();
-  await expect(activeSlot.getByTestId("nav-rail-lane-row")).toHaveCount(1, {
+  await activeSlot.getByTestId(TESTID.ctxLaneDisconnect).click();
+  await expect(activeSlot.getByTestId(TESTID.navRailLaneRow)).toHaveCount(1, {
     timeout: 15000,
   });
-  await expect(page.getByTestId("status-bar")).toContainText("唯一的连接", {
+  await expect(page.getByTestId(TESTID.statusBar)).toContainText("唯一的连接", {
     timeout: 15000,
   });
 });
@@ -261,13 +262,13 @@ test("断开当前前台那一条：前台退回第 0 条（指针修位）", as
     timeout: 15000,
   });
 
-  await activeSlot.getByTestId("nav-rail-lane-row").nth(1).click({
+  await activeSlot.getByTestId(TESTID.navRailLaneRow).nth(1).click({
     button: "right",
   });
-  await activeSlot.getByTestId("ctx-lane-disconnect").click();
+  await activeSlot.getByTestId(TESTID.ctxLaneDisconnect).click();
 
   // 摘的是末尾那条当前 → 退回新的末尾（0），而不是越界 / 指到不存在的下一条。
-  await expect(activeSlot.getByTestId("nav-rail-lane-row")).toHaveCount(1, {
+  await expect(activeSlot.getByTestId(TESTID.navRailLaneRow)).toHaveCount(1, {
     timeout: 15000,
   });
   await expect(activeSlot).toHaveAttribute("data-lane", "0", {
@@ -295,8 +296,8 @@ test("断开第 0 条后再新建一条并切换：不会两条 lane 同时可�
     timeout: 15000,
   });
   await laneRows.nth(0).click({ button: "right" });
-  await activeSlot.getByTestId("ctx-lane-disconnect").click();
-  await expect(activeSlot.getByTestId("nav-rail-lane-row")).toHaveCount(1, {
+  await activeSlot.getByTestId(TESTID.ctxLaneDisconnect).click();
+  await expect(activeSlot.getByTestId(TESTID.navRailLaneRow)).toHaveCount(1, {
     timeout: 15000,
   });
   await expect(activeSlot).toHaveAttribute("data-lane", "0", {
@@ -304,11 +305,11 @@ test("断开第 0 条后再新建一条并切换：不会两条 lane 同时可�
   });
 
   // 再建一条（lane-a 的 authority 现在空出来了）并切过去。
-  await page.getByTestId("nav-rail-ctl-connect").first().click();
-  await expect(activeSlot.getByTestId("nav-rail-lane-row")).toHaveCount(2, {
+  await page.getByTestId(TESTID.navRailCtlConnect).first().click();
+  await expect(activeSlot.getByTestId(TESTID.navRailLaneRow)).toHaveCount(2, {
     timeout: 15000,
   });
-  await activeSlot.getByTestId("nav-rail-lane-row").nth(1).click();
+  await activeSlot.getByTestId(TESTID.navRailLaneRow).nth(1).click();
 
   // 任何时刻只能有一条 slot 是 `--active`：多一条就是 `LaneSlots` 的 vec 被写坏了
   // （被摘掉那条的 slot 又写回去了，活着那条被顶出 vec → `apply_active` 管不到它）。
@@ -336,7 +337,7 @@ test("断开一条正在流式的 lane：不会把页面打死，剩下的那条
   ];
   await installDelayedMockSse(page, frames, 100);
   // 两条 lane 都在 DOM 里 → page 级选择器会挑到隐藏那条，这里限定在前台 slot 内。
-  const composer = activeSlot.getByTestId("chat-composer-input");
+  const composer = activeSlot.getByTestId(TESTID.chatComposerInput);
   await composer.fill("probe streaming");
   await composer.press("Enter");
   await expect(activeSlot).toContainText("chunk-1", { timeout: 15000 });
@@ -345,13 +346,15 @@ test("断开一条正在流式的 lane：不会把页面打死，剩下的那条
   // 守的是「abort 之后被 dispose 的信号还有人读」那类 panic —— 一旦 panic，wasm 是 trap，
   // 整页就死了（下面这两条会超时）。
   await activeSlot
-    .getByTestId("nav-rail-lane-row")
+    .getByTestId(TESTID.navRailLaneRow)
     .nth(1)
     .click({ button: "right" });
-  await activeSlot.getByTestId("ctx-lane-disconnect").click();
+  await activeSlot.getByTestId(TESTID.ctxLaneDisconnect).click();
 
   await expect(page.locator(".lane-slot--active")).toHaveCount(1, {
     timeout: 15000,
   });
-  await expect(page.getByTestId("status-bar")).toBeVisible({ timeout: 15000 });
+  await expect(page.getByTestId(TESTID.statusBar)).toBeVisible({
+    timeout: 15000,
+  });
 });

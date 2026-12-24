@@ -18,6 +18,7 @@ import {
   sendMessage,
   setupRealLLMSessionPreferringKeyring,
 } from "../fixtures/helpers";
+import { TESTID } from "../fixtures/testids";
 
 const PROMPTS = ["你好", "你有哪些技能", "还有吗？"] as const;
 const SID = `s_e2e_real_three_turn_${Date.now()}`;
@@ -40,11 +41,13 @@ async function waitForTurnComplete(
   timeoutMs = 180_000,
 ) {
   const deadline = Date.now() + timeoutMs;
-  const statusBar = page.locator('[data-testid="status-bar"]');
-  const approvalModal = page.locator('[data-testid="approval-modal"]');
+  const statusBar = page.locator(`[data-testid="${TESTID.statusBar}"]`);
+  const approvalModal = page.locator(`[data-testid="${TESTID.approvalModal}"]`);
   while (Date.now() < deadline) {
     if (await approvalModal.isVisible()) {
-      await page.locator('[data-testid="approval-allow-always"]').click();
+      await page
+        .locator(`[data-testid="${TESTID.approvalAllowAlways}"]`)
+        .click();
       continue;
     }
     const ready = (await statusBar.textContent())?.includes("就绪");
@@ -92,10 +95,12 @@ test.describe("真实 LLM：三轮对话滚动跟随", () => {
       ).toBeGreaterThanOrEqual(PROMPTS.length);
       for (const prompt of PROMPTS) {
         await expect(
-          page.locator('[data-testid="chat-messages-scroller"]'),
+          page.locator(`[data-testid="${TESTID.chatMessagesScroller}"]`),
         ).toContainText(prompt);
       }
-      expect(await page.locator('[data-testid="error-toast"]').count()).toBe(0);
+      expect(
+        await page.locator(`[data-testid="${TESTID.errorToast}"]`).count(),
+      ).toBe(0);
     },
   );
 });

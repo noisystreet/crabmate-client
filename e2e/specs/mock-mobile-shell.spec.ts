@@ -6,6 +6,7 @@
 import { test, expect } from "../fixtures/diagnostics";
 import type { Page } from "@playwright/test";
 import { seedSession } from "../fixtures/helpers";
+import { TESTID } from "../fixtures/testids";
 
 const MOBILE_VIEWPORT = { width: 390, height: 844 };
 
@@ -45,7 +46,7 @@ test.describe("移动端壳层", () => {
 
     await openNavDrawerBySwipe(page);
 
-    const backdrop = page.getByTestId("nav-rail-backdrop");
+    const backdrop = page.getByTestId(TESTID.navRailBackdrop);
     await expect(backdrop).toBeVisible();
     await backdrop.click();
     await expect(navRail).not.toHaveClass(/nav-rail-mobile-open/);
@@ -78,14 +79,14 @@ test.describe("移动端壳层", () => {
     const filter = page.locator("#nav-session-filter");
     await expect(filter).toBeHidden();
 
-    await page.getByTestId("nav-toggle-search").click();
+    await page.getByTestId(TESTID.navToggleSearch).click();
     await expect(filter).toBeVisible();
-    await expect(page.getByTestId("nav-toggle-search")).toHaveAttribute(
+    await expect(page.getByTestId(TESTID.navToggleSearch)).toHaveAttribute(
       "aria-expanded",
       "true",
     );
 
-    await page.getByTestId("nav-toggle-search").click();
+    await page.getByTestId(TESTID.navToggleSearch).click();
     await expect(filter).toBeHidden();
   });
 
@@ -93,7 +94,7 @@ test.describe("移动端壳层", () => {
     const sid = `s_e2e_mobile_side_drawer_${Date.now()}`;
     await seedSession(page, sid);
 
-    await expect(page.getByTestId("side-column-backdrop")).toBeHidden();
+    await expect(page.getByTestId(TESTID.sideColumnBackdrop)).toBeHidden();
     await expect(page.locator(".side-column")).toHaveClass(
       /side-column-rail-only/,
     );
@@ -109,11 +110,11 @@ test.describe("移动端壳层", () => {
 
     const side = page.locator(".side-column");
     await expect(side).not.toHaveClass(/side-column-rail-only/);
-    await expect(page.getByTestId("side-column-backdrop")).toBeVisible();
-    await expect(page.getByTestId("side-panel")).toBeVisible();
-    await expect(page.getByTestId("side-shell-toolbar")).toBeVisible();
-    await expect(page.getByTestId("settings-open")).toBeVisible();
-    await expect(page.getByTestId("side-view-trigger")).toBeVisible();
+    await expect(page.getByTestId(TESTID.sideColumnBackdrop)).toBeVisible();
+    await expect(page.getByTestId(TESTID.sidePanel)).toBeVisible();
+    await expect(page.getByTestId(TESTID.sideShellToolbar)).toBeVisible();
+    await expect(page.getByTestId(TESTID.settingsOpen)).toBeVisible();
+    await expect(page.getByTestId(TESTID.sideViewTrigger)).toBeVisible();
 
     const box = await side.boundingBox();
     expect(box).toBeTruthy();
@@ -122,11 +123,11 @@ test.describe("移动端壳层", () => {
       expect(box.x + box.width).toBeGreaterThan(MOBILE_VIEWPORT.width - 8);
     }
 
-    await page.getByTestId("side-column-backdrop").click();
+    await page.getByTestId(TESTID.sideColumnBackdrop).click();
     await expect(page.locator(".side-column")).toHaveClass(
       /side-column-rail-only/,
     );
-    await expect(page.getByTestId("side-column-backdrop")).toBeHidden();
+    await expect(page.getByTestId(TESTID.sideColumnBackdrop)).toBeHidden();
   });
 
   test("main chat hides floating shell toolbar on mobile", async ({ page }) => {
@@ -136,8 +137,8 @@ test.describe("移动端壳层", () => {
     await expect(page.locator(".shell-main-toolbar--rail-float")).toHaveCount(
       0,
     );
-    await expect(page.getByTestId("side-shell-toolbar")).toHaveCount(0);
-    await expect(page.getByTestId("settings-open")).toHaveCount(0);
+    await expect(page.getByTestId(TESTID.sideShellToolbar)).toHaveCount(0);
+    await expect(page.getByTestId(TESTID.settingsOpen)).toHaveCount(0);
   });
 
   test("session context menu delete opens in-app shell confirm", async ({
@@ -157,12 +158,12 @@ test.describe("移动端壳层", () => {
       clientY: 200,
     });
 
-    await expect(page.getByTestId("session-ctx-delete")).toBeVisible();
-    await page.getByTestId("session-ctx-delete").click();
+    await expect(page.getByTestId(TESTID.sessionCtxDelete)).toBeVisible();
+    await page.getByTestId(TESTID.sessionCtxDelete).click();
 
-    const confirm = page.getByTestId("shell-confirm-dialog");
+    const confirm = page.getByTestId(TESTID.shellConfirmDialog);
     await expect(confirm).toBeVisible();
-    await page.getByTestId("shell-confirm-cancel").click();
+    await page.getByTestId(TESTID.shellConfirmCancel).click();
     await expect(confirm).toBeHidden();
     await expect(row).toBeVisible();
   });

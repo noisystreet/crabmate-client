@@ -26,6 +26,7 @@ import {
   sendMessage,
   setupRealLLMSessionPreferringKeyring,
 } from "../fixtures/helpers";
+import { TESTID } from "../fixtures/testids";
 
 const API_KEY = resolveOptionalApiKeyFromEnvOrToml();
 const SID = "s_e2e_msg_structure_" + Date.now();
@@ -142,11 +143,13 @@ function analyzeMessages(messages: StoredMessage[]) {
 
 async function waitForReadyWhileApproving(page: any, timeoutMs: number) {
   const deadline = Date.now() + timeoutMs;
-  const statusBar = page.locator('[data-testid="status-bar"]');
-  const approvalModal = page.locator('[data-testid="approval-modal"]');
+  const statusBar = page.locator(`[data-testid="${TESTID.statusBar}"]`);
+  const approvalModal = page.locator(`[data-testid="${TESTID.approvalModal}"]`);
   while (Date.now() < deadline) {
     if (await approvalModal.isVisible()) {
-      await page.locator('[data-testid="approval-allow-always"]').click();
+      await page
+        .locator(`[data-testid="${TESTID.approvalAllowAlways}"]`)
+        .click();
       await expect(approvalModal).not.toBeVisible({ timeout: 10_000 });
       continue;
     }
@@ -180,7 +183,7 @@ test.describe("真实 LLM：流式后消息结构", () => {
       { url: apiUrl("/workspace"), dir: wsDir },
     );
     await page.reload({ waitUntil: "networkidle", timeout: 20000 });
-    await page.waitForSelector('[data-testid="chat-composer-input"]', {
+    await page.waitForSelector(`[data-testid="${TESTID.chatComposerInput}"]`, {
       timeout: 15000,
     });
     // 重新创建空会话（工作区变更后旧会话不在新工作区中）
@@ -209,7 +212,7 @@ test.describe("真实 LLM：流式后消息结构", () => {
       { url: apiUrl("/user-data/workspaces/current/sessions"), s: SID },
     );
     await page.reload({ waitUntil: "networkidle", timeout: 20000 });
-    await page.waitForSelector('[data-testid="chat-composer-input"]', {
+    await page.waitForSelector(`[data-testid="${TESTID.chatComposerInput}"]`, {
       timeout: 15000,
     });
 
@@ -264,7 +267,7 @@ test.describe("真实 LLM：流式后消息结构", () => {
     // 此处：保存流式结束时的消息 → 重载页面 → 重新拉取 → 逐字段对比。
     const messagesBeforeReload = JSON.parse(JSON.stringify(messages)); // deep clone
     await page.reload({ waitUntil: "networkidle", timeout: 20000 });
-    await page.waitForSelector('[data-testid="chat-composer-input"]', {
+    await page.waitForSelector(`[data-testid="${TESTID.chatComposerInput}"]`, {
       timeout: 15000,
     });
     await openSessionInRail(page, SID);
@@ -313,7 +316,7 @@ test.describe("真实 LLM：流式后消息结构", () => {
 
     // 不应出现错误提示
     const errorToasts = await page
-      .locator('[data-testid="error-toast"]')
+      .locator(`[data-testid="${TESTID.errorToast}"]`)
       .count();
     expect(errorToasts).toBe(0);
   });

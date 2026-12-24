@@ -13,9 +13,10 @@
 import { test, expect } from "../fixtures/diagnostics";
 import type { Page } from "@playwright/test";
 import { seedSession, waitForDomQuiet } from "../fixtures/helpers";
+import { TESTID } from "../fixtures/testids";
 
 /** 底栏 `/status` 失败时的重试按钮（`status_bar::StatusFetchErrorPanel`）。 */
-const RETRY = '[data-testid="status-fetch-retry"]';
+const RETRY = `[data-testid="${TESTID.statusFetchRetry}"]`;
 
 type StatusGate = {
   /** 累计被拦截的 `/status` 请求数。 */
@@ -100,7 +101,7 @@ test("多个恢复事件不会并发发起重复请求", async ({ page }) => {
     })
     .toBe(1);
   await recovered;
-  await waitForDomQuiet(page, '[data-testid="status-bar"]');
+  await waitForDomQuiet(page, `[data-testid="${TESTID.statusBar}"]`);
   expect(gate.calls - before, "5 个抖动事件只该放行一次恢复").toBe(1);
 });
 
@@ -126,7 +127,7 @@ test("冷却窗内后续事件不再放行恢复（#815）", async ({ page }) =>
     })
     .toBe(1);
   await recovered;
-  await waitForDomQuiet(page, '[data-testid="status-bar"]');
+  await waitForDomQuiet(page, `[data-testid="${TESTID.statusBar}"]`);
 
   // 再单独来一个事件：时间冻着 ⇒ 仍在冷却窗内 ⇒ 不该再放行。
   await fireOnline(page);

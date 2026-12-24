@@ -10,6 +10,7 @@ import {
   json,
   textMessageContent,
 } from "../fixtures/sse";
+import { TESTID } from "../fixtures/testids";
 
 const SID = "e2e-tui-stream-view";
 
@@ -17,7 +18,7 @@ test("终端流按行渲染：流式半行纯文本，结束后 Markdown 生效"
   page,
 }) => {
   await seedSession(page, SID);
-  await expect(page.getByTestId("chat-tui-stream-view")).toBeVisible();
+  await expect(page.getByTestId(TESTID.chatTuiStreamView)).toBeVisible();
 
   await installDelayedMockSse(
     page,
@@ -31,7 +32,7 @@ test("终端流按行渲染：流式半行纯文本，结束后 Markdown 生效"
   );
 
   await sendMessage(page, "验证终端流");
-  const transcript = page.getByTestId("chat-tui-transcript");
+  const transcript = page.getByTestId(TESTID.chatTuiTranscript);
   await expect(transcript).toContainText("用户");
   await expect(transcript).toContainText("验证终端流");
   await expect(transcript.locator(".chat-tui-turn--user")).toHaveCount(1);

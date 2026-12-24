@@ -17,6 +17,7 @@ import {
   sendMessage,
 } from "../fixtures/helpers";
 import { assistantAnswerPhase, delta, frame, json } from "../fixtures/sse";
+import { TESTID } from "../fixtures/testids";
 
 test.describe("多轮对话回归", () => {
   test("two_turns_both_answers_visible", async ({ page }) => {
@@ -43,26 +44,24 @@ test.describe("多轮对话回归", () => {
 
     // ── 第一轮 ──
     await sendMessage(page, "项目结构是怎样的");
-    await expect(page.locator('[data-testid="status-bar"]')).toContainText(
-      "就绪",
-      { timeout: 25000 },
-    );
     await expect(
-      page.locator('[data-testid="chat-messages-scroller"]'),
+      page.locator(`[data-testid="${TESTID.statusBar}"]`),
+    ).toContainText("就绪", { timeout: 25000 });
+    await expect(
+      page.locator(`[data-testid="${TESTID.chatMessagesScroller}"]`),
     ).toContainText(turn1Answer, { timeout: 5000 });
 
     // ── 第二轮 ──
     await sendMessage(page, "src 目录呢");
-    await expect(page.locator('[data-testid="status-bar"]')).toContainText(
-      "就绪",
-      { timeout: 25000 },
-    );
+    await expect(
+      page.locator(`[data-testid="${TESTID.statusBar}"]`),
+    ).toContainText("就绪", { timeout: 25000 });
     // 两轮终答同时可见（修复前：第二轮覆盖第一轮，turn1Answer 丢失）
     await expect(
-      page.locator('[data-testid="chat-messages-scroller"]'),
+      page.locator(`[data-testid="${TESTID.chatMessagesScroller}"]`),
     ).toContainText(turn1Answer, { timeout: 5000 });
     await expect(
-      page.locator('[data-testid="chat-messages-scroller"]'),
+      page.locator(`[data-testid="${TESTID.chatMessagesScroller}"]`),
     ).toContainText(turn2Answer, { timeout: 5000 });
 
     // TUI：至少两轮助手 section（旧 chat-message-row 已随逐行渲染器退役）
