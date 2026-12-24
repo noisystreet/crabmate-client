@@ -27,6 +27,7 @@ import {
   turnSegmentStart,
   turnToolPhaseEnd,
 } from "../fixtures/sse";
+import { TESTID } from "../fixtures/testids";
 
 const BASE_SID = "s_e2e_mock_tool";
 
@@ -87,14 +88,13 @@ test.describe("工具调用场景回归", () => {
     await sendMessage(page, "读取 src/main.rs");
 
     // 等待就绪
-    await expect(page.locator('[data-testid="status-bar"]')).toContainText(
-      "就绪",
-      { timeout: 25000 },
-    );
+    await expect(
+      page.locator(`[data-testid="${TESTID.statusBar}"]`),
+    ).toContainText("就绪", { timeout: 25000 });
 
     // 终答内容可见
     await expect(
-      page.locator('[data-testid="chat-messages-scroller"]'),
+      page.locator(`[data-testid="${TESTID.chatMessagesScroller}"]`),
     ).toContainText(postToolAnswer, { timeout: 5000 });
 
     // TUI transcript：工具回合为 section.chat-tui-turn--tool / chat-tui-tool-process
@@ -174,13 +174,12 @@ test.describe("工具调用场景回归", () => {
     await seedSession(page, BASE_SID + "_2");
     await sendMessage(page, "检查项目结构");
 
-    await expect(page.locator('[data-testid="status-bar"]')).toContainText(
-      "就绪",
-      { timeout: 25000 },
-    );
+    await expect(
+      page.locator(`[data-testid="${TESTID.statusBar}"]`),
+    ).toContainText("就绪", { timeout: 25000 });
 
     await expect(
-      page.locator('[data-testid="chat-messages-scroller"]'),
+      page.locator(`[data-testid="${TESTID.chatMessagesScroller}"]`),
     ).toContainText(answer, { timeout: 5000 });
 
     await expect(page.locator("section.chat-tui-turn--tool")).toHaveCount(2);
@@ -227,13 +226,12 @@ test.describe("工具调用场景回归", () => {
     await seedSession(page, BASE_SID + "_3");
     await sendMessage(page, "读取不存在的文件");
 
-    await expect(page.locator('[data-testid="status-bar"]')).toContainText(
-      "就绪",
-      { timeout: 25000 },
-    );
+    await expect(
+      page.locator(`[data-testid="${TESTID.statusBar}"]`),
+    ).toContainText("就绪", { timeout: 25000 });
 
     await expect(
-      page.locator('[data-testid="chat-messages-scroller"]'),
+      page.locator(`[data-testid="${TESTID.chatMessagesScroller}"]`),
     ).toContainText(answer, { timeout: 5000 });
 
     await expect(page.locator("section.chat-tui-turn--tool")).toHaveCount(1);

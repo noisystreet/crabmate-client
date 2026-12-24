@@ -29,6 +29,7 @@ import {
   toolCallStart,
   turnToolPhaseEnd,
 } from "../fixtures/sse";
+import { TESTID } from "../fixtures/testids";
 
 const STREAM_DELAY_MS = 90;
 const T1 = "甲段思考：先看工作区。";
@@ -115,7 +116,7 @@ async function runTurn(page: Page, frames: string[]) {
   await seedSession(page, sid);
   await installDelayedMockSse(page, frames, STREAM_DELAY_MS);
   await sendMessage(page, "你有哪些技能");
-  await expect(page.getByTestId("status-bar")).toContainText("就绪", {
+  await expect(page.getByTestId(TESTID.statusBar)).toContainText("就绪", {
     timeout: 45_000,
   });
 }

@@ -19,6 +19,7 @@ import {
   turnSegmentStart,
   turnToolPhaseEnd,
 } from "../fixtures/sse";
+import { TESTID } from "../fixtures/testids";
 
 const STREAM_DELAY_MS = 90;
 const CONV_ID = "e2e-export-analyze-project";
@@ -293,7 +294,7 @@ test("export-shaped stream: assistant bubble must not vanish after commentary", 
   );
 
   await seedSession(page, `s_e2e_export_analyze_${Date.now()}`);
-  await expect(page.getByTestId("chat-tui-stream-view")).toBeVisible();
+  await expect(page.getByTestId(TESTID.chatTuiStreamView)).toBeVisible();
   await page.evaluate(() => {
     (
       globalThis as typeof globalThis & {
@@ -304,10 +305,10 @@ test("export-shaped stream: assistant bubble must not vanish after commentary", 
 
   await sendMessage(page, "分析当前项目");
 
-  const transcript = page.getByTestId("chat-tui-transcript");
+  const transcript = page.getByTestId(TESTID.chatTuiTranscript);
   await expect(transcript).toContainText(COMMENTARY, { timeout: 20_000 });
   await expect(transcript).toContainText("README.md", { timeout: 20_000 });
-  await expect(page.getByTestId("status-bar")).toContainText("就绪", {
+  await expect(page.getByTestId(TESTID.statusBar)).toContainText("就绪", {
     timeout: 45_000,
   });
   for (const marker of FINAL_MARKERS) {
@@ -315,7 +316,7 @@ test("export-shaped stream: assistant bubble must not vanish after commentary", 
   }
   // 观察窗收尾：等 transcript 的 DOM 连续 8 帧没变（= 这轮画完了）再读 monitor。
   // 此前是 `waitForTimeout(600)` 猜时长；换成信号后慢机器不会「还没画完就采样」。
-  await waitForDomQuiet(page, '[data-testid="chat-tui-transcript"]');
+  await waitForDomQuiet(page, `[data-testid="${TESTID.chatTuiTranscript}"]`);
 
   const result = await page.evaluate(() => {
     const state = globalThis as typeof globalThis & {

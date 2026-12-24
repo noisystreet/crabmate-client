@@ -27,6 +27,7 @@ import {
   turnSegmentStart,
   turnToolPhaseEnd,
 } from "../fixtures/sse";
+import { TESTID } from "../fixtures/testids";
 
 const STREAM_DELAY_MS = 120;
 const CONV_ID = "e2e-thinking-bubble-drift";
@@ -225,7 +226,7 @@ test("pre-tool thinking bubble must not drift below the tool call", async ({
   await installDriftSampler(page, TOOL_SUMMARY);
   await sendMessage(page, "你有哪些技能");
 
-  const transcript = page.getByTestId("chat-tui-transcript");
+  const transcript = page.getByTestId(TESTID.chatTuiTranscript);
 
   // ① 思考段先出现，此时工具尚未可见 → 思考「在工具之前」。
   await expect(transcript).toContainText(PRE_TOOL_THINKING, {
@@ -243,7 +244,7 @@ test("pre-tool thinking bubble must not drift below the tool call", async ({
   // ② 工具出现。
   await expect(transcript).toContainText(TOOL_SUMMARY, { timeout: 20_000 });
 
-  await expect(page.getByTestId("status-bar")).toContainText("就绪", {
+  await expect(page.getByTestId(TESTID.statusBar)).toContainText("就绪", {
     timeout: 45_000,
   });
 

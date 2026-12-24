@@ -12,6 +12,7 @@ import {
   json,
   textMessageContent,
 } from "../fixtures/sse";
+import { TESTID } from "../fixtures/testids";
 
 // 通道选择的回归守卫（#762；实现见 `frontend/src/frame_schedule`）。
 //
@@ -90,7 +91,7 @@ test("失焦但可见时改走 MessageChannel 宏任务，不再排 rAF", async 
   });
 
   await seedSession(page, SID);
-  await expect(page.getByTestId("chat-tui-stream-view")).toBeVisible();
+  await expect(page.getByTestId(TESTID.chatTuiStreamView)).toBeVisible();
   expect(await page.evaluate(() => document.hasFocus())).toBe(false);
   expect(await page.evaluate(() => document.hidden)).toBe(false);
 
@@ -101,7 +102,7 @@ test("失焦但可见时改走 MessageChannel 宏任务，不再排 rAF", async 
 
   // 等本轮的两段正文都渲染出来、且 mock 把 4 帧送完（`__cmMockSseDone`）再读
   // 通道读数，不再固定等 2.5s；通道计数取自 `__CM_FRAME_STATS__` 的累计值。
-  await expect(page.getByTestId("chat-tui-transcript")).toContainText(
+  await expect(page.getByTestId(TESTID.chatTuiTranscript)).toContainText(
     "第二段",
     { timeout: 15_000 },
   );
@@ -144,7 +145,7 @@ test("hidden 期间不画（挂起），visibilitychange 回来后补一次", as
   });
 
   await seedSession(page, SID);
-  await expect(page.getByTestId("chat-tui-stream-view")).toBeVisible();
+  await expect(page.getByTestId(TESTID.chatTuiStreamView)).toBeVisible();
 
   const setHidden = (hidden: boolean) =>
     page.evaluate(
@@ -176,13 +177,13 @@ test("hidden 期间不画（挂起），visibilitychange 回来后补一次", as
     "隐藏期的请求应记在 defer 通道上",
   ).toBeGreaterThan(0);
   expect(hidden.pending, "挂起必须留着，等回到可见补上").toBe(1);
-  await expect(page.getByTestId("chat-tui-transcript")).not.toContainText(
+  await expect(page.getByTestId(TESTID.chatTuiTranscript)).not.toContainText(
     "第一段",
   );
 
   // 回到可见 → visibilitychange → 挂起的那一帧只补跑一次（I4）
   await setHidden(false);
-  const transcript = page.getByTestId("chat-tui-transcript");
+  const transcript = page.getByTestId(TESTID.chatTuiTranscript);
   await expect(transcript).toContainText("第一段");
   // 等收尾 barrier 真的把挂起帧消费掉（`flush_now` 增加），不再固定等 300ms。
   await expect

@@ -8,6 +8,7 @@
 import { expect, type Page } from "@playwright/test";
 import { apiUrl } from "./api";
 import { openSessionInRail } from "./session";
+import { TESTID } from "./testids";
 
 export type PersistedMessage = {
   id?: string;
@@ -176,7 +177,7 @@ export async function sampleCommentaryStepsDuringStream(args: {
   timeoutMs?: number;
 }): Promise<void> {
   const timeout = args.timeoutMs ?? 30_000;
-  const transcript = args.page.getByTestId("chat-tui-transcript");
+  const transcript = args.page.getByTestId(TESTID.chatTuiTranscript);
   const seen: string[] = [];
 
   for (const [index, step] of args.steps.entries()) {
@@ -224,15 +225,18 @@ export async function assertNeedlesExactlyOnceAfterReload(args: {
 }): Promise<void> {
   // `networkidle` 会被后台水合 / 轮询请求拖成偶发超时；UI 就绪由 composer 选择器保证。
   await args.page.reload({ waitUntil: "domcontentloaded", timeout: 20_000 });
-  await args.page.waitForSelector('[data-testid="chat-composer-input"]', {
-    timeout: 15_000,
-  });
+  await args.page.waitForSelector(
+    `[data-testid="${TESTID.chatComposerInput}"]`,
+    {
+      timeout: 15_000,
+    },
+  );
   await openSessionInRail(args.page, args.sid);
 
   // 会话切换后的 transcript 重建是异步的：点击后立刻采样会抢在重渲染之前拿到 0 命中
   // （与 `mock-storage-consistency` 同一竞态）。先等每段旁白都已挂载，再判「恰好 1」；
   // 双写（≥2）不会被这段等待掩盖，仍会在后续严格断言中失败。
-  const transcript = args.page.getByTestId("chat-tui-transcript");
+  const transcript = args.page.getByTestId(TESTID.chatTuiTranscript);
   for (const needle of args.needles) {
     await expect(transcript).toContainText(needle, { timeout: 15_000 });
   }

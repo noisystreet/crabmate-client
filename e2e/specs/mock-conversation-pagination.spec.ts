@@ -22,6 +22,7 @@
 import { test, expect } from "../fixtures/diagnostics";
 import type { Page } from "@playwright/test";
 import { openSessionInRail, seedSession } from "../fixtures/helpers";
+import { TESTID } from "../fixtures/testids";
 
 /** 会话总消息数（须大于一页，才能产生 `has_older`）。 */
 const TOTAL = 100;
@@ -119,7 +120,7 @@ test("点击「加载更早」前置更早页、按钮消失且不丢尾页", as
 
   // 加载条在滚动容器顶部（初始在底部、未必在视口内），故断言 DOM 存在 + 可点，
   // 不要求 `toBeVisible`；`click()` 会自行滚动到位。
-  const loadOlder = page.getByTestId("chat-load-older");
+  const loadOlder = page.getByTestId(TESTID.chatLoadOlder);
   await expect(loadOlder).toHaveCount(1);
   await loadOlder.click();
 
@@ -155,5 +156,5 @@ test("单页会话（has_older=false）不出现「加载更早」", async ({ pa
   await openSessionInRail(page, sid);
 
   await expect(page.getByText("e2e-msg-2")).toBeVisible({ timeout: 20_000 });
-  await expect(page.getByTestId("chat-load-older")).toHaveCount(0);
+  await expect(page.getByTestId(TESTID.chatLoadOlder)).toHaveCount(0);
 });

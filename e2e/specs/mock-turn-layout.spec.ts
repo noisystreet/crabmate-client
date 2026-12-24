@@ -16,11 +16,12 @@ import {
   installMockSse,
 } from "../fixtures/helpers";
 import { assistantAnswerPhase, delta, frame, json } from "../fixtures/sse";
+import { TESTID } from "../fixtures/testids";
 
 /** 与前端 `STICKY_BOTTOM_THRESHOLD_PX` 对齐（留 4px 容差）。 */
 const FOLLOW_GAP_MAX_PX = 84;
 
-const SCROLLER = '[data-testid="chat-messages-scroller"]';
+const SCROLLER = `[data-testid="${TESTID.chatMessagesScroller}"]`;
 
 function scrollGap(page: Page) {
   return page.evaluate((sel) => {
@@ -71,7 +72,7 @@ test("无工具问答在流结束后终答可见并保持贴底", async ({ page 
 
   // 重载后持久化内容仍可见
   await page.reload({ waitUntil: "domcontentloaded" });
-  await page.waitForSelector('[data-testid="chat-composer-input"]', {
+  await page.waitForSelector(`[data-testid="${TESTID.chatComposerInput}"]`, {
     timeout: 15_000,
   });
   await openSessionInRail(page, "s_e2e_no_tool_final");

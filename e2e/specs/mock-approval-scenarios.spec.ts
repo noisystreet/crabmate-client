@@ -30,6 +30,7 @@ import {
   toolRunning,
   turnToolPhaseEnd,
 } from "../fixtures/sse";
+import { TESTID } from "../fixtures/testids";
 
 const BASE_SID = "s_e2e_mock_approval";
 
@@ -114,32 +115,35 @@ test.describe("命令审批场景回归", () => {
     await sendMessage(page, "列出当前目录文件");
 
     // 等待审批弹窗出现
-    await expect(page.locator('[data-testid="approval-modal"]')).toBeVisible({
+    await expect(
+      page.locator(`[data-testid="${TESTID.approvalModal}"]`),
+    ).toBeVisible({
       timeout: 10_000,
     });
 
     // 审批弹窗应显示命令预览
     await expect(
-      page.locator('[data-testid="approval-modal"] .approval-modal-command'),
+      page.locator(
+        `[data-testid="${TESTID.approvalModal}"] .approval-modal-command`,
+      ),
     ).toContainText("ls", { timeout: 3_000 });
 
     // 点击「允许一次」
-    await page.locator('[data-testid="approval-allow-once"]').click();
+    await page.locator(`[data-testid="${TESTID.approvalAllowOnce}"]`).click();
 
     // 弹窗应消失
     await expect(
-      page.locator('[data-testid="approval-modal"]'),
+      page.locator(`[data-testid="${TESTID.approvalModal}"]`),
     ).not.toBeVisible({ timeout: 5_000 });
 
     // 等待就绪
-    await expect(page.locator('[data-testid="status-bar"]')).toContainText(
-      "就绪",
-      { timeout: 25_000 },
-    );
+    await expect(
+      page.locator(`[data-testid="${TESTID.statusBar}"]`),
+    ).toContainText("就绪", { timeout: 25_000 });
 
     // 终答内容可见
     await expect(
-      page.locator('[data-testid="chat-messages-scroller"]'),
+      page.locator(`[data-testid="${TESTID.chatMessagesScroller}"]`),
     ).toContainText(answer, { timeout: 5_000 });
 
     // TUI transcript：工具回合为 section.chat-tui-turn--tool
@@ -191,27 +195,28 @@ test.describe("命令审批场景回归", () => {
     await sendMessage(page, "检查磁盘空间");
 
     // 等待审批弹窗出现
-    await expect(page.locator('[data-testid="approval-modal"]')).toBeVisible({
+    await expect(
+      page.locator(`[data-testid="${TESTID.approvalModal}"]`),
+    ).toBeVisible({
       timeout: 10_000,
     });
 
     // 点击「始终允许」
-    await page.locator('[data-testid="approval-allow-always"]').click();
+    await page.locator(`[data-testid="${TESTID.approvalAllowAlways}"]`).click();
 
     // 弹窗应消失
     await expect(
-      page.locator('[data-testid="approval-modal"]'),
+      page.locator(`[data-testid="${TESTID.approvalModal}"]`),
     ).not.toBeVisible({ timeout: 5_000 });
 
     // 等待就绪
-    await expect(page.locator('[data-testid="status-bar"]')).toContainText(
-      "就绪",
-      { timeout: 25_000 },
-    );
+    await expect(
+      page.locator(`[data-testid="${TESTID.statusBar}"]`),
+    ).toContainText("就绪", { timeout: 25_000 });
 
     // 终答内容可见
     await expect(
-      page.locator('[data-testid="chat-messages-scroller"]'),
+      page.locator(`[data-testid="${TESTID.chatMessagesScroller}"]`),
     ).toContainText(answer, { timeout: 5_000 });
 
     await expect(page.locator("section.chat-tui-turn--tool")).toHaveCount(1);
@@ -236,7 +241,9 @@ test.describe("命令审批场景回归", () => {
     await seedSession(page, BASE_SID + "_escape_deny");
     await sendMessage(page, "删临时目录");
 
-    await expect(page.locator('[data-testid="approval-modal"]')).toBeVisible({
+    await expect(
+      page.locator(`[data-testid="${TESTID.approvalModal}"]`),
+    ).toBeVisible({
       timeout: 10_000,
     });
     const denyPost = page.waitForRequest((req) => {
@@ -249,7 +256,7 @@ test.describe("命令审批场景回归", () => {
     await page.keyboard.press("Escape");
     await denyPost;
     await expect(
-      page.locator('[data-testid="approval-modal"]'),
+      page.locator(`[data-testid="${TESTID.approvalModal}"]`),
     ).not.toBeVisible({ timeout: 5_000 });
   });
 });

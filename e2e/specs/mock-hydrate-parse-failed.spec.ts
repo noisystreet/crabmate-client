@@ -4,6 +4,7 @@
 import { test, expect } from "../fixtures/diagnostics";
 import type { Page } from "@playwright/test";
 import { openSessionInRail, seedSession } from "../fixtures/helpers";
+import { TESTID } from "../fixtures/testids";
 
 const LOCAL_USER = "e2e-local-user-before-hydrate";
 
@@ -63,10 +64,10 @@ test("hydration parse failure shows error, keeps local messages, retry refetches
     "e2e-hydrate-parse-fail",
     { timeout: 15_000 },
   );
-  await expect(page.getByTestId("hydration-parse-error")).toBeVisible({
+  await expect(page.getByTestId(TESTID.hydrationParseError)).toBeVisible({
     timeout: 15_000,
   });
-  await expect(page.getByTestId("status-bar")).toContainText("解析失败", {
+  await expect(page.getByTestId(TESTID.statusBar)).toContainText("解析失败", {
     timeout: 5_000,
   });
   await expect(page.getByText(LOCAL_USER)).toBeVisible();
@@ -88,7 +89,7 @@ test("hydration parse failure shows error, keeps local messages, retry refetches
     });
   });
 
-  await page.getByTestId("hydration-retry").click();
+  await page.getByTestId(TESTID.hydrationRetry).click();
   await expect.poll(() => fetchCount, { timeout: 10_000 }).toBeGreaterThan(0);
   await expect(page.getByText(LOCAL_USER)).toBeVisible();
 });

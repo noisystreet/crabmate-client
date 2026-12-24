@@ -18,6 +18,7 @@ import {
   turnSegmentStart,
   turnToolPhaseEnd,
 } from "../fixtures/sse";
+import { TESTID } from "../fixtures/testids";
 
 type PersistedMessage = {
   id: string;
@@ -100,12 +101,11 @@ async function persistedSession(page: Page, sid: string) {
 
 async function waitForAnswer(page: Page, answer: string) {
   await expect(
-    page.locator('[data-testid="chat-messages-scroller"]'),
+    page.locator(`[data-testid="${TESTID.chatMessagesScroller}"]`),
   ).toContainText(answer, { timeout: 15_000 });
-  await expect(page.locator('[data-testid="status-bar"]')).toContainText(
-    "就绪",
-    { timeout: 15_000 },
-  );
+  await expect(
+    page.locator(`[data-testid="${TESTID.statusBar}"]`),
+  ).toContainText("就绪", { timeout: 15_000 });
 }
 
 test.describe("v2 多回合边界", () => {
@@ -224,11 +224,11 @@ test.describe("v2 多回合边界", () => {
     );
 
     await page.reload({ waitUntil: "networkidle", timeout: 20_000 });
-    await page.waitForSelector('[data-testid="chat-composer-input"]');
+    await page.waitForSelector(`[data-testid="${TESTID.chatComposerInput}"]`);
     await openSessionInRail(page, sid);
 
     await expect(
-      page.locator('[data-testid="chat-messages-scroller"]'),
+      page.locator(`[data-testid="${TESTID.chatMessagesScroller}"]`),
     ).toContainText(serverOnlyAnswer, { timeout: 15_000 });
     await expect
       .poll(async () => {
@@ -259,10 +259,12 @@ test.describe("v2 多回合边界", () => {
     await sendMessage(page, "直接总结");
     await waitForAnswer(page, secondAnswer);
     await page.reload({ waitUntil: "networkidle", timeout: 20_000 });
-    await page.waitForSelector('[data-testid="chat-composer-input"]');
+    await page.waitForSelector(`[data-testid="${TESTID.chatComposerInput}"]`);
     await openSessionInRail(page, sid);
 
-    const scroller = page.locator('[data-testid="chat-messages-scroller"]');
+    const scroller = page.locator(
+      `[data-testid="${TESTID.chatMessagesScroller}"]`,
+    );
     await expect(scroller).toContainText(commentary);
     await expect(scroller).toContainText(firstAnswer);
     await expect(scroller).toContainText(secondAnswer);

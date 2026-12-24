@@ -11,23 +11,24 @@
 import { test, expect } from "../fixtures/diagnostics";
 import { seedSession, sendMessage, installMockSse } from "../fixtures/helpers";
 import { assistantAnswerPhase, delta, frame, json } from "../fixtures/sse";
+import { TESTID } from "../fixtures/testids";
 
 test("核心布局区域存在且侧栏默认收起", async ({ page }) => {
   await seedSession(page, "s_layout");
 
-  await expect(page.getByTestId("chat-column")).toBeVisible();
+  await expect(page.getByTestId(TESTID.chatColumn)).toBeVisible();
   // 状态栈常驻 DOM（右列收起时视觉隐藏）
-  await expect(page.getByTestId("status-bar")).toHaveCount(1);
+  await expect(page.getByTestId(TESTID.statusBar)).toHaveCount(1);
   // 注：`.side-body`（testid=side-panel）收起时仍留在 DOM 且保有尺寸，
   // `toBeHidden` 不成立，故这里不按它断言「侧栏收起」。
-  await expect(page.getByTestId("chat-messages-scroller")).toBeVisible();
+  await expect(page.getByTestId(TESTID.chatMessagesScroller)).toBeVisible();
 });
 
 test("输入栏结构", async ({ page }) => {
   await seedSession(page, "s_layout_composer");
 
-  await expect(page.getByTestId("chat-composer-input")).toBeVisible();
-  await expect(page.getByTestId("chat-send-button")).toBeVisible();
+  await expect(page.getByTestId(TESTID.chatComposerInput)).toBeVisible();
+  await expect(page.getByTestId(TESTID.chatSendButton)).toBeVisible();
 });
 
 test("发送消息后渲染聊天回合", async ({ page }) => {
@@ -53,7 +54,7 @@ test("发送消息后渲染聊天回合", async ({ page }) => {
 test("对话模式下 IDE 布局根隐藏", async ({ page }) => {
   await seedSession(page, "s_layout_ide");
 
-  await expect(page.getByTestId("ide-layout-root")).toBeHidden();
+  await expect(page.getByTestId(TESTID.ideLayoutRoot)).toBeHidden();
 });
 
 /**
@@ -65,7 +66,7 @@ test("对话模式下 IDE 布局根隐藏", async ({ page }) => {
  */
 test("原生右键菜单被压掉，文本输入框放行", async ({ page }) => {
   await seedSession(page, "s_layout_context_menu");
-  await expect(page.getByTestId("chat-column")).toBeVisible();
+  await expect(page.getByTestId(TESTID.chatColumn)).toBeVisible();
 
   const preventedOn = (selector: string) =>
     page.evaluate((sel: string) => {
@@ -81,13 +82,13 @@ test("原生右键菜单被压掉，文本输入框放行", async ({ page }) => 
 
   // 聊天列背景：没有自建菜单 ⇒ 兜底要压掉。
   expect(
-    await preventedOn('[data-testid="chat-messages-scroller"]'),
+    await preventedOn(`[data-testid="${TESTID.chatMessagesScroller}"]`),
     "没挂自建菜单的区域应压掉 WebView 原生右键菜单",
   ).toBe(true);
 
   // composer 输入框：放行原生「复制 / 粘贴」。
   expect(
-    await preventedOn('[data-testid="chat-composer-input"]'),
+    await preventedOn(`[data-testid="${TESTID.chatComposerInput}"]`),
     "输入框要留原生复制 / 粘贴菜单",
   ).toBe(false);
 });

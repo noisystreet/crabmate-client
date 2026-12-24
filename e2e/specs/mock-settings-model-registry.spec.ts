@@ -24,17 +24,18 @@ import {
   resolveWebApiBearerToken,
   seedSession,
 } from "../fixtures/helpers";
+import { TESTID } from "../fixtures/testids";
 
-const SETTINGS_VISIBLE = '[data-testid="settings-page"].settings-page-visible';
+const SETTINGS_VISIBLE = `[data-testid="${TESTID.settingsPage}"].settings-page-visible`;
 const LABEL = "E2E registry";
 const API_BASE = "https://api.example.com/v1";
 const MODEL = "e2e-test-model";
 const PLAINTEXT_KEY = "E2E_STUB_KEY";
 
 async function openLlmSettings(page: Page) {
-  await page.getByTestId("settings-open").click();
+  await page.getByTestId(TESTID.settingsOpen).click();
   await expect(page.locator(SETTINGS_VISIBLE)).toBeVisible();
-  await page.getByTestId("settings-nav-llm").click();
+  await page.getByTestId(TESTID.settingsNavLlm).click();
 }
 
 /** 服务端已持久化的模型预设列表（`GET /user-data/llm-overrides`）。 */
@@ -58,12 +59,12 @@ test("新增模型预设：列表出现该行，且服务端列表不含明文�
   await seedSession(page, `s_e2e_model_registry_${Date.now()}`);
   await openLlmSettings(page);
 
-  await page.getByTestId("settings-models-add").click();
-  await page.getByTestId("settings-models-new-label").fill(LABEL);
-  await page.getByTestId("settings-models-new-base").fill(API_BASE);
-  await page.getByTestId("settings-models-new-model").fill(MODEL);
-  await page.getByTestId("settings-models-new-key").fill(PLAINTEXT_KEY);
-  await page.getByTestId("settings-models-add-submit").click();
+  await page.getByTestId(TESTID.settingsModelsAdd).click();
+  await page.getByTestId(TESTID.settingsModelsNewLabel).fill(LABEL);
+  await page.getByTestId(TESTID.settingsModelsNewBase).fill(API_BASE);
+  await page.getByTestId(TESTID.settingsModelsNewModel).fill(MODEL);
+  await page.getByTestId(TESTID.settingsModelsNewKey).fill(PLAINTEXT_KEY);
+  await page.getByTestId(TESTID.settingsModelsAddSubmit).click();
 
   // 列表行（该列表没有 data-testid，原 Victauri 用例也按这个类名定位）
   await expect(

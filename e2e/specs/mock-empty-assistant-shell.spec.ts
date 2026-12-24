@@ -24,6 +24,7 @@ import {
   turnSegmentEnd,
   turnToolPhaseEnd,
 } from "../fixtures/sse";
+import { TESTID } from "../fixtures/testids";
 
 const STREAM_DELAY_MS = 200;
 const PRE_CONTENT_GAP_MS = 800;
@@ -242,13 +243,12 @@ test.describe("empty assistant shell before content", () => {
     // 首包延迟窗口内继续采样：采样器本身由 MutationObserver 驱动（每次 DOM 变更即采），
     // 这里等的是窗口关闭的信号 —— 首段正文进入主列（此前是 4×150ms 的盲目轮询）。
     await expect(
-      page.locator('[data-testid="chat-messages-scroller"]'),
+      page.locator(`[data-testid="${TESTID.chatMessagesScroller}"]`),
     ).toContainText(ANSWER, { timeout: 15000 });
 
-    await expect(page.locator('[data-testid="status-bar"]')).toContainText(
-      "就绪",
-      { timeout: 30000 },
-    );
+    await expect(
+      page.locator(`[data-testid="${TESTID.statusBar}"]`),
+    ).toContainText("就绪", { timeout: 30000 });
 
     const hits = await collectHits(page);
     const preHits = hits.filter((h) => h.phase === "pre_content");
@@ -269,20 +269,19 @@ test.describe("empty assistant shell before content", () => {
     await sendMessage(page, "列目录后创建文件");
 
     await expect(
-      page.locator('[data-testid="chat-messages-scroller"]'),
+      page.locator(`[data-testid="${TESTID.chatMessagesScroller}"]`),
     ).toContainText("列出目录", { timeout: 15000 });
     await setSamplerPhase(page, "post_tool");
 
     // 工具结果后 keep-alive 空档：同上，采样交给 MutationObserver，
     // 这里等下一轮正文到达这个信号（此前是 6×150ms 的盲目轮询）。
     await expect(
-      page.locator('[data-testid="chat-messages-scroller"]'),
+      page.locator(`[data-testid="${TESTID.chatMessagesScroller}"]`),
     ).toContainText(POST_TOOL_ANSWER, { timeout: 15000 });
 
-    await expect(page.locator('[data-testid="status-bar"]')).toContainText(
-      "就绪",
-      { timeout: 30000 },
-    );
+    await expect(
+      page.locator(`[data-testid="${TESTID.statusBar}"]`),
+    ).toContainText("就绪", { timeout: 30000 });
 
     const hits = await collectHits(page);
     const postHits = hits.filter((h) => h.phase === "post_tool");

@@ -31,6 +31,7 @@ import {
   turnSegmentStart,
   turnToolPhaseEnd,
 } from "../fixtures/sse";
+import { TESTID } from "../fixtures/testids";
 
 const CHUNK_DELAY_MS = 40;
 const PAINT_GAP_MS = 150;
@@ -369,7 +370,7 @@ async function runVanishScenario(
 ): Promise<MonitorResult> {
   await installVanishHarness(page, phases, convId);
   await seedSession(page, `${sessionPrefix}_${Date.now()}`);
-  await expect(page.getByTestId("chat-tui-stream-view")).toBeVisible();
+  await expect(page.getByTestId(TESTID.chatTuiStreamView)).toBeVisible();
   await page.evaluate(() => {
     (
       globalThis as typeof globalThis & {
@@ -380,18 +381,18 @@ async function runVanishScenario(
 
   await sendMessage(page, "分析一下当前目录下的源码");
 
-  const transcript = page.getByTestId("chat-tui-transcript");
+  const transcript = page.getByTestId(TESTID.chatTuiTranscript);
   await expect(transcript).toContainText(COMMENTARY_PREFIX.slice(0, 8), {
     timeout: 20_000,
   });
-  await expect(page.getByTestId("status-bar")).toContainText("就绪", {
+  await expect(page.getByTestId(TESTID.statusBar)).toContainText("就绪", {
     timeout: 30_000,
   });
   await expect(transcript).toContainText(FINAL_ANSWER.slice(0, 10), {
     timeout: 10_000,
   });
   // 等 transcript 的 DOM 连续 8 帧没变再停 monitor（此前是 `waitForTimeout(500)` 猜时长）。
-  await waitForDomQuiet(page, '[data-testid="chat-tui-transcript"]');
+  await waitForDomQuiet(page, `[data-testid="${TESTID.chatTuiTranscript}"]`);
 
   const result = await page.evaluate(() => {
     return (

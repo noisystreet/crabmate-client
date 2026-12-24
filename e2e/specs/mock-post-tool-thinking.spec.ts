@@ -33,6 +33,7 @@ import {
   turnSegmentStart,
   turnToolPhaseEnd,
 } from "../fixtures/sse";
+import { TESTID } from "../fixtures/testids";
 
 const STREAM_DELAY_MS = 120;
 const CONV_ID = "e2e-post-tool-thinking";
@@ -199,10 +200,10 @@ test("post-tool reasoning must render as a thinking block", async ({
   await seedSession(page, sid);
   await sendMessage(page, "你有哪些技能");
 
-  const transcript = page.getByTestId("chat-tui-transcript");
+  const transcript = page.getByTestId(TESTID.chatTuiTranscript);
 
   // 流式完成
-  await expect(page.getByTestId("status-bar")).toContainText("就绪", {
+  await expect(page.getByTestId(TESTID.statusBar)).toContainText("就绪", {
     timeout: 45_000,
   });
   await expect(transcript).toContainText(FINAL_ANSWER, { timeout: 20_000 });

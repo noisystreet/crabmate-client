@@ -24,6 +24,7 @@ import {
   setupRealLLMSessionPreferringKeyring,
   waitForHealth,
 } from "../fixtures/helpers";
+import { TESTID } from "../fixtures/testids";
 
 const API_KEY = resolveOptionalApiKeyFromEnvOrToml();
 const PROMPT = "分析一下当前目录下的源码";
@@ -97,7 +98,7 @@ async function bindWorkspaceAndSession(page: Page, wsDir: string, sid: string) {
     { url: apiUrl("/workspace"), dir: wsDir },
   );
   await page.reload({ waitUntil: "networkidle", timeout: 20_000 });
-  await page.waitForSelector('[data-testid="chat-composer-input"]', {
+  await page.waitForSelector(`[data-testid="${TESTID.chatComposerInput}"]`, {
     timeout: 15_000,
   });
   await page.evaluate(
@@ -125,22 +126,26 @@ async function bindWorkspaceAndSession(page: Page, wsDir: string, sid: string) {
     { url: apiUrl("/user-data/workspaces/current/sessions"), s: sid },
   );
   await page.reload({ waitUntil: "networkidle", timeout: 20_000 });
-  await page.waitForSelector('[data-testid="chat-composer-input"]', {
+  await page.waitForSelector(`[data-testid="${TESTID.chatComposerInput}"]`, {
     timeout: 15_000,
   });
 }
 
 async function waitForReadyWhileApproving(page: Page, timeoutMs: number) {
   const deadline = Date.now() + timeoutMs;
-  const statusBar = page.locator('[data-testid="status-bar"]');
-  const approvalModal = page.locator('[data-testid="approval-modal"]');
+  const statusBar = page.locator(`[data-testid="${TESTID.statusBar}"]`);
+  const approvalModal = page.locator(`[data-testid="${TESTID.approvalModal}"]`);
   while (Date.now() < deadline) {
     if (await approvalModal.isVisible().catch(() => false)) {
-      const allowAlways = page.locator('[data-testid="approval-allow-always"]');
+      const allowAlways = page.locator(
+        `[data-testid="${TESTID.approvalAllowAlways}"]`,
+      );
       if (await allowAlways.isVisible().catch(() => false)) {
         await allowAlways.click();
       } else {
-        await page.locator('[data-testid="approval-allow-once"]').click();
+        await page
+          .locator(`[data-testid="${TESTID.approvalAllowOnce}"]`)
+          .click();
       }
       await expect(approvalModal).not.toBeVisible({ timeout: 10_000 });
       continue;
@@ -171,7 +176,7 @@ test.describe("真实 LLM：工具回合气泡闪没", () => {
     const wsDir = seedMiniCppWorkspace();
     try {
       await bindWorkspaceAndSession(page, wsDir, sid);
-      await expect(page.getByTestId("chat-tui-stream-view")).toBeVisible();
+      await expect(page.getByTestId(TESTID.chatTuiStreamView)).toBeVisible();
 
       await page.evaluate((sampleMs) => {
         const state = globalThis as typeof globalThis & {
@@ -319,10 +324,9 @@ test.describe("真实 LLM：工具回合气泡闪没", () => {
       await sendMessage(page, PROMPT);
       await waitForReadyWhileApproving(page, 240_000);
 
-      await expect(page.locator('[data-testid="status-bar"]')).toContainText(
-        "就绪",
-        { timeout: 5_000 },
-      );
+      await expect(
+        page.locator(`[data-testid="${TESTID.statusBar}"]`),
+      ).toContainText("就绪", { timeout: 5_000 });
       await page.waitForTimeout(800);
 
       const result = await page.evaluate(() => {

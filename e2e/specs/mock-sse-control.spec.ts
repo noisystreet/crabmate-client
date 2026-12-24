@@ -25,6 +25,7 @@ import {
   json,
   runError,
 } from "../fixtures/sse";
+import { TESTID } from "../fixtures/testids";
 
 /** 审批会话 id：审批弹窗靠响应头拿到它才能把裁决发回去。 */
 const APPROVAL_SESSION_ID = "mock-appr-session-001";
@@ -96,13 +97,13 @@ test("命令审批弹窗显示命令预览，拒绝后关闭", async ({ page }) 
 
   await sendMessage(page, "e2e approval");
 
-  const modal = page.getByTestId("approval-modal");
+  const modal = page.getByTestId(TESTID.approvalModal);
   await expect(modal).toBeVisible();
   await expect(modal.locator(".approval-modal-command")).toContainText(
     "git status",
   );
 
-  await page.getByTestId("approval-deny").click();
+  await page.getByTestId(TESTID.approvalDeny).click();
   await expect(modal).toBeHidden();
 });
 
@@ -121,8 +122,8 @@ test("拒绝审批只关弹窗，不出现失败横幅", async ({ page }) => {
 
   await sendMessage(page, "e2e deny");
 
-  await page.getByTestId("approval-deny").click();
-  await expect(page.getByTestId("approval-modal")).toBeHidden();
+  await page.getByTestId(TESTID.approvalDeny).click();
+  await expect(page.getByTestId(TESTID.approvalModal)).toBeHidden();
 });
 
 test("澄清问卷提交后触发第二轮流并收起面板", async ({ page }) => {
@@ -150,14 +151,14 @@ test("澄清问卷提交后触发第二轮流并收起面板", async ({ page }) 
 
   await sendMessage(page, "e2e clarify");
 
-  const panel = page.getByTestId("composer-clarification-panel");
+  const panel = page.getByTestId(TESTID.composerClarificationPanel);
   await expect(panel).toBeVisible();
 
   await page
-    .getByTestId("composer-clarification-input")
+    .getByTestId(TESTID.composerClarificationInput)
     .first()
     .fill("backend only");
-  await page.getByTestId("composer-clarification-submit").click();
+  await page.getByTestId(TESTID.composerClarificationSubmit).click();
 
   await expect(page.getByText("E2E after clarify").first()).toBeVisible();
   await expect(panel).toBeHidden();

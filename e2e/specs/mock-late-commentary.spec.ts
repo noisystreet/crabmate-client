@@ -20,6 +20,7 @@ import {
   turnSegmentStart,
   turnToolPhaseEnd,
 } from "../fixtures/sse";
+import { TESTID } from "../fixtures/testids";
 
 const STREAM_DELAY_MS = 70;
 const CONV_ID = "e2e-late-commentary";
@@ -179,8 +180,8 @@ test("late commentary after tool_call still sits before its tool exactly once", 
   await seedSession(page, sid);
   await sendMessage(page, "在空工作区创建文件");
 
-  const transcript = page.getByTestId("chat-tui-transcript");
-  await expect(page.getByTestId("status-bar")).toContainText("就绪", {
+  const transcript = page.getByTestId(TESTID.chatTuiTranscript);
+  await expect(page.getByTestId(TESTID.statusBar)).toContainText("就绪", {
     timeout: 45_000,
   });
   await expect(transcript).toContainText(FINAL_ANSWER, { timeout: 15_000 });

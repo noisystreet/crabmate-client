@@ -10,6 +10,7 @@ import {
   toolCallStart,
   toolRunning,
 } from "../fixtures/sse";
+import { TESTID } from "../fixtures/testids";
 
 const SID = "e2e-tui-tool-process";
 
@@ -45,21 +46,21 @@ test("终端流工具过程：一行摘要 + 可展开详情", async ({ page }) 
   await seedSession(page, SID);
   await sendMessage(page, "读取文件");
 
-  await expect(page.getByTestId("status-bar")).toContainText("就绪", {
+  await expect(page.getByTestId(TESTID.statusBar)).toContainText("就绪", {
     timeout: 25_000,
   });
 
   // 收口后这一轮的两条过程行（commentary + 工具行，`MIN_RUN = 2`）会被折进一条摘要
   // （#691 ②），成员 wrap 是 `display: none`：先断言折叠态，点开摘要再断言工具行本身。
   const summary = page
-    .getByTestId("chat-tui-transcript")
+    .getByTestId(TESTID.chatTuiTranscript)
     .locator(".chat-tui-fold-summary");
   await expect(summary).toHaveCount(1, { timeout: 10_000 });
   await expect(summary).toHaveAttribute("aria-expanded", "false");
   await summary.click();
   await expect(summary).toHaveAttribute("aria-expanded", "true");
 
-  const process = page.getByTestId("chat-tui-tool-process");
+  const process = page.getByTestId(TESTID.chatTuiToolProcess);
   await expect(process).toHaveCount(1, { timeout: 10_000 });
   await expect(process).toContainText("读取文件");
   await expect(process.locator(".chat-tui-tool-name")).toHaveAttribute(
@@ -77,7 +78,7 @@ test("终端流工具过程：一行摘要 + 可展开详情", async ({ page }) 
     });
   expect(rowHeight.height).toBe(rowHeight.maxHeight);
   expect(parseFloat(rowHeight.height)).toBeGreaterThan(0);
-  await expect(page.getByTestId("chat-tui-transcript")).toContainText(
+  await expect(page.getByTestId(TESTID.chatTuiTranscript)).toContainText(
     postToolAnswer,
   );
 

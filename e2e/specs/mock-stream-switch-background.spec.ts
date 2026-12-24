@@ -21,6 +21,7 @@ import {
   sendMessage,
 } from "../fixtures/helpers";
 import { assistantAnswerPhase, delta, frame, json } from "../fixtures/sse";
+import { TESTID } from "../fixtures/testids";
 
 const SID_A = "s_e2e_bg_stream_a";
 const SID_B = "s_e2e_bg_stream_b";
@@ -93,7 +94,7 @@ async function seedTwoSessions(page: Page) {
     waitUntil: "domcontentloaded",
     timeout: 20000,
   });
-  await page.waitForSelector('[data-testid="chat-composer-input"]', {
+  await page.waitForSelector(`[data-testid="${TESTID.chatComposerInput}"]`, {
     timeout: 15000,
   });
 
@@ -214,12 +215,12 @@ test("流式进行中切换会话不丢流且不错写 conversation_id", async (
 
   const rowA = page.getByTestId(`nav-session-${SID_A}`);
   const rowB = page.getByTestId(`nav-session-${SID_B}`);
-  const statusBar = page.locator('[data-testid="status-bar"]');
+  const statusBar = page.locator(`[data-testid="${TESTID.statusBar}"]`);
 
   // ── 1. 发送 → 流式进行中，A 行显示「生成中」badge ──
   await sendMessage(page, "请生成一份文档");
   await expect(
-    rowA.locator('[data-testid="nav-session-streaming"]'),
+    rowA.locator(`[data-testid="${TESTID.navSessionStreaming}"]`),
   ).toHaveCount(1, {
     timeout: 10000,
   });
@@ -231,7 +232,7 @@ test("流式进行中切换会话不丢流且不错写 conversation_id", async (
 
   // ── 3. 后台流继续完成：A 行「生成中」badge 消失、状态栏就绪 ──
   await expect(
-    rowA.locator('[data-testid="nav-session-streaming"]'),
+    rowA.locator(`[data-testid="${TESTID.navSessionStreaming}"]`),
   ).toHaveCount(0, {
     timeout: 25000,
   });
@@ -240,7 +241,9 @@ test("流式进行中切换会话不丢流且不错写 conversation_id", async (
   // ── 4. 切回 A：正文完整、无 loading 残留 ──
   await rowA.click();
   await expect(rowA).toHaveClass(/is-active/);
-  const scroller = page.locator('[data-testid="chat-messages-scroller"]');
+  const scroller = page.locator(
+    `[data-testid="${TESTID.chatMessagesScroller}"]`,
+  );
   await expect(scroller).toContainText(ANSWER, { timeout: 5000 });
   const emptyAssistants = await page.evaluate(() => {
     const turns = document.querySelectorAll("section.chat-tui-turn--assistant");

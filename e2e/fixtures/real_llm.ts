@@ -13,6 +13,7 @@ import {
   applyWebApiBearerHeaders,
   homeUrlWithOptionalWebBearer,
 } from "./api";
+import { TESTID } from "./testids";
 
 /** 健康检查：poll /health 直到后端就绪。*/
 export async function waitForHealth(
@@ -161,7 +162,7 @@ export async function setupRealLLMSession(
     waitUntil: "domcontentloaded",
     timeout: 20000,
   });
-  await page.waitForSelector('[data-testid="chat-composer-input"]', {
+  await page.waitForSelector(`[data-testid="${TESTID.chatComposerInput}"]`, {
     timeout: 15000,
   });
 
@@ -229,7 +230,7 @@ export async function setupRealLLMSession(
 
   // 重载等待 UI（Bearer 已在首屏 hash 交接后写入本页存储）
   await page.reload({ waitUntil: "networkidle", timeout: 20000 });
-  await page.waitForSelector('[data-testid="chat-composer-input"]', {
+  await page.waitForSelector(`[data-testid="${TESTID.chatComposerInput}"]`, {
     timeout: 15000,
   });
 }
@@ -274,7 +275,7 @@ export async function setupRealLLMSessionPreferringKeyring(
     waitUntil: "domcontentloaded",
     timeout: 20_000,
   });
-  await page.waitForSelector('[data-testid="chat-composer-input"]', {
+  await page.waitForSelector(`[data-testid="${TESTID.chatComposerInput}"]`, {
     timeout: 15_000,
   });
 
@@ -338,7 +339,7 @@ export async function setupRealLLMSessionPreferringKeyring(
   );
 
   await page.reload({ waitUntil: "networkidle", timeout: 20_000 });
-  await page.waitForSelector('[data-testid="chat-composer-input"]', {
+  await page.waitForSelector(`[data-testid="${TESTID.chatComposerInput}"]`, {
     timeout: 15_000,
   });
 }
@@ -349,15 +350,19 @@ export async function waitForReadyWhileApproving(
   timeoutMs = 180_000,
 ) {
   const deadline = Date.now() + timeoutMs;
-  const statusBar = page.locator('[data-testid="status-bar"]');
-  const approvalModal = page.locator('[data-testid="approval-modal"]');
+  const statusBar = page.locator(`[data-testid="${TESTID.statusBar}"]`);
+  const approvalModal = page.locator(`[data-testid="${TESTID.approvalModal}"]`);
   while (Date.now() < deadline) {
     if (await approvalModal.isVisible().catch(() => false)) {
-      const allowAlways = page.locator('[data-testid="approval-allow-always"]');
+      const allowAlways = page.locator(
+        `[data-testid="${TESTID.approvalAllowAlways}"]`,
+      );
       if (await allowAlways.isVisible().catch(() => false)) {
         await allowAlways.click();
       } else {
-        await page.locator('[data-testid="approval-allow-once"]').click();
+        await page
+          .locator(`[data-testid="${TESTID.approvalAllowOnce}"]`)
+          .click();
       }
       await expect(approvalModal).not.toBeVisible({ timeout: 10_000 });
       continue;

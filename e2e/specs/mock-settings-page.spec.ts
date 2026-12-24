@@ -19,12 +19,13 @@ import {
   resolveWebApiBearerToken,
   seedSession,
 } from "../fixtures/helpers";
+import { TESTID } from "../fixtures/testids";
 
 /** 设置页可见 = 同时带 `settings-page-visible` 类（与迁移前的判定一致）。 */
-const SETTINGS_VISIBLE = '[data-testid="settings-page"].settings-page-visible';
+const SETTINGS_VISIBLE = `[data-testid="${TESTID.settingsPage}"].settings-page-visible`;
 
 async function openSettings(page: Page, section?: string) {
-  await page.getByTestId("settings-open").click();
+  await page.getByTestId(TESTID.settingsOpen).click();
   await expect(page.locator(SETTINGS_VISIBLE)).toBeVisible();
   if (section) {
     await page.getByTestId(`settings-nav-${section}`).click();
@@ -32,7 +33,7 @@ async function openSettings(page: Page, section?: string) {
 }
 
 async function closeSettings(page: Page) {
-  await page.getByTestId("settings-back").click();
+  await page.getByTestId(TESTID.settingsBack).click();
   await expect(page.locator(SETTINGS_VISIBLE)).toHaveCount(0);
 }
 
@@ -45,15 +46,15 @@ test("MCP 导航写入 URL hash 并高亮导航项", async ({ page }) => {
   await openSettings(page, "mcp");
 
   expect(await hashOf(page)).toContain("settings/mcp");
-  await expect(page.getByTestId("settings-mcp-block")).toBeVisible();
-  await expect(page.getByTestId("settings-nav-mcp")).toHaveClass(/active/);
+  await expect(page.getByTestId(TESTID.settingsMcpBlock)).toBeVisible();
+  await expect(page.getByTestId(TESTID.settingsNavMcp)).toHaveClass(/active/);
 });
 
 test("设置页可以从主界面打开并关闭", async ({ page }) => {
   await seedSession(page, "s_e2e_settings_open");
 
   await openSettings(page);
-  await expect(page.getByTestId("settings-page")).toBeVisible();
+  await expect(page.getByTestId(TESTID.settingsPage)).toBeVisible();
 
   await closeSettings(page);
 });
@@ -85,23 +86,23 @@ test("导入 MCP JSON 后保存会 PUT mcp-servers", async ({ page }) => {
     },
   };
   await page
-    .getByTestId("settings-mcp-import-json")
+    .getByTestId(TESTID.settingsMcpImportJson)
     .fill(JSON.stringify(mcpConfig));
 
   // 「应用导入」绕过「保存全部」直接写服务端 MCP 配置（页面没有撤销入口），故先弹
   // 项目内确认框（`shell-confirm-*`，见 `mcp_json_import.rs` 的 `confirm_in_page`）。
-  const confirm = page.getByTestId("shell-confirm-dialog");
-  await page.getByTestId("settings-mcp-import-apply").click();
+  const confirm = page.getByTestId(TESTID.shellConfirmDialog);
+  await page.getByTestId(TESTID.settingsMcpImportApply).click();
   await expect(confirm).toBeVisible();
 
   // 取消：什么都不写，也不出「已导入」反馈；粘贴的 JSON 留在输入框里。
-  await page.getByTestId("shell-confirm-cancel").click();
+  await page.getByTestId(TESTID.shellConfirmCancel).click();
   await expect(confirm).toBeHidden();
   await expect(page.getByText("已导入")).toBeHidden();
 
-  await page.getByTestId("settings-mcp-import-apply").click();
+  await page.getByTestId(TESTID.settingsMcpImportApply).click();
   await expect(confirm).toBeVisible();
-  await page.getByTestId("shell-confirm-ok").click();
+  await page.getByTestId(TESTID.shellConfirmOk).click();
   await expect(confirm).toBeHidden();
   await expect(page.getByText("已导入")).toBeVisible();
 
@@ -113,7 +114,7 @@ test("导入 MCP JSON 后保存会 PUT mcp-servers", async ({ page }) => {
     return route.fulfill({ status: 204, body: "" });
   });
 
-  await page.getByTestId("settings-mcp-save").click();
+  await page.getByTestId(TESTID.settingsMcpSave).click();
 
   // 保存成功后的反馈文案不是稳定契约（且本地化），断言「确实发出了 PUT」更贴近行为
   await expect.poll(() => saved, { timeout: 15_000 }).toBe(true);
@@ -132,7 +133,7 @@ test("「显示逐轮注入」开关经真 PUT 落盘，刷新后仍为开", asy
   await seedSession(page, "s_e2e_show_turn_context_persist");
   await openSettings(page, "appearance");
 
-  const toggle = page.getByTestId("settings-show-turn-context-inject");
+  const toggle = page.getByTestId(TESTID.settingsShowTurnContextInject);
   // 开关的选中态用 **class** 断言，不要用 `aria-checked`：`SettingsToggleSwitch` 是用
   // `prop:aria-checked` 写的，Leptos 对 `prop:` 走 DOM property，ARIA attribute 不会出现在
   // HTML 里（`toHaveAttribute` 只会拿到 `null`）。
@@ -176,6 +177,6 @@ test("「显示逐轮注入」开关经真 PUT 落盘，刷新后仍为开", asy
     timeout: 15_000,
   });
   await expect(
-    page.getByTestId("settings-show-turn-context-inject"),
+    page.getByTestId(TESTID.settingsShowTurnContextInject),
   ).toHaveClass(/settings-model-toggle-on/);
 });

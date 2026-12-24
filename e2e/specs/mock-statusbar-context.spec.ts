@@ -36,14 +36,14 @@ import {
   sseBody,
   timelineLog,
 } from "../fixtures/sse";
+import { TESTID } from "../fixtures/testids";
 
-const CONTEXT_CHIP_SELECTOR = '[data-testid="status-bar"] .status-chip-context';
+const CONTEXT_CHIP_SELECTOR = `[data-testid="${TESTID.statusBar}"] .status-chip-context`;
 /** 主读数：整数占比（如 `62%`）；估算基线带 `~`，上限未知时改为 tokens 文本。 */
 const CONTEXT_VALUE_SELECTOR = `${CONTEXT_CHIP_SELECTOR} .status-chip-value`;
 /** 次读数：`[~]used / cap`（`context_tokens_text`）；上限未知时不渲染这个 span。 */
 const CONTEXT_TOTAL_SELECTOR = `${CONTEXT_CHIP_SELECTOR} .status-context-total`;
-const CONTEXT_METER_SELECTOR =
-  '[data-testid="status-bar"] .status-context-meter';
+const CONTEXT_METER_SELECTOR = `[data-testid="${TESTID.statusBar}"] .status-context-meter`;
 
 /**
  * 显示比例允许的误差：主读数是**整数**百分比（`{:.0}%`，见 `context_axis_pct_text`），
@@ -276,12 +276,11 @@ async function readMeter(page: Page): Promise<MeterReading> {
 async function runTurn(page: Page, prompt: string, answer: string) {
   await sendMessage(page, prompt);
   await expect(
-    page.locator('[data-testid="chat-messages-scroller"]'),
+    page.locator(`[data-testid="${TESTID.chatMessagesScroller}"]`),
   ).toContainText(answer, { timeout: 25_000 });
-  await expect(page.locator('[data-testid="status-bar"]')).toContainText(
-    "就绪",
-    { timeout: 25_000 },
-  );
+  await expect(
+    page.locator(`[data-testid="${TESTID.statusBar}"]`),
+  ).toContainText("就绪", { timeout: 25_000 });
 }
 
 test.describe("Mock：状态栏上下文用量百分比", () => {
@@ -513,7 +512,7 @@ test.describe("Mock：状态栏上下文用量百分比", () => {
     await prefsHydrated;
     await runTurn(page, "请压缩上下文", turn.answer);
 
-    const card = page.locator('[data-testid="chat-tui-trim-card"]');
+    const card = page.locator(`[data-testid="${TESTID.chatTuiTrimCard}"]`);
     await expect(card).toBeVisible({ timeout: 10_000 });
     await expect(card).toContainText("已裁剪历史");
     await expect(card.locator(".chat-tui-trim-one-line")).toHaveText(

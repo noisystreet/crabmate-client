@@ -86,6 +86,7 @@ e2e/
 │   ├── http.ts            — 改真实响应里的个别字段（route.fetch，不手写整份 mock）
 │   ├── session_assertions.ts — 会话双写 / 导出一致性断言
 │   ├── style.ts           — 读计算样式（断言颜色 / 尺寸的唯一入口）
+│   ├── testids.ts         — `TESTID` 表：data-testid 的单一来源（spec 不许再写字面量）
 │   └── sse.ts             — SSE 帧构造器（信封 + 帧体 + 三种剧本）；spec 不再手写帧文本
 └── specs/
     ├── mock-overlay-timing.spec.ts  — mock SSE 回归测试（CI 运行）
@@ -109,6 +110,12 @@ e2e/
    `delta(text)` / `textMessageContent(text)` / `json({...})` / `runFinished()` /
    `runError({...})` / `toolCall*()`。门禁 `check-e2e-custom-type` 与 `check-e2e-sse-literal` 都会拦。
    字段形状以仓根 `fixtures/sse_ag_ui_golden.jsonl` 为准，由 `specs/sse-fixture-shape.spec.ts` 核对
+5. 选择器：**优先 `getByRole(role, { name })`**（按钮 / 对话框 / 输入框都有 role，测的是用户与
+   读屏器看到的东西）；没有稳定 role 时用 `TESTID` 表（`fixtures/testids.ts`）——
+   `page.getByTestId(TESTID.statusBar)`，**不要**再写 `getByTestId("status-bar")` 这种字面量
+   （门禁 `check-e2e-testid-literal` 会拦）。表里没有的名字加到 `testids.ts`（键 = camelCase(testid)）。
+   注意：`page.evaluate` / `waitForFunction` / `addInitScript` 的闭包在**浏览器**里跑，拿不到
+   模块 import —— 那里写 `TESTID.x` 会 `ReferenceError`，所以页面内写字符串（或把值当参数传进去）
 
 ### 公共辅助函数
 

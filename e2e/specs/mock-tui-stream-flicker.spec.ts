@@ -21,6 +21,7 @@ import {
   turnSegmentStart,
   turnToolPhaseEnd,
 } from "../fixtures/sse";
+import { TESTID } from "../fixtures/testids";
 
 const STREAM_CHUNK_DELAY_MS = 280;
 const HYDRATE_DELAY_MS = 450;
@@ -461,7 +462,7 @@ test("TUI stream text must not disappear after first paint (incl. delayed hydrat
   );
 
   await seedSession(page, `s_e2e_tui_flicker_${Date.now()}`);
-  await expect(page.getByTestId("chat-tui-stream-view")).toBeVisible();
+  await expect(page.getByTestId(TESTID.chatTuiStreamView)).toBeVisible();
 
   await page.evaluate(() => {
     const g = globalThis as typeof globalThis & {
@@ -496,11 +497,11 @@ test("TUI stream text must not disappear after first paint (incl. delayed hydrat
     state.__cmFlickerMonitor?.freezeReady(marker);
   }, MARKER_A);
 
-  await expect(page.getByTestId("chat-tui-transcript")).toContainText(
+  await expect(page.getByTestId(TESTID.chatTuiTranscript)).toContainText(
     MARKER_B_FULL,
     { timeout: 25_000 },
   );
-  await expect(page.getByTestId("status-bar")).toContainText("就绪", {
+  await expect(page.getByTestId(TESTID.statusBar)).toContainText("就绪", {
     timeout: 20_000,
   });
 
@@ -514,7 +515,7 @@ test("TUI stream text must not disappear after first paint (incl. delayed hydrat
     undefined,
     { timeout: 20_000 },
   );
-  await waitForDomQuiet(page, '[data-testid="chat-tui-transcript"]');
+  await waitForDomQuiet(page, `[data-testid="${TESTID.chatTuiTranscript}"]`);
   await page.evaluate(
     () =>
       new Promise<void>((resolve) =>
@@ -556,8 +557,10 @@ test("TUI stream text must not disappear after first paint (incl. delayed hydrat
   ).toBeGreaterThanOrEqual(1);
 
   // 最终仍应可见两段正文
-  await expect(page.getByTestId("chat-tui-transcript")).toContainText(MARKER_A);
-  await expect(page.getByTestId("chat-tui-transcript")).toContainText(
+  await expect(page.getByTestId(TESTID.chatTuiTranscript)).toContainText(
+    MARKER_A,
+  );
+  await expect(page.getByTestId(TESTID.chatTuiTranscript)).toContainText(
     MARKER_B_FULL,
   );
 });
@@ -572,7 +575,7 @@ test("harness detects forced transcript blanking (control)", async ({
     });
   });
   await seedSession(page, `s_e2e_flicker_ctrl_${Date.now()}`);
-  await expect(page.getByTestId("chat-tui-transcript")).toBeVisible();
+  await expect(page.getByTestId(TESTID.chatTuiTranscript)).toBeVisible();
 
   const forced = await page.evaluate(() => {
     const root = document.querySelector<HTMLElement>(

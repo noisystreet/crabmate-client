@@ -39,6 +39,7 @@ import {
   turnToolPhaseEnd,
 } from "../fixtures/sse";
 import { fetchPersistedSession } from "../fixtures/session_assertions";
+import { TESTID } from "../fixtures/testids";
 
 const STREAM_DELAY_MS = 60;
 const CONV_ID = "e2e-last-round-thinking";
@@ -138,8 +139,8 @@ test("收尾后最后一轮的思考必须留在会话里", async ({ page }) => 
   await installDelayedMockSse(page, events, STREAM_DELAY_MS, CONV_ID);
   await sendMessage(page, "分析一下 issue 715 的末轮思考");
 
-  const transcript = page.getByTestId("chat-tui-transcript");
-  await expect(page.getByTestId("status-bar")).toContainText("就绪", {
+  const transcript = page.getByTestId(TESTID.chatTuiTranscript);
+  await expect(page.getByTestId(TESTID.statusBar)).toContainText("就绪", {
     timeout: 45_000,
   });
   await expect(transcript).toContainText(FINAL_ANSWER, { timeout: 15_000 });

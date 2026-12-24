@@ -22,6 +22,7 @@ import {
   sendMessage,
 } from "../fixtures/helpers";
 import { assistantAnswerPhase, delta, frame, runError } from "../fixtures/sse";
+import { TESTID } from "../fixtures/testids";
 
 const SESSIONS_PATH = "/user-data/workspaces/current/sessions";
 /** 帧间隔取前端 `PERSIST_SESSIONS_DEBOUNCE_MS`（400ms）的 1.75 倍：
@@ -177,7 +178,7 @@ test("流式期间不整表落盘，收尾落一次", async ({ page }) => {
   ).toBe(baseline);
 
   // 收尾：至少落一次，且终答确实进了桶（不是只落了 loading 空壳）。
-  await expect(page.getByTestId("status-bar")).toContainText("就绪", {
+  await expect(page.getByTestId(TESTID.statusBar)).toContainText("就绪", {
     timeout: 30_000,
   });
   const finalLine = gateLine(DELTA_COUNT - 1);
@@ -254,7 +255,7 @@ test("用户中止仍落盘（中止前的正文进桶）", async ({ page }) => 
     timeout: 15_000,
   });
 
-  await page.getByTestId("chat-stop-button").click();
+  await page.getByTestId(TESTID.chatStopButton).click();
 
   await expect
     .poll(

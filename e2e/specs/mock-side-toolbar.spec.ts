@@ -8,6 +8,7 @@
 import { test, expect } from "../fixtures/diagnostics";
 import type { Page } from "@playwright/test";
 import { seedSession } from "../fixtures/helpers";
+import { TESTID } from "../fixtures/testids";
 
 const GITHUB_URL = "https://github.com/octocat/Hello-World";
 
@@ -38,7 +39,7 @@ test("侧栏收起时浮动工具栏可见且不被 rail 列挡住", async ({ pa
   await seedSession(page, "s_e2e_side_tb");
 
   // 收起态下工具栏以浮动条渲染，仍在页面上
-  await expect(page.getByTestId("side-shell-toolbar")).toBeVisible();
+  await expect(page.getByTestId(TESTID.sideShellToolbar)).toBeVisible();
 
   // rail-only 列若存在，不得用 pointer-events:none（会挡住工具栏点击）
   const pointerEvents = await page.evaluate(() => {
@@ -52,10 +53,12 @@ test("设置按钮打开设置页", async ({ page }) => {
   await stubGithubRoutes(page);
   await seedSession(page, "s_e2e_side_tb_settings");
 
-  await page.getByTestId("settings-open").click();
+  await page.getByTestId(TESTID.settingsOpen).click();
 
   await expect(
-    page.locator('[data-testid="settings-page"].settings-page-visible'),
+    page.locator(
+      `[data-testid="${TESTID.settingsPage}"].settings-page-visible`,
+    ),
   ).toBeVisible();
 });
 
@@ -63,7 +66,7 @@ test("视图按钮展开视图菜单", async ({ page }) => {
   await stubGithubRoutes(page);
   await seedSession(page, "s_e2e_side_tb_view");
 
-  await page.getByTestId("side-view-trigger").click();
+  await page.getByTestId(TESTID.sideViewTrigger).click();
 
   await expect(page.locator(".toolbar-view-menu")).toBeVisible();
 });
@@ -72,7 +75,7 @@ test("GitHub 仓库按钮走系统浏览器路径，不打开嵌入页", async (
   await stubGithubRoutes(page);
   await seedSession(page, "s_e2e_side_tb_github");
 
-  const repoBtn = page.getByTestId("side-toolbar-github-repo");
+  const repoBtn = page.getByTestId(TESTID.sideToolbarGithubRepo);
   // 等 URL 到位后按钮才可点
   await expect(repoBtn).toBeEnabled({ timeout: 10_000 });
 
@@ -81,5 +84,5 @@ test("GitHub 仓库按钮走系统浏览器路径，不打开嵌入页", async (
   await repoBtn.click();
 
   // 已废弃的嵌入页不得出现
-  await expect(page.getByTestId("github-embed-page")).toHaveCount(0);
+  await expect(page.getByTestId(TESTID.githubEmbedPage)).toHaveCount(0);
 });

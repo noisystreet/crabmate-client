@@ -18,12 +18,13 @@
 import { test, expect } from "../fixtures/diagnostics";
 import type { Page } from "@playwright/test";
 import { seedSession } from "../fixtures/helpers";
+import { TESTID } from "../fixtures/testids";
 
 /** 编辑器 pane（`chat/column.rs` 的 `data-testid`）。 */
-const EDITOR_PANE = '[data-testid="chat-body-editor"]';
+const EDITOR_PANE = `[data-testid="${TESTID.chatBodyEditor}"]`;
 /** transcript pane：`.chat-body` 的第一个子层，没有自己的 testid（刻意不新增）。 */
 const TRANSCRIPT_PANE = ".chat-body > .chat-body-pane:first-child";
-const VIEW_CHIP = '[data-testid="status-view-chip"]';
+const VIEW_CHIP = `[data-testid="${TESTID.statusViewChip}"]`;
 
 /** 探针：给节点打标记，用来证明切换视图没有把它卸载重挂。 */
 const PROBE = "e2eMountProbe";
@@ -56,7 +57,7 @@ test.describe("编辑器视图切换", () => {
 
     const editorPane = page.locator(EDITOR_PANE);
     const transcript = page.locator(TRANSCRIPT_PANE);
-    const composer = page.getByTestId("chat-composer-input");
+    const composer = page.getByTestId(TESTID.chatComposerInput);
     const chip = page.locator(VIEW_CHIP);
 
     // 1. 初态：对话可见、编辑器不可见；composer 与侧栏都在。
@@ -71,7 +72,7 @@ test.describe("编辑器视图切换", () => {
     await chip.click();
 
     await expect(editorPane).toBeVisible();
-    await expect(page.getByTestId("ide-editor-body")).toBeVisible();
+    await expect(page.getByTestId(TESTID.ideEditorBody)).toBeVisible();
     await expect(transcript).toBeHidden();
     await expect(composer).toBeVisible();
     await expect(page.locator(".nav-rail")).toBeVisible();

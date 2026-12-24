@@ -11,6 +11,7 @@ import {
   json,
   textMessageContent,
 } from "../fixtures/sse";
+import { TESTID } from "../fixtures/testids";
 
 // 回归测试（合帧调度已统一到 frontend/src/frame_schedule.rs，#762）：
 //
@@ -119,7 +120,7 @@ test("rAF 停摆期间气泡由兜底通道出现，且不攒回调、恢复后�
 
   // 2. 正常启动 + seed
   await seedSession(page, SID);
-  await expect(page.getByTestId("chat-tui-stream-view")).toBeVisible();
+  await expect(page.getByTestId(TESTID.chatTuiStreamView)).toBeVisible();
 
   // 3. mock SSE：4 个事件各延迟 120ms，数据会在停摆窗口内全部到达
   await installDelayedMockSse(
@@ -141,7 +142,7 @@ test("rAF 停摆期间气泡由兜底通道出现，且不攒回调、恢复后�
 
   // 5. 停摆窗口：SSE 在停摆期间就全部到达（4×120ms≈0.5s），气泡必须由兜底通道出现
   // （回归断言：修复前会卡到 resume 才出现）。等的是「气泡出现」这个信号，不是睡固定时长。
-  const transcriptStalled = page.getByTestId("chat-tui-transcript");
+  const transcriptStalled = page.getByTestId(TESTID.chatTuiTranscript);
   await expect(
     transcriptStalled,
     "rAF 停摆期间助手气泡应已由兜底通道出现（不得等到 resume）",
@@ -188,7 +189,7 @@ test("rAF 停摆期间气泡由兜底通道出现，且不攒回调、恢复后�
   await page.evaluate(() =>
     (window as unknown as { __cmRafTest: RafTestHook }).__cmRafTest.resume(),
   );
-  const transcript = page.getByTestId("chat-tui-transcript");
+  const transcript = page.getByTestId(TESTID.chatTuiTranscript);
   await expect(transcript).toContainText("第一段", { timeout: 5000 });
   await expect(transcript).toContainText("raf 停摆复现");
   await expect(transcript.locator("strong")).toHaveText("第一段，第二段", {

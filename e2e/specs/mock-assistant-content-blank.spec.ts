@@ -22,6 +22,7 @@ import {
   turnSegmentStart,
   turnToolPhaseEnd,
 } from "../fixtures/sse";
+import { TESTID } from "../fixtures/testids";
 
 const STREAM_DELAY_MS = 100;
 const CONV_ID = "e2e-assistant-content-blank";
@@ -262,7 +263,7 @@ test("live assistant body must not blank after commentary first paint", async ({
   );
 
   await seedSession(page, `s_e2e_content_blank_${Date.now()}`);
-  await expect(page.getByTestId("chat-tui-stream-view")).toBeVisible();
+  await expect(page.getByTestId(TESTID.chatTuiStreamView)).toBeVisible();
   await page.evaluate(() => {
     (
       globalThis as typeof globalThis & {
@@ -272,18 +273,18 @@ test("live assistant body must not blank after commentary first paint", async ({
   });
 
   await sendMessage(page, "分析当前项目");
-  const transcript = page.getByTestId("chat-tui-transcript");
+  const transcript = page.getByTestId(TESTID.chatTuiTranscript);
   await expect(transcript).toContainText(COMMENTARY_PREFIX, {
     timeout: 20_000,
   });
   await expect(transcript).toContainText("README.md", { timeout: 20_000 });
-  await expect(page.getByTestId("status-bar")).toContainText("就绪", {
+  await expect(page.getByTestId(TESTID.statusBar)).toContainText("就绪", {
     timeout: 45_000,
   });
   await expect(transcript).toContainText("项目已全部读入", { timeout: 15_000 });
   // 等 transcript 的 DOM 连续 8 帧没变再收网（此前是 `waitForTimeout(500)` 猜时长）；
   // 「空壳 / 掏空」的检出本来由 monitor 的 MutationObserver + 8 ms 采样承担。
-  await waitForDomQuiet(page, '[data-testid="chat-tui-transcript"]');
+  await waitForDomQuiet(page, `[data-testid="${TESTID.chatTuiTranscript}"]`);
 
   const result = await page.evaluate(() => {
     const state = globalThis as typeof globalThis & {

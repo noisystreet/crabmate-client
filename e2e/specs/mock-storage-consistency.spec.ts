@@ -36,6 +36,7 @@ import {
   turnSegmentStart,
   turnToolPhaseEnd,
 } from "../fixtures/sse";
+import { TESTID } from "../fixtures/testids";
 
 // 四轮助手正文的关键片段，用于检测是否分布在多行中
 const TEXT_SIGNATURES = [
@@ -115,14 +116,13 @@ test("多轮助手正文不应合并为一条 stored_message", async ({ page, br
   await sendMessage(page, "编写一个简单c++程序，使用cmake编译执行");
 
   // 等待流结束
-  await expect(page.locator('[data-testid="status-bar"]')).toContainText(
-    "就绪",
-    { timeout: 25000 },
-  );
+  await expect(
+    page.locator(`[data-testid="${TESTID.statusBar}"]`),
+  ).toContainText("就绪", { timeout: 25000 });
 
   // 流结束后立即刷新；v2 finalized 行应已进入会话缓存，水合只追加服务端新回合。
   await page.reload({ waitUntil: "networkidle", timeout: 20_000 });
-  await page.waitForSelector('[data-testid="chat-composer-input"]');
+  await page.waitForSelector(`[data-testid="${TESTID.chatComposerInput}"]`);
   await openSessionInRail(page, sid);
 
   // 会话切换后的 transcript 重建是异步的：点击后立刻单次采样会抢在重渲染之前，
@@ -224,7 +224,9 @@ test("多轮助手正文不应合并为一条 stored_message", async ({ page, br
     waitUntil: "domcontentloaded",
     timeout: 20_000,
   });
-  await secondPage.waitForSelector('[data-testid="chat-composer-input"]');
+  await secondPage.waitForSelector(
+    `[data-testid="${TESTID.chatComposerInput}"]`,
+  );
   await openSessionInRail(secondPage, sid);
   for (const signature of TEXT_SIGNATURES) {
     await expect(

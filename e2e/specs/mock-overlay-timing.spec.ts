@@ -21,6 +21,7 @@ import {
   json,
   timelineLog,
 } from "../fixtures/sse";
+import { TESTID } from "../fixtures/testids";
 
 const SID = "s_e2e_mock_overlay";
 
@@ -56,12 +57,11 @@ test.describe("overlay 消费时序回归", () => {
     await sendMessage(page, "你有哪些技能");
 
     // 等待就绪 + 终答正文可见
-    await expect(page.locator('[data-testid="status-bar"]')).toContainText(
-      "就绪",
-      { timeout: 25000 },
-    );
     await expect(
-      page.locator('[data-testid="chat-messages-scroller"]'),
+      page.locator(`[data-testid="${TESTID.statusBar}"]`),
+    ).toContainText("就绪", { timeout: 25000 });
+    await expect(
+      page.locator(`[data-testid="${TESTID.chatMessagesScroller}"]`),
     ).toContainText("我具备以下技能", { timeout: 5000 });
   });
 
@@ -89,17 +89,16 @@ test.describe("overlay 消费时序回归", () => {
     await sendMessage(page, "详细介绍功能");
 
     // 等待就绪
-    await expect(page.locator('[data-testid="status-bar"]')).toContainText(
-      "就绪",
-      { timeout: 25000 },
-    );
+    await expect(
+      page.locator(`[data-testid="${TESTID.statusBar}"]`),
+    ).toContainText("就绪", { timeout: 25000 });
 
     // 首部 + 尾部文本均可见（修复前：尾部可能被截断）
     await expect(
-      page.locator('[data-testid="chat-messages-scroller"]'),
+      page.locator(`[data-testid="${TESTID.chatMessagesScroller}"]`),
     ).toContainText(answerHead, { timeout: 5000 });
     await expect(
-      page.locator('[data-testid="chat-messages-scroller"]'),
+      page.locator(`[data-testid="${TESTID.chatMessagesScroller}"]`),
     ).toContainText(answerTail, { timeout: 5000 });
 
     // 纯问答不应有工具回合
@@ -133,11 +132,10 @@ test.describe("overlay 消费时序回归", () => {
 
     // 等待就绪 + 第一轮终答应可见
     // 修复前：followup_pending = on_done 中 rotate 先消费 overlay → FINAL_ANSWER_ROW 丢失
-    await expect(page.locator('[data-testid="status-bar"]')).toContainText(
-      "就绪",
-      { timeout: 25000 },
-    );
-    const transcript = page.getByTestId("chat-tui-transcript");
+    await expect(
+      page.locator(`[data-testid="${TESTID.statusBar}"]`),
+    ).toContainText("就绪", { timeout: 25000 });
+    const transcript = page.getByTestId(TESTID.chatTuiTranscript);
     await expect(transcript).toContainText("文件读写功能已就绪", {
       timeout: 5000,
     });

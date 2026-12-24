@@ -19,6 +19,7 @@
 import { test, expect } from "../fixtures/diagnostics";
 import type { Page } from "@playwright/test";
 import { openSessionInRail, seedSession } from "../fixtures/helpers";
+import { TESTID } from "../fixtures/testids";
 
 const SID = "e2e-fold-session";
 const TOOL_A = "read_file";
@@ -72,7 +73,7 @@ async function seedFoldedSession(page: Page) {
 test("回合结束折过程行：一条摘要、点开逐字还原、再点折回", async ({ page }) => {
   await seedFoldedSession(page);
 
-  const transcript = page.getByTestId("chat-tui-transcript");
+  const transcript = page.getByTestId(TESTID.chatTuiTranscript);
   const summary = transcript.locator(".chat-tui-fold-summary");
   // 摘要不重复：全列只有一条（成员 wrap 里不得再出现）。
   await expect(summary).toHaveCount(1);
@@ -105,7 +106,7 @@ test("回合结束折过程行：一条摘要、点开逐字还原、再点折�
 test("查找跳到被折成员：该段自动展开，命中可见且不被抢回", async ({ page }) => {
   await seedFoldedSession(page);
 
-  const transcript = page.getByTestId("chat-tui-transcript");
+  const transcript = page.getByTestId(TESTID.chatTuiTranscript);
   const summary = transcript.locator(".chat-tui-fold-summary");
   await expect(summary).toHaveAttribute("aria-expanded", "false");
 

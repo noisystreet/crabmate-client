@@ -17,6 +17,7 @@
 import { test, expect } from "../fixtures/diagnostics";
 import type { Page } from "@playwright/test";
 import { openSessionInRail, seedSession } from "../fixtures/helpers";
+import { TESTID } from "../fixtures/testids";
 
 /** 与 `crabmate-tool-card` 的 `DIFF_COLLAPSE_MAX_LINES` 对齐（40）。 */
 const COLLAPSE_MAX_LINES = 40;
@@ -88,7 +89,7 @@ test("工具卡 diff：逐行着色 + 超出 40 行进原生 details 且默认�
   await seedSession(page, sid, { session: { messages: seededMessages() } });
   await openSessionInRail(page, sid);
 
-  const process = page.getByTestId("chat-tui-tool-process").first();
+  const process = page.getByTestId(TESTID.chatTuiToolProcess).first();
   await expect(process).toBeAttached({ timeout: 15_000 });
   await expandToolDetail(page);
 
@@ -128,7 +129,7 @@ test("工具卡 diff：逐行着色 + 超出 40 行进原生 details 且默认�
   );
 
   // 4) 围栏标记不外泄到 DOM 文本。
-  await expect(page.getByTestId("chat-tui-transcript")).not.toContainText(
+  await expect(page.getByTestId(TESTID.chatTuiTranscript)).not.toContainText(
     "```diff",
   );
 });
