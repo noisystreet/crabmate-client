@@ -11,12 +11,11 @@
  */
 
 import { test, expect } from "../fixtures/diagnostics";
-import { installChatStreamRoute, sendMessage } from "../fixtures/helpers";
+import { installChatStreamRoute } from "../fixtures/helpers";
 import { assistantAnswerPhase, delta, frame, json } from "../fixtures/sse";
-import { TESTID } from "../fixtures/testids";
 
 test.describe("多轮对话回归", () => {
-  test("two_turns_both_answers_visible", async ({ page, seed }) => {
+  test("two_turns_both_answers_visible", async ({ page, seed, chat }) => {
     const turn1Answer =
       "项目结构包含 src 目录、Cargo.toml 配置文件和 README.md 文档。";
     const turn2Answer = "src 目录下有 main.rs 和 lib.rs 两个源文件。";
@@ -39,26 +38,16 @@ test.describe("多轮对话回归", () => {
     await seed("s_e2e_mock_multi");
 
     // ── 第一轮 ──
-    await sendMessage(page, "项目结构是怎样的");
-    await expect(
-      page.locator(`[data-testid="${TESTID.statusBar}"]`),
-    ).toContainText("就绪", { timeout: 25000 });
-    await expect(
-      page.locator(`[data-testid="${TESTID.chatMessagesScroller}"]`),
-    ).toContainText(turn1Answer, { timeout: 5000 });
+    await chat.send("项目结构是怎样的");
+    await chat.expectReady(25_000);
+    await expect(chat.scroller).toContainText(turn1Answer, { timeout: 5000 });
 
     // ── 第二轮 ──
-    await sendMessage(page, "src 目录呢");
-    await expect(
-      page.locator(`[data-testid="${TESTID.statusBar}"]`),
-    ).toContainText("就绪", { timeout: 25000 });
+    await chat.send("src 目录呢");
+    await chat.expectReady(25_000);
     // 两轮终答同时可见（修复前：第二轮覆盖第一轮，turn1Answer 丢失）
-    await expect(
-      page.locator(`[data-testid="${TESTID.chatMessagesScroller}"]`),
-    ).toContainText(turn1Answer, { timeout: 5000 });
-    await expect(
-      page.locator(`[data-testid="${TESTID.chatMessagesScroller}"]`),
-    ).toContainText(turn2Answer, { timeout: 5000 });
+    await expect(chat.scroller).toContainText(turn1Answer, { timeout: 5000 });
+    await expect(chat.scroller).toContainText(turn2Answer, { timeout: 5000 });
 
     // TUI：至少两轮助手 section（旧 chat-message-row 已随逐行渲染器退役）
     await expect(page.locator("section.chat-tui-turn--assistant")).toHaveCount(

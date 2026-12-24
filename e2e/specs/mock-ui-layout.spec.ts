@@ -9,29 +9,29 @@
  */
 
 import { test, expect } from "../fixtures/diagnostics";
-import { installMockSse, sendMessage } from "../fixtures/helpers";
+import { installMockSse } from "../fixtures/helpers";
 import { assistantAnswerPhase, delta, frame, json } from "../fixtures/sse";
 import { TESTID } from "../fixtures/testids";
 
-test("核心布局区域存在且侧栏默认收起", async ({ page, seed }) => {
+test("核心布局区域存在且侧栏默认收起", async ({ page, seed, chat }) => {
   await seed("s_layout");
 
   await expect(page.getByTestId(TESTID.chatColumn)).toBeVisible();
   // 状态栈常驻 DOM（右列收起时视觉隐藏）
-  await expect(page.getByTestId(TESTID.statusBar)).toHaveCount(1);
+  await expect(chat.statusBar).toHaveCount(1);
   // 注：`.side-body`（testid=side-panel）收起时仍留在 DOM 且保有尺寸，
   // `toBeHidden` 不成立，故这里不按它断言「侧栏收起」。
-  await expect(page.getByTestId(TESTID.chatMessagesScroller)).toBeVisible();
+  await expect(chat.scroller).toBeVisible();
 });
 
-test("输入栏结构", async ({ page, seed }) => {
+test("输入栏结构", async ({ seed, chat }) => {
   await seed("s_layout_composer");
 
-  await expect(page.getByTestId(TESTID.chatComposerInput)).toBeVisible();
-  await expect(page.getByTestId(TESTID.chatSendButton)).toBeVisible();
+  await expect(chat.composer).toBeVisible();
+  await expect(chat.sendButton).toBeVisible();
 });
 
-test("发送消息后渲染聊天回合", async ({ page, seed }) => {
+test("发送消息后渲染聊天回合", async ({ page, seed, chat }) => {
   await seed("s_layout_bubble");
 
   await installMockSse(
@@ -43,7 +43,7 @@ test("发送消息后渲染聊天回合", async ({ page, seed }) => {
     ].join(""),
   );
 
-  await sendMessage(page, "你好");
+  await chat.send("你好");
 
   await expect(
     page.locator("section.chat-tui-turn[data-tui-msg-id]").first(),

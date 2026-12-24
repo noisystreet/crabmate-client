@@ -78,6 +78,7 @@ e2e/
 ├── fixtures/
 │   ├── diagnostics.ts     — 扩展 test：失败时附 console / pageerror（spec 的 test 从这里导）
 │   ├── app_fixtures.ts    — 应用级 fixture：`seed(sid, opts?)` + 自动 Web API bearer（diagnostics 在它之上 extend）
+│   ├── chat_page.ts       — Page Object `ChatPage`（`chat` fixture）：状态栏 / 正文列 / 输入框 / 发送键 + `send` / `openSession` / `expectReady`
 │   ├── helpers.ts         — 公共辅助的**入口 barrel**（只 `export *`；spec 照旧只认它）
 │   ├── api.ts             — serve API 基址 / Web Bearer / `#…` 交接 URL（handoff 键读 golden）
 │   ├── session.ts         — seedSession / openSessionInRail / sendMessage
@@ -119,6 +120,10 @@ e2e/
    读屏器看到的东西）；没有稳定 role 时用 `TESTID` 表（`fixtures/testids.ts`）——
    `page.getByTestId(TESTID.statusBar)`，**不要**再写 `getByTestId("status-bar")` 这种字面量
    （门禁 `check-e2e-testid-literal` 会拦）。表里没有的名字加到 `testids.ts`（键 = camelCase(testid)）。
+   **高频的那几个**（状态栏 / 正文列 / 输入框 / 发送键 / 滚动容器 + `send` / `openSession`）
+   直接用 `chat` fixture（`fixtures/chat_page.ts` 的 `ChatPage`）：`await chat.send("你好")`、
+   `await chat.expectReady()`、`expect(chat.scroller).toContainText(…)`；一次性的定位仍写
+   `TESTID.x` —— 别再往 PO 里堆（它只收高频稳定的那几个）
    注意：`page.evaluate` / `waitForFunction` / `addInitScript` 的闭包在**浏览器**里跑，拿不到
    模块 import —— 那里写 `TESTID.x` 会 `ReferenceError`，所以页面内写字符串（或把值当参数传进去）
 
