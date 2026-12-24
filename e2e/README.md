@@ -104,6 +104,9 @@ e2e/
    `session.ts` / `sse_mock.ts` / `wait.ts` / `real_llm.ts`。新 helper 落对应域的模块，
    并在 `helpers.ts` 补一行 `export *` —— 别把 barrel 养回几百行的杂物间）。
    **seed 走 fixture**：测试回调解构 `async ({ page, seed })`，正文 `await seed(SID)`
+   （要绑服务端会话 / 预置 messages 之类就传 `seed(sid, { session: {...} })` —— **别在页面载入后**
+   自己 PUT `/user-data/workspaces/current/sessions`：SPA 有 400ms 防抖**整表**回写，会把你的桶盖回
+   它内存里那份旧列表；mock 路由也要在 `seed` 之前装好，因为 `seed` 里绑着一次导航）
    （= `seedSession(page, sid, opts)`，`page` 由 fixture 绑定；模块级辅助函数仍调
    `seedSession(page, …)`）。`page` 的 Web API bearer 头由 `app_fixtures.ts` 的自动 fixture 加，
    不用自己调 `applyWebApiBearerHeaders`

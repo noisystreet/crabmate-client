@@ -160,7 +160,6 @@ test.describe("v2 多回合边界", () => {
     const sid = `s_e2e_newer_revision_${Date.now()}`;
     const conversationId = `conv-newer-${Date.now()}`;
     const serverOnlyAnswer = "这是另一浏览器新增的服务端回答。";
-    await seed(sid);
     await page.route("**/conversation/messages?**", (route) =>
       route.fulfill({
         status: 200,
@@ -180,51 +179,32 @@ test.describe("v2 多回合边界", () => {
         }),
       }),
     );
-    await page.evaluate(
-      async ({ url, sessionId, cid }) => {
-        await fetch(url, {
-          method: "PUT",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({
-            sessions: [
-              {
-                id: sessionId,
-                layout_schema_version: 2,
-                title: "e2e-newer-revision",
-                draft: "",
-                updated_at: Date.now(),
-                pinned: false,
-                starred: false,
-                server_conversation_id: cid,
-                server_revision: 1,
-                messages: [
-                  {
-                    id: "u-local",
-                    role: "user",
-                    text: "本地已有问题",
-                    reasoning_text: "",
-                    created_at: 1,
-                  },
-                  {
-                    id: "turn-commentary-local",
-                    role: "assistant",
-                    text: "本地 v2 finalized 行。",
-                    reasoning_text: "",
-                    created_at: 2,
-                  },
-                ],
-              },
-            ],
-            active_session_id: sessionId,
-          }),
-        });
+    // 桶也必须在 `seed` 的导航之前写好（页面载入后再 PUT 会与 SPA 的 400ms 防抖整表回写
+    // 竞态 —— 见 `seedSession` 头注）；mock 路由刚刚在上一条装好。
+    await seed(sid, {
+      session: {
+        layout_schema_version: 2,
+        title: "e2e-newer-revision",
+        server_conversation_id: conversationId,
+        server_revision: 1,
+        messages: [
+          {
+            id: "u-local",
+            role: "user",
+            text: "本地已有问题",
+            reasoning_text: "",
+            created_at: 1,
+          },
+          {
+            id: "turn-commentary-local",
+            role: "assistant",
+            text: "本地 v2 finalized 行。",
+            reasoning_text: "",
+            created_at: 2,
+          },
+        ],
       },
-      {
-        url: apiUrl("/user-data/workspaces/current/sessions"),
-        sessionId: sid,
-        cid: conversationId,
-      },
-    );
+    });
 
     await page.reload({ waitUntil: "networkidle", timeout: 20_000 });
     await page.waitForSelector(`[data-testid="${TESTID.chatComposerInput}"]`);

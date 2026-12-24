@@ -19,7 +19,7 @@
  */
 import { test, expect } from "../fixtures/diagnostics";
 import type { Page } from "@playwright/test";
-import { apiUrl, openSessionInRail } from "../fixtures/helpers";
+import { openSessionInRail } from "../fixtures/helpers";
 import { fetchPersistedSession } from "../fixtures/session_assertions";
 import { TESTID } from "../fixtures/testids";
 
@@ -86,40 +86,6 @@ async function installLayoutHistoryRoute(
   );
 }
 
-async function seedEmptyBoundSession(page: Page, sid: string, cid: string) {
-  await page.evaluate(
-    async ({ url, sessionId, conversationId }) => {
-      await fetch(url, {
-        method: "PUT",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          sessions: [
-            {
-              id: sessionId,
-              // 冷启动：空缓存、无 v2 投影，等水合按 layout 升级
-              layout_schema_version: 1,
-              title: "e2e-hydrate-layout-v2",
-              draft: "",
-              updated_at: Date.now(),
-              pinned: false,
-              starred: false,
-              server_conversation_id: conversationId,
-              server_revision: 0,
-              messages: [],
-            },
-          ],
-          active_session_id: sessionId,
-        }),
-      });
-    },
-    {
-      url: apiUrl("/user-data/workspaces/current/sessions"),
-      sessionId: sid,
-      conversationId: cid,
-    },
-  );
-}
-
 async function countDomToolTurns(page: Page): Promise<number> {
   return page.locator("section.chat-tui-turn--tool").count();
 }
@@ -133,9 +99,21 @@ test.describe("水合按 layout 升级 v2 投影（#545）", () => {
   test("刷新两次：id 序列与工具卡数量不变", async ({ page, seed }) => {
     const sid = `s_e2e_layout_v2_${Date.now()}`;
     const conversationId = `conv-layout-v2-${Date.now()}`;
-    await seed(sid);
+    // 顺序要紧：mock 路由与桶都要在**首帧水合之前**到位 —— `seed` 里绑着一次导航。
+    // 页面载入后再 PUT 桶会与 SPA 的 400ms 防抖整表回写竞态（`seedSession` 头注那条规则；
+    // 2026-12-24 CI 上就是这样红过一次：桶被旧会话盖回去 → 没有 server_conversation_id
+    // → 根本不发 `/conversation/messages`）。
     await installLayoutHistoryRoute(page, conversationId, 3);
-    await seedEmptyBoundSession(page, sid, conversationId);
+    await seed(sid, {
+      session: {
+        // 冷启动：空缓存、无 v2 投影，等水合按 layout 升级
+        layout_schema_version: 1,
+        title: "e2e-hydrate-layout-v2",
+        server_conversation_id: conversationId,
+        server_revision: 0,
+        messages: [],
+      },
+    });
 
     await page.reload({ waitUntil: "networkidle", timeout: 20_000 });
     await page.waitForSelector(`[data-testid="${TESTID.chatComposerInput}"]`);

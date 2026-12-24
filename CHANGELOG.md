@@ -11,6 +11,8 @@ On release: move `[Unreleased]` entries into a new version section and tag (e.g.
 
 ## [Unreleased]
 
+- **E2E: hydrate specs seed the bucket before navigation, killing a session-table race.** (#776)
+
 - **E2E: a multi-tab spec pins the shared-but-scoped localStorage behaviour.** (#776)
 
 - **E2E: CI lists the real-llm specs so they cannot rot silently.** (#776)
