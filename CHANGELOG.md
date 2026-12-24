@@ -11,6 +11,12 @@ On release: move `[Unreleased]` entries into a new version section and tag (e.g.
 
 ## [Unreleased]
 
+- **E2E: a multi-tab spec pins the shared-but-scoped localStorage behaviour.** (#776)
+
+- **E2E: CI lists the real-llm specs so they cannot rot silently.** (#776)
+
+- **E2E: fixtures are capped at 400 lines; duplicated real-llm setup merged.** (#776)
+
 - **E2E: a `chat` Page Object fixture covers the common chat locators and actions.** (#776)
 
 - **E2E: `seed`/bearer fixtures; specs stop calling `seedSession(page, …)` directly.** (#776)

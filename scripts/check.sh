@@ -114,6 +114,9 @@ bash "$ROOT/scripts/check-e2e-chat-stream-route.sh"
 echo "[check] e2e testid literal (use TESTID table, not string literals)"
 bash "$ROOT/scripts/check-e2e-testid-literal.sh"
 
+echo "[check] e2e fixture size (<= 400 lines per fixture file)"
+bash "$ROOT/scripts/check-e2e-fixture-size.sh"
+
 echo "[check] e2e diagnostics import (spec test/expect come from fixtures/diagnostics)"
 bash "$ROOT/scripts/check-e2e-diagnostics-import.sh"
 

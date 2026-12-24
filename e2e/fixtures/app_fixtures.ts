@@ -8,8 +8,8 @@
  *   不会传错页）；`seedSession` 仍导出，页内辅助函数里要用时照旧可以调。
  * - `chat` —— 聊天页面的 Page Object（`chat_page.ts` 的 `ChatPage`：状态栏 / 正文列 /
  *   输入框 / 发送键 / 滚动容器 + `openSession` / `send` / `expectReady`）。
- * - **自动 bearer**（`auto: true`）—— 每个用例的 `page` 一开始就带上 Web API Bearer 头
- *   （`applyWebApiBearerHeaders`）。原先只有 `seedSession` 内部调它，所以「不 seed 只导航」的
+ * - **自动 bearer**（`auto: true`）—— 每个用例的 **context** 一开始就带上 Web API Bearer 头
+ *   （`applyWebApiBearerHeaders`，context 级 → `context.newPage()` 的第二页也带）。原先只有 `seedSession` 内部调它，所以「不 seed 只导航」的
  *   用例里 `page.evaluate` 的 fetch 会漏头；现在与 `seedSession` 同源、幂等。
  *
  * console / pageerror 取证不在这里（那是 `diagnostics.ts` 的 `diagnostics` 自动 fixture）：
@@ -39,8 +39,10 @@ export const test = base.extend<{
     await use(new ChatPage(page));
   },
   webBearer: [
-    async ({ page }, use) => {
-      await applyWebApiBearerHeaders(page);
+    // 挂 **context** 级（不是 page 级）：`context.newPage()` 开出来的第二页
+    // （多标签用例）照样带这个头。
+    async ({ context }, use) => {
+      await applyWebApiBearerHeaders(context);
       await use();
     },
     { auto: true },

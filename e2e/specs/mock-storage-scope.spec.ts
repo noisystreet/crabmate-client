@@ -13,12 +13,14 @@
  *   2. 分域键已存在 → 旧键**不再**参与（迁移只发生一次，不覆盖新值）；
  *   3. 没有标识（纯浏览器 / Android / 主窗口）→ 沿用旧键名，一个字节都不动。
  *   4. 一级键命中 → **直接采用、不迁移**：它是「这个窗口最近一次连接」的值，没有锚就
- *      不替它认领一台 serve（`resolve_scoped_read` 对一级键返回 `backfill = false`）。
+ *      不替它认领一台 serve（`resolve_scoped_read` 对一级键返回 `backfill = false`）；
+ *   5. **多标签**（`context.newPage()` 两页同 origin）：同连接标识共享同一份分域键、
+ *      不同标识互不串值 —— 这正是 Desktop 多连接窗口共用一份命名空间的成因（#776 P2）。
  */
 import { test, expect } from "../fixtures/diagnostics";
 import type { Page } from "@playwright/test";
 
-import { homeUrlWithOptionalWebBearer } from "../fixtures/helpers";
+import { apiUrl, homeUrlWithOptionalWebBearer } from "../fixtures/helpers";
 import { TESTID } from "../fixtures/testids";
 
 /** 思考模式：本机两态、且按连接分域（换成另一台 serve 时模型配置本就不同）。 */
@@ -184,4 +186,52 @@ test("没有连接标识时沿用旧键名，不产生分域后缀", async ({ pa
     THINKING_MODE_KEY,
   );
   expect(scopedKeys, "无标识的页面不该出现分域键").toEqual([]);
+});
+
+/**
+ * 多标签（issue #776 P2「至少一个多标签并发用例」）：`localStorage` 属于 **origin**、
+ * 不属于某一页 —— Desktop 的多个连接窗口（都跑在 `tauri.localhost`）共用一份命名空间，
+ * 正是分域键要存在的理由。这里用 `context.newPage()` 在同一 context 里开第二页
+ * （同 origin、共享存储），把「共享的是同一份存储」与「分域键仍各认各的」两件事钉住。
+ */
+test("多标签：同一连接标识的两页共享分域键，值在第二页也生效", async ({
+  context,
+  page,
+}) => {
+  await openWithStorage(page, { connKey: "lane-a", scoped: "on" });
+
+  // 第二页只带标识、**不预置**值 —— 它要读到的是第一页写下的那份。
+  const tabB = await context.newPage();
+  await openWithStorage(tabB, { connKey: "lane-a" });
+
+  expect(await readKey(tabB, `${THINKING_MODE_KEY}#lane-a`)).toBe("on");
+  await expect(
+    tabB.locator(`[data-testid="${TESTID.statusThinkingToggle}"]`),
+  ).toHaveClass(/settings-model-toggle-on/);
+
+  // 第二页的裸 `fetch` 也带着 Web API Bearer —— `webBearer` fixture 挂在 **context** 级
+  // （只挂 `page` 级的话 `context.newPage()` 出来的这页是裸的，这里会 401）。
+  const status = await tabB.evaluate(
+    async (url: string) => (await fetch(url)).status,
+    apiUrl("/user-data/prefs"),
+  );
+  expect(status, "第二页的 fetch 应带 Bearer（context 级 fixture）").toBe(200);
+});
+
+test("多标签：连接标识不同的两页互不串值", async ({ context, page }) => {
+  await openWithStorage(page, { connKey: "lane-a", scoped: "on" });
+
+  const tabB = await context.newPage();
+  await openWithStorage(tabB, { connKey: "lane-b" });
+
+  // lane-b 没有自己的值 → 开关不亮；lane-a 的 `on` 不会顺着共享存储串过去。
+  await expect(
+    tabB.locator(`[data-testid="${TESTID.statusThinkingToggle}"]`),
+  ).not.toHaveClass(/settings-model-toggle-on/);
+  expect(
+    await keysWithPrefix(tabB, `${THINKING_MODE_KEY}#lane-b@`),
+    "不该替 lane-b 造出连接级键",
+  ).toEqual([]);
+  // lane-a 的值也没被第二页的打开动过。
+  expect(await readKey(page, `${THINKING_MODE_KEY}#lane-a`)).toBe("on");
 });

@@ -131,6 +131,13 @@ jobs:
           npx playwright install chromium
         working-directory: e2e
 
+      # `real-llm-*` 按设计只在本地跑（要真实模型密钥），CI **不执行**它们 —— 但也不该让
+      # 那 9 个 spec 静默腐烂：`--list` 只做加载与收集（不跑用例、不需要 API_KEY），
+      # 语法错 / import 断了 / test 名撞了都会在这里红。
+      - name: List real-llm specs (syntax smoke; they never run in CI)
+        run: npx playwright test --list --project=real-llm
+        working-directory: e2e
+
       - name: Pre-flight check (services still reachable)
         run: |
           # 开跑前再探活一次：把「服务在测试中途失联」与「测试自身失败」分开。

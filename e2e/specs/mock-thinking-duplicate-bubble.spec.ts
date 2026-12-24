@@ -146,7 +146,7 @@ async function readSamples(page: Page): Promise<DupSample[]> {
 }
 
 /** 时间轴（连续相同的压成一行），失败信息里用。 */
-function timeline(samples: DupSample[], needles: string[]): string {
+function timeline(samples: DupSample[]): string {
   const out: string[] = [];
   let prev = "";
   for (const s of samples) {
@@ -200,7 +200,7 @@ for (const scenario of [
 
     // 注意：**工具前后各一个 `turn-think-*` 段是既有设计**（2706b30 保末轮思考），
     // 所以这里不数 think 段个数，只数「同一段文字有没有被画在两条气泡上」。
-    for (const [i, needle] of scenario.needles.entries()) {
+    for (let i = 0; i < scenario.needles.length; i += 1) {
       const worst = samples.reduce(
         (acc, s) => (s.bubblesWith[i]! > acc.bubblesWith[i]! ? s : acc),
         samples[0]!,
@@ -208,7 +208,7 @@ for (const scenario of [
       expect(
         worst.bubblesWith[i],
         `${scenario.name}：第 ${i + 1} 段思考被画在 ${worst.bubblesWith[i]} 条气泡上` +
-          `（atMs=${worst.atMs}）\n${timeline(samples, scenario.needles)}`,
+          `（atMs=${worst.atMs}）\n${timeline(samples)}`,
       ).toBeLessThanOrEqual(1);
     }
   });
