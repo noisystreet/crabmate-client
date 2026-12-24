@@ -11,6 +11,8 @@ On release: move `[Unreleased]` entries into a new version section and tag (e.g.
 
 ## [Unreleased]
 
+- **E2E: a `chat` Page Object fixture covers the common chat locators and actions.** (#776)
+
 - **E2E: `seed`/bearer fixtures; specs stop calling `seedSession(page, …)` directly.** (#776)
 
 - **E2E: `getByTestId` literals move to one `TESTID` table; a gate keeps them there.** (#776)

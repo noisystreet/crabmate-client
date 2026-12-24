@@ -14,7 +14,6 @@ import type { Page } from "@playwright/test";
 import {
   seedSession,
   openSessionInRail,
-  sendMessage,
   installMockSse,
 } from "../fixtures/helpers";
 import {
@@ -121,7 +120,11 @@ test("编排路由与 commentary 被隐藏，只显示终答", async ({ page }) 
   await expect.poll(() => visibleAssistantCount(page)).toBe(1);
 });
 
-test("实时流里的 orchestration_route 不进聊天气泡", async ({ page, seed }) => {
+test("实时流里的 orchestration_route 不进聊天气泡", async ({
+  page,
+  seed,
+  chat,
+}) => {
   // 上面三个用例走「历史播种」路径（伪造已落盘的 text），测的是
   // `timeline_scan::is_orchestration_route_timeline_message` 那层文案兜底。
   // 本用例走**真实 SSE 路径**，测的是 `timeline_dispatch.rs` 里
@@ -148,7 +151,7 @@ test("实时流里的 orchestration_route 不进聊天气泡", async ({ page, se
     ].join(""),
   );
 
-  await sendMessage(page, "分析当前目录");
+  await chat.send("分析当前目录");
 
   await expect(
     page.getByText("当前目录下有三个压缩包。").first(),
