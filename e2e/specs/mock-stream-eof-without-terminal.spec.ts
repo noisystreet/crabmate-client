@@ -1,10 +1,6 @@
 import { test, expect } from "../fixtures/diagnostics";
 import type { Page } from "@playwright/test";
-import {
-  installChatStreamRoute,
-  seedSession,
-  sendMessage,
-} from "../fixtures/helpers";
+import { installChatStreamRoute, sendMessage } from "../fixtures/helpers";
 import { frame, textMessageContent } from "../fixtures/sse";
 
 // #780 回归：SSE 流**没有终态帧**就 EOF 时，不能被当成「回合完成」。
@@ -31,9 +27,10 @@ async function installEofMockSse(page: Page): Promise<() => number> {
 
 test("没有终态帧的 EOF 不算回合完成：会带 stream_resume 再请求", async ({
   page,
+  seed,
 }) => {
   const countPosts = await installEofMockSse(page);
-  await seedSession(page, SID);
+  await seed(SID);
   await sendMessage(page, "eof without terminal");
   // 第一次 POST 必然发生（发消息就是发 /chat/stream）；随后必须**再请求**去续流。
   // 旧实现在这里 POST 只有 1 次就收尾（当成「完成」，给工具行盖「已中断」）。

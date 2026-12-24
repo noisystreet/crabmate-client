@@ -16,7 +16,7 @@
  *   cd e2e && no_proxy=127.0.0.1,localhost npx playwright test specs/mock-commentary-before-tool-order.spec.ts
  */
 import { test, expect } from "../fixtures/diagnostics";
-import { seedSession, sendMessage } from "../fixtures/helpers";
+import { sendMessage } from "../fixtures/helpers";
 import {
   assistantAnswerPhase,
   frameSeq,
@@ -317,12 +317,13 @@ async function installDelayedSse(
 
 test("during stream, pre-tool commentary must appear above its tool call", async ({
   page,
+  seed,
 }) => {
   const chunks = buildCommentaryThenToolSse();
   const sid = `s_e2e_commentary_before_tool_${Date.now()}`;
 
   await installDelayedSse(page, chunks, CONV_ID);
-  await seedSession(page, sid);
+  await seed(sid);
   await installOrderSampler(page, COMMENTARY, TOOL_SUMMARY);
   await sendMessage(page, "查看工作区结构");
 
@@ -390,13 +391,14 @@ test("during stream, pre-tool commentary must appear above its tool call", async
 
 test("mid-process second commentary must stay above its create tool during stream", async ({
   page,
+  seed,
 }) => {
   const secondCommentary = "目录是空的，接下来创建 hello.cpp。";
   const chunks = buildMidProcessSecondToolSse();
   const sid = `s_e2e_mid_commentary_order_${Date.now()}`;
 
   await installDelayedSse(page, chunks, `${CONV_ID}-mid`);
-  await seedSession(page, sid);
+  await seed(sid);
   await installOrderSampler(page, secondCommentary, CREATE_HELLO_CPP_SIGNAL);
   await sendMessage(page, "创建简单 c++ 文件");
 
@@ -432,6 +434,7 @@ test("mid-process second commentary must stay above its create tool during strea
 
 test("when commentary arrives after tool_call, it must still render above the tool", async ({
   page,
+  seed,
 }) => {
   // 形态 A：工具 SSE 先到，旁白晚到 — 用户仍期望「描述在工具之上」
   const lateCommentary = "工作区是空的。";
@@ -489,7 +492,7 @@ test("when commentary arrives after tool_call, it must still render above the to
 
   const sid = `s_e2e_late_order_${Date.now()}`;
   await installDelayedSse(page, chunks, `${CONV_ID}-late`);
-  await seedSession(page, sid);
+  await seed(sid);
   await installOrderSampler(page, lateCommentary, createSummary);
   await sendMessage(page, "在空工作区创建文件");
 

@@ -17,11 +17,15 @@
  *
  * 自动 fixture（`auto: true`）：spec 不用显式引用。
  *
+ * 本文件的 `test` 是在 `app_fixtures.ts` 的 `test`（`seed` / 自动 bearer）上再 extend 的；
+ * spec 仍只从这里导 `test` / `expect`。
+ *
  * 已知盲点：只覆盖**本用例的 context**。自己 `browser.newContext()` 另起上下文时
  * 拿不到那边的输出（当前只有 `mock-storage-consistency.spec.ts` 这么干）——真要抓，
  * 得给那个 context 的 page 自己挂监听器。
  */
-import { test as base, expect } from "@playwright/test";
+import { test as base } from "./app_fixtures";
+import { expect } from "@playwright/test";
 import type { ConsoleMessage, Page } from "@playwright/test";
 import { mkdir, writeFile } from "node:fs/promises";
 import { dirname } from "node:path";

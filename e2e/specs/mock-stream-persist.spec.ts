@@ -18,7 +18,6 @@ import {
   apiUrl,
   installDelayedMockSse,
   installMockSse,
-  seedSession,
   sendMessage,
 } from "../fixtures/helpers";
 import { assistantAnswerPhase, delta, frame, runError } from "../fixtures/sse";
@@ -146,10 +145,10 @@ function multiChunkFrames(): string[] {
   return frames;
 }
 
-test("流式期间不整表落盘，收尾落一次", async ({ page }) => {
+test("流式期间不整表落盘，收尾落一次", async ({ page, seed }) => {
   await installSessionPutCounter(page);
   const sid = `s_e2e_stream_persist_${Date.now()}`;
-  await seedSession(page, sid);
+  await seed(sid);
 
   await installDelayedMockSse(page, multiChunkFrames(), FRAME_GAP_MS);
   await sendMessage(page, "e2e stream persist gate");
@@ -195,10 +194,10 @@ test("流式期间不整表落盘，收尾落一次", async ({ page }) => {
   ).toBeGreaterThan(baseline);
 });
 
-test("出错收尾仍落盘（终态结构落盘兜底）", async ({ page }) => {
+test("出错收尾仍落盘（终态结构落盘兜底）", async ({ page, seed }) => {
   await installSessionPutCounter(page);
   const sid = `s_e2e_stream_persist_err_${Date.now()}`;
-  await seedSession(page, sid);
+  await seed(sid);
 
   await installMockSse(
     page,
@@ -233,10 +232,10 @@ test("出错收尾仍落盘（终态结构落盘兜底）", async ({ page }) => 
     .toBe(true);
 });
 
-test("用户中止仍落盘（中止前的正文进桶）", async ({ page }) => {
+test("用户中止仍落盘（中止前的正文进桶）", async ({ page, seed }) => {
   await installSessionPutCounter(page);
   const sid = `s_e2e_stream_persist_abort_${Date.now()}`;
-  await seedSession(page, sid);
+  await seed(sid);
 
   // 长流：远没到末段就点「停止」。中止路径同样不调
   // `persist_chat_sessions_at_stream_end`，靠 `user_abort.rs` 的

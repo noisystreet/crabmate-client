@@ -9,12 +9,12 @@
  */
 
 import { test, expect } from "../fixtures/diagnostics";
-import { seedSession, sendMessage, installMockSse } from "../fixtures/helpers";
+import { installMockSse, sendMessage } from "../fixtures/helpers";
 import { assistantAnswerPhase, delta, frame, json } from "../fixtures/sse";
 import { TESTID } from "../fixtures/testids";
 
-test("核心布局区域存在且侧栏默认收起", async ({ page }) => {
-  await seedSession(page, "s_layout");
+test("核心布局区域存在且侧栏默认收起", async ({ page, seed }) => {
+  await seed("s_layout");
 
   await expect(page.getByTestId(TESTID.chatColumn)).toBeVisible();
   // 状态栈常驻 DOM（右列收起时视觉隐藏）
@@ -24,15 +24,15 @@ test("核心布局区域存在且侧栏默认收起", async ({ page }) => {
   await expect(page.getByTestId(TESTID.chatMessagesScroller)).toBeVisible();
 });
 
-test("输入栏结构", async ({ page }) => {
-  await seedSession(page, "s_layout_composer");
+test("输入栏结构", async ({ page, seed }) => {
+  await seed("s_layout_composer");
 
   await expect(page.getByTestId(TESTID.chatComposerInput)).toBeVisible();
   await expect(page.getByTestId(TESTID.chatSendButton)).toBeVisible();
 });
 
-test("发送消息后渲染聊天回合", async ({ page }) => {
-  await seedSession(page, "s_layout_bubble");
+test("发送消息后渲染聊天回合", async ({ page, seed }) => {
+  await seed("s_layout_bubble");
 
   await installMockSse(
     page,
@@ -51,8 +51,8 @@ test("发送消息后渲染聊天回合", async ({ page }) => {
   await expect(page.getByText("布局测试回复").first()).toBeVisible();
 });
 
-test("对话模式下 IDE 布局根隐藏", async ({ page }) => {
-  await seedSession(page, "s_layout_ide");
+test("对话模式下 IDE 布局根隐藏", async ({ page, seed }) => {
+  await seed("s_layout_ide");
 
   await expect(page.getByTestId(TESTID.ideLayoutRoot)).toBeHidden();
 });
@@ -64,8 +64,8 @@ test("对话模式下 IDE 布局根隐藏", async ({ page }) => {
  *
  * Chromium 看不到原生菜单本身，所以断言的是 `defaultPrevented`：`false` 才是会弹出来。
  */
-test("原生右键菜单被压掉，文本输入框放行", async ({ page }) => {
-  await seedSession(page, "s_layout_context_menu");
+test("原生右键菜单被压掉，文本输入框放行", async ({ page, seed }) => {
+  await seed("s_layout_context_menu");
   await expect(page.getByTestId(TESTID.chatColumn)).toBeVisible();
 
   const preventedOn = (selector: string) =>

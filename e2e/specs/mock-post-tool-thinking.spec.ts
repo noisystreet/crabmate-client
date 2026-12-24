@@ -23,7 +23,7 @@
  *   ./scripts/e2e-playwright.sh specs/mock-post-tool-thinking.spec.ts
  */
 import { test, expect } from "../fixtures/diagnostics";
-import { seedSession, sendMessage } from "../fixtures/helpers";
+import { sendMessage } from "../fixtures/helpers";
 import {
   assistantAnswerPhase,
   frameSeq,
@@ -192,12 +192,13 @@ async function readTranscriptTurns(
 
 test("post-tool reasoning must render as a thinking block", async ({
   page,
+  seed,
 }) => {
   const chunks = buildPostToolReasoningSse();
   const sid = `s_e2e_post_tool_think_${Date.now()}`;
 
   await installDelayedSse(page, chunks, CONV_ID);
-  await seedSession(page, sid);
+  await seed(sid);
   await sendMessage(page, "你有哪些技能");
 
   const transcript = page.getByTestId(TESTID.chatTuiTranscript);

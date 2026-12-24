@@ -11,11 +11,7 @@
 
 import { test, expect } from "../fixtures/diagnostics";
 import type { Page } from "@playwright/test";
-import {
-  installChatStreamRoute,
-  seedSession,
-  sendMessage,
-} from "../fixtures/helpers";
+import { installChatStreamRoute, sendMessage } from "../fixtures/helpers";
 import {
   assistantAnswerPhase,
   clarificationQuestionnaire,
@@ -57,8 +53,8 @@ function approvalFrame(id: number, command: string, args: string): string {
   return frame(id, commandApproval({ command, args, allowlistKey: command }));
 }
 
-test("流错误在聊天列显示失败提示", async ({ page }) => {
-  await seedSession(page, "s_e2e_err");
+test("流错误在聊天列显示失败提示", async ({ page, seed }) => {
+  await seed("s_e2e_err");
 
   await installSequenceSse(page, [
     [
@@ -82,8 +78,8 @@ test("流错误在聊天列显示失败提示", async ({ page }) => {
   await expect(page.getByText("重试").first()).toBeVisible();
 });
 
-test("命令审批弹窗显示命令预览，拒绝后关闭", async ({ page }) => {
-  await seedSession(page, "s_e2e_appr");
+test("命令审批弹窗显示命令预览，拒绝后关闭", async ({ page, seed }) => {
+  await seed("s_e2e_appr");
   await stubApprovalReply(page);
 
   await installSequenceSse(page, [
@@ -107,8 +103,8 @@ test("命令审批弹窗显示命令预览，拒绝后关闭", async ({ page }) 
   await expect(modal).toBeHidden();
 });
 
-test("拒绝审批只关弹窗，不出现失败横幅", async ({ page }) => {
-  await seedSession(page, "s_e2e_deny");
+test("拒绝审批只关弹窗，不出现失败横幅", async ({ page, seed }) => {
+  await seed("s_e2e_deny");
   await stubApprovalReply(page);
 
   await installSequenceSse(page, [
@@ -126,8 +122,8 @@ test("拒绝审批只关弹窗，不出现失败横幅", async ({ page }) => {
   await expect(page.getByTestId(TESTID.approvalModal)).toBeHidden();
 });
 
-test("澄清问卷提交后触发第二轮流并收起面板", async ({ page }) => {
-  await seedSession(page, "s_e2e_clarify");
+test("澄清问卷提交后触发第二轮流并收起面板", async ({ page, seed }) => {
+  await seed("s_e2e_clarify");
 
   const questionnaire = {
     questionnaireId: "e2e-q1",

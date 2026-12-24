@@ -18,7 +18,7 @@
  */
 import { test, expect } from "../fixtures/diagnostics";
 import type { Page } from "@playwright/test";
-import { seedSession } from "../fixtures/helpers";
+import {} from "../fixtures/helpers";
 import { TESTID } from "../fixtures/testids";
 
 /** 与 `domain/changelist.rs` 单测里的 `sample_body(true)` 同形。 */
@@ -82,11 +82,12 @@ async function stubWorkspaceFile(page: Page) {
 
 test("宽屏：分区渲染 + 点路径关弹窗进 IDE；已删除不给链接", async ({
   page,
+  seed,
 }) => {
   await stubChangelog(page);
   await stubWorkspaceFile(page);
   const sid = `s_e2e_changelist_files_${Date.now()}`;
-  await seedSession(page, sid, { sidePanelView: "workspace" });
+  await seed(sid, { sidePanelView: "workspace" });
 
   // 右列工作区卡片里的「变更预览」按钮
   const openBtn = page.locator(".workspace-changelog-btn");

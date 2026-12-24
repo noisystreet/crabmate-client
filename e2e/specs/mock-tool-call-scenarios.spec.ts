@@ -11,7 +11,7 @@
  */
 
 import { test, expect } from "../fixtures/diagnostics";
-import { seedSession, sendMessage, installMockSse } from "../fixtures/helpers";
+import { installMockSse, sendMessage } from "../fixtures/helpers";
 import {
   assistantAnswerPhase,
   delta,
@@ -35,7 +35,7 @@ test.describe("工具调用场景回归", () => {
   // ---------------------------------------------------------------------------
   // 用例 1：单工具调用 — commentary + 工具卡 + 终答
   // ---------------------------------------------------------------------------
-  test("single_tool_call_with_answer", async ({ page }) => {
+  test("single_tool_call_with_answer", async ({ page, seed }) => {
     const postToolAnswer =
       "文件内容如下：main.rs 是入口文件，其中包含主函数和基本配置。";
     const sse = [
@@ -84,7 +84,7 @@ test.describe("工具调用场景回归", () => {
     ].join("");
 
     await installMockSse(page, sse);
-    await seedSession(page, BASE_SID + "_1");
+    await seed(BASE_SID + "_1");
     await sendMessage(page, "读取 src/main.rs");
 
     // 等待就绪
@@ -104,7 +104,7 @@ test.describe("工具调用场景回归", () => {
   // ---------------------------------------------------------------------------
   // 用例 2：多工具调用 — 2 个工具串联 + commentary + 终答
   // ---------------------------------------------------------------------------
-  test("multiple_tool_calls_with_answer", async ({ page }) => {
+  test("multiple_tool_calls_with_answer", async ({ page, seed }) => {
     const answer = "项目包含 src/main.rs 和 src/lib.rs 两个文件。";
     const sse = [
       // answer_phase
@@ -171,7 +171,7 @@ test.describe("工具调用场景回归", () => {
     ].join("");
 
     await installMockSse(page, sse);
-    await seedSession(page, BASE_SID + "_2");
+    await seed(BASE_SID + "_2");
     await sendMessage(page, "检查项目结构");
 
     await expect(
@@ -188,7 +188,7 @@ test.describe("工具调用场景回归", () => {
   // ---------------------------------------------------------------------------
   // 用例 3：工具执行失败 — 工具卡错误状态 + 终答
   // ---------------------------------------------------------------------------
-  test("tool_call_error_shows_failure", async ({ page }) => {
+  test("tool_call_error_shows_failure", async ({ page, seed }) => {
     const answer = "文件读取失败，请检查路径是否正确。";
     const sse = [
       frame(1, assistantAnswerPhase()),
@@ -223,7 +223,7 @@ test.describe("工具调用场景回归", () => {
     ].join("");
 
     await installMockSse(page, sse);
-    await seedSession(page, BASE_SID + "_3");
+    await seed(BASE_SID + "_3");
     await sendMessage(page, "读取不存在的文件");
 
     await expect(

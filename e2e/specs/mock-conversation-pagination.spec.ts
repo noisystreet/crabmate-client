@@ -21,7 +21,7 @@
  */
 import { test, expect } from "../fixtures/diagnostics";
 import type { Page } from "@playwright/test";
-import { openSessionInRail, seedSession } from "../fixtures/helpers";
+import { openSessionInRail } from "../fixtures/helpers";
 import { TESTID } from "../fixtures/testids";
 
 /** 会话总消息数（须大于一页，才能产生 `has_older`）。 */
@@ -102,12 +102,15 @@ async function installSinglePageRoute(page: Page, cid: string) {
   });
 }
 
-test("点击「加载更早」前置更早页、按钮消失且不丢尾页", async ({ page }) => {
+test("点击「加载更早」前置更早页、按钮消失且不丢尾页", async ({
+  page,
+  seed,
+}) => {
   const sid = `s_e2e_pagination_${Date.now()}`;
   const cid = `conv-pagination-${Date.now()}`;
   const seen = await installPaginationRoute(page, cid);
 
-  await seedSession(page, sid, {
+  await seed(sid, {
     session: { server_conversation_id: cid, server_revision: 1 },
   });
   await openSessionInRail(page, sid);
@@ -145,12 +148,15 @@ test("点击「加载更早」前置更早页、按钮消失且不丢尾页", as
   expect(seen.at(-1)).toEqual({ limit: PAGE, beforeIndex: TAIL_START });
 });
 
-test("单页会话（has_older=false）不出现「加载更早」", async ({ page }) => {
+test("单页会话（has_older=false）不出现「加载更早」", async ({
+  page,
+  seed,
+}) => {
   const sid = `s_e2e_single_page_${Date.now()}`;
   const cid = `conv-single-page-${Date.now()}`;
   await installSinglePageRoute(page, cid);
 
-  await seedSession(page, sid, {
+  await seed(sid, {
     session: { server_conversation_id: cid, server_revision: 1 },
   });
   await openSessionInRail(page, sid);

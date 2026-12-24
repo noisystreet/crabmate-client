@@ -121,14 +121,14 @@ test("编排路由与 commentary 被隐藏，只显示终答", async ({ page }) 
   await expect.poll(() => visibleAssistantCount(page)).toBe(1);
 });
 
-test("实时流里的 orchestration_route 不进聊天气泡", async ({ page }) => {
+test("实时流里的 orchestration_route 不进聊天气泡", async ({ page, seed }) => {
   // 上面三个用例走「历史播种」路径（伪造已落盘的 text），测的是
   // `timeline_scan::is_orchestration_route_timeline_message` 那层文案兜底。
   // 本用例走**真实 SSE 路径**，测的是 `timeline_dispatch.rs` 里
   // `"orchestration_route" => {}` 这条按 kind 丢弃的实时分支 —— 那才是主路径。
   // 事件形态取自 Server `orchestration_route.rs`（title 恒为 `编排路由：<mode>`）
   // 与 `ag_ui_encode`（customType=timeline_log，data={kind,title,detail}）。
-  await seedSession(page, "s_e2e_sse_route");
+  await seed("s_e2e_sse_route");
 
   await installMockSse(
     page,

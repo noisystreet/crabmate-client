@@ -11,11 +11,7 @@
 
 import { test, expect } from "../fixtures/diagnostics";
 import { Page, Route } from "@playwright/test";
-import {
-  installChatStreamRoute,
-  seedSession,
-  sendMessage,
-} from "../fixtures/helpers";
+import { installChatStreamRoute, sendMessage } from "../fixtures/helpers";
 import {
   assistantAnswerPhase,
   commandApproval,
@@ -63,7 +59,7 @@ test.describe("命令审批场景回归", () => {
   // ---------------------------------------------------------------------------
   // 用例 1：审批弹窗 → 允许一次 → 工具执行 → 终答可见
   // ---------------------------------------------------------------------------
-  test("approval_allow_once_then_tool_executes", async ({ page }) => {
+  test("approval_allow_once_then_tool_executes", async ({ page, seed }) => {
     const answer = "当前目录有 3 个文件。";
     // SSE 序列：command_approval → 工具调用 → 工具结果 → 终答
     const sse = [
@@ -111,7 +107,7 @@ test.describe("命令审批场景回归", () => {
     ].join("");
 
     await installMockSseWithApproval(page, sse);
-    await seedSession(page, BASE_SID + "_allow_once");
+    await seed(BASE_SID + "_allow_once");
     await sendMessage(page, "列出当前目录文件");
 
     // 等待审批弹窗出现
@@ -153,7 +149,7 @@ test.describe("命令审批场景回归", () => {
   // ---------------------------------------------------------------------------
   // 用例 2：审批弹窗 → 始终允许 → 工具执行 → 终答
   // ---------------------------------------------------------------------------
-  test("approval_allow_always_then_tool_executes", async ({ page }) => {
+  test("approval_allow_always_then_tool_executes", async ({ page, seed }) => {
     const answer = "磁盘使用情况：已用 50%。";
     const sse = [
       frame(1, assistantAnswerPhase()),
@@ -191,7 +187,7 @@ test.describe("命令审批场景回归", () => {
     ].join("");
 
     await installMockSseWithApproval(page, sse);
-    await seedSession(page, BASE_SID + "_allow_always");
+    await seed(BASE_SID + "_allow_always");
     await sendMessage(page, "检查磁盘空间");
 
     // 等待审批弹窗出现
@@ -222,7 +218,7 @@ test.describe("命令审批场景回归", () => {
     await expect(page.locator("section.chat-tui-turn--tool")).toHaveCount(1);
   });
 
-  test("approval_escape_denies_and_closes_modal", async ({ page }) => {
+  test("approval_escape_denies_and_closes_modal", async ({ page, seed }) => {
     const sse = [
       frame(1, assistantAnswerPhase()),
       frame(2, delta("需要执行命令。")),
@@ -238,7 +234,7 @@ test.describe("命令审批场景回归", () => {
     ].join("");
 
     await installMockSseWithApproval(page, sse);
-    await seedSession(page, BASE_SID + "_escape_deny");
+    await seed(BASE_SID + "_escape_deny");
     await sendMessage(page, "删临时目录");
 
     await expect(

@@ -5,7 +5,7 @@
  */
 import { test, expect } from "../fixtures/diagnostics";
 import type { Page } from "@playwright/test";
-import { seedSession } from "../fixtures/helpers";
+import {} from "../fixtures/helpers";
 import { TESTID } from "../fixtures/testids";
 
 const MOBILE_VIEWPORT = { width: 390, height: 844 };
@@ -28,9 +28,10 @@ test.describe("移动端壳层", () => {
 
   test("narrow viewport sets data-narrow-viewport and edge swipe opens nav drawer", async ({
     page,
+    seed,
   }) => {
     const sid = `s_e2e_mobile_shell_${Date.now()}`;
-    await seedSession(page, sid);
+    await seed(sid);
 
     await expect
       .poll(async () =>
@@ -54,9 +55,10 @@ test.describe("移动端壳层", () => {
 
   test("chat column uses full width when side panel hidden on mobile", async ({
     page,
+    seed,
   }) => {
     const sid = `s_e2e_mobile_chat_width_${Date.now()}`;
-    await seedSession(page, sid);
+    await seed(sid);
 
     const chatWidth = await page.evaluate(() => {
       const chat = document.querySelector<HTMLElement>(".chat-column");
@@ -70,9 +72,12 @@ test.describe("移动端壳层", () => {
     expect(chatWidth).toBeGreaterThan(0.92);
   });
 
-  test("nav toggle search opens filter panel from drawer", async ({ page }) => {
+  test("nav toggle search opens filter panel from drawer", async ({
+    page,
+    seed,
+  }) => {
     const sid = `s_e2e_mobile_search_btn_${Date.now()}`;
-    await seedSession(page, sid);
+    await seed(sid);
 
     await openNavDrawerBySwipe(page);
 
@@ -90,9 +95,12 @@ test.describe("移动端壳层", () => {
     await expect(filter).toBeHidden();
   });
 
-  test("side panel opens as right drawer with backdrop", async ({ page }) => {
+  test("side panel opens as right drawer with backdrop", async ({
+    page,
+    seed,
+  }) => {
     const sid = `s_e2e_mobile_side_drawer_${Date.now()}`;
-    await seedSession(page, sid);
+    await seed(sid);
 
     await expect(page.getByTestId(TESTID.sideColumnBackdrop)).toBeHidden();
     await expect(page.locator(".side-column")).toHaveClass(
@@ -130,9 +138,12 @@ test.describe("移动端壳层", () => {
     await expect(page.getByTestId(TESTID.sideColumnBackdrop)).toBeHidden();
   });
 
-  test("main chat hides floating shell toolbar on mobile", async ({ page }) => {
+  test("main chat hides floating shell toolbar on mobile", async ({
+    page,
+    seed,
+  }) => {
     const sid = `s_e2e_mobile_no_float_tb_${Date.now()}`;
-    await seedSession(page, sid);
+    await seed(sid);
 
     await expect(page.locator(".shell-main-toolbar--rail-float")).toHaveCount(
       0,
@@ -143,9 +154,10 @@ test.describe("移动端壳层", () => {
 
   test("session context menu delete opens in-app shell confirm", async ({
     page,
+    seed,
   }) => {
     const sid = `s_e2e_mobile_del_confirm_${Date.now()}`;
-    await seedSession(page, sid);
+    await seed(sid);
 
     await openNavDrawerBySwipe(page);
 

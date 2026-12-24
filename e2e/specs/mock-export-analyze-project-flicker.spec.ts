@@ -7,7 +7,7 @@
  *   cd e2e && no_proxy=127.0.0.1,localhost npx playwright test specs/mock-export-analyze-project-flicker.spec.ts
  */
 import { test, expect } from "../fixtures/diagnostics";
-import { seedSession, sendMessage, waitForDomQuiet } from "../fixtures/helpers";
+import { sendMessage, waitForDomQuiet } from "../fixtures/helpers";
 import {
   assistantAnswerPhase,
   conversationSaved,
@@ -148,6 +148,7 @@ type AssistantGap = {
 
 test("export-shaped stream: assistant bubble must not vanish after commentary", async ({
   page,
+  seed,
 }) => {
   const sseChunks = buildExportLikeSse();
 
@@ -293,7 +294,7 @@ test("export-shaped stream: assistant bubble must not vanish after commentary", 
     },
   );
 
-  await seedSession(page, `s_e2e_export_analyze_${Date.now()}`);
+  await seed(`s_e2e_export_analyze_${Date.now()}`);
   await expect(page.getByTestId(TESTID.chatTuiStreamView)).toBeVisible();
   await page.evaluate(() => {
     (

@@ -1,5 +1,5 @@
 import { test, expect } from "../fixtures/diagnostics";
-import { installMockSse, seedSession, sendMessage } from "../fixtures/helpers";
+import { installMockSse, sendMessage } from "../fixtures/helpers";
 import {
   assistantAnswerPhase,
   delta,
@@ -14,7 +14,7 @@ import { TESTID } from "../fixtures/testids";
 
 const SID = "e2e-tui-tool-process";
 
-test("终端流工具过程：一行摘要 + 可展开详情", async ({ page }) => {
+test("终端流工具过程：一行摘要 + 可展开详情", async ({ page, seed }) => {
   const postToolAnswer = "已读取文件内容。";
   const toolOutput = 'fn main() {\n    println!("Hello");\n}';
   const sse = [
@@ -43,7 +43,7 @@ test("终端流工具过程：一行摘要 + 可展开详情", async ({ page }) 
   ].join("");
 
   await installMockSse(page, sse);
-  await seedSession(page, SID);
+  await seed(SID);
   await sendMessage(page, "读取文件");
 
   await expect(page.getByTestId(TESTID.statusBar)).toContainText("就绪", {

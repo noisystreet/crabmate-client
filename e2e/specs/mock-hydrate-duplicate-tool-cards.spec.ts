@@ -27,7 +27,7 @@
  */
 import { test, expect } from "../fixtures/diagnostics";
 import type { Page } from "@playwright/test";
-import { apiUrl, seedSession, openSessionInRail } from "../fixtures/helpers";
+import { apiUrl, openSessionInRail } from "../fixtures/helpers";
 import {
   fetchPersistedSession,
   type PersistedMessage,
@@ -140,10 +140,11 @@ function assertNoToolAnswerSandwich(messages: PersistedMessage[]) {
 test.describe("水合双工具卡 / 终答夹心（export 20260808）", () => {
   test("冷启动水合：OpenAI tool_calls + tool 不得拆成两张卡", async ({
     page,
+    seed,
   }) => {
     const sid = `s_e2e_hydrate_dup_cold_${Date.now()}`;
     const conversationId = `conv-hydrate-dup-cold-${Date.now()}`;
-    await seedSession(page, sid);
+    await seed(sid);
     await installOpenAiHistoryRoute(page, conversationId, 1);
 
     await page.evaluate(
@@ -220,10 +221,11 @@ test.describe("水合双工具卡 / 终答夹心（export 20260808）", () => {
 
   test("本地草稿被服务端快照替换：call/result 双卡不得夹心", async ({
     page,
+    seed,
   }) => {
     const sid = `s_e2e_hydrate_dup_merge_${Date.now()}`;
     const conversationId = `conv-hydrate-dup-merge-${Date.now()}`;
-    await seedSession(page, sid);
+    await seed(sid);
     await installOpenAiHistoryRoute(page, conversationId, 2);
 
     await page.evaluate(

@@ -3,7 +3,6 @@ import {
   installChatStreamRoute,
   installDelayedMockSse,
   openSessionInRail,
-  seedSession,
   sendMessage,
 } from "../fixtures/helpers";
 import {
@@ -74,8 +73,11 @@ async function openTurnMenu(
   });
 }
 
-test("终端流：右键菜单含复制/再生/分支并可复制助手正文", async ({ page }) => {
-  await seedSession(page, SID);
+test("终端流：右键菜单含复制/再生/分支并可复制助手正文", async ({
+  page,
+  seed,
+}) => {
+  await seed(SID);
   // 必须在页面加载之后覆写：`stubClipboard` 是运行期替换，不是 init script。
   await stubClipboard(page);
   await expect(page.getByTestId(TESTID.chatTuiTurnActions)).toHaveCount(0);
@@ -131,11 +133,11 @@ test("终端流：右键菜单含复制/再生/分支并可复制助手正文", 
   }
 });
 
-test("终端流：失败助手右键菜单可点重试", async ({ page }) => {
+test("终端流：失败助手右键菜单可点重试", async ({ page, seed }) => {
   // 用 `seedSession` 而不是手写 fetch：它走 `page.request.put`（自带 Web API Bearer），
   // 且在 goto **之前**写入。手写浏览器内 fetch 既容易漏 Authorization（401 后 sessions
   // 根本没写进去），也躲不开 SPA 首屏的防抖回写（写进去了又被空列表盖回）。
-  await seedSession(page, `${SID}-retry`, {
+  await seed(`${SID}-retry`, {
     session: {
       title: "e2e-retry",
       messages: [

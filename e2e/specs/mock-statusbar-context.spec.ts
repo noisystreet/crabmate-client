@@ -24,11 +24,7 @@
 import { test, expect } from "../fixtures/diagnostics";
 import type { Page } from "@playwright/test";
 import { stubJson } from "../fixtures/http";
-import {
-  installChatStreamRoute,
-  seedSession,
-  sendMessage,
-} from "../fixtures/helpers";
+import { installChatStreamRoute, sendMessage } from "../fixtures/helpers";
 import {
   assistantAnswerPhase,
   json,
@@ -286,6 +282,7 @@ async function runTurn(page: Page, prompt: string, answer: string) {
 test.describe("Mock：状态栏上下文用量百分比", () => {
   test("1M 窗口下显示实测 used/max 百分比，且无 ~ 基线前缀", async ({
     page,
+    seed,
   }) => {
     // used = 40000（含固定开销），F = used − message = 7000，窗口（分母）= 1M。
     const contextWindow = 1_000_000;
@@ -297,7 +294,7 @@ test.describe("Mock：状态栏上下文用量百分比", () => {
     };
     await pinStatusContextWindow(page, contextWindow);
     await installSequencedMockSse(page, [turn], "e2e-mock-ctx-1m");
-    await seedSession(page, "s_e2e_mock_ctx_1m", {
+    await seed("s_e2e_mock_ctx_1m", {
       sidePanelView: "workspace",
     });
     await runTurn(page, "请只回复两个字：收到", turn.answer);
@@ -338,7 +335,10 @@ test.describe("Mock：状态栏上下文用量百分比", () => {
     ).toBeLessThan(PCT_TOLERANCE);
   });
 
-  test("缩小窗口后同一用量占比 >30%（证明无 30% 上限）", async ({ page }) => {
+  test("缩小窗口后同一用量占比 >30%（证明无 30% 上限）", async ({
+    page,
+    seed,
+  }) => {
     // used = 37000（含固定开销），窗口 = 60000 → pct ≈ 61.7%。
     const contextWindow = 60_000;
     const turn: TurnTokens = {
@@ -349,7 +349,7 @@ test.describe("Mock：状态栏上下文用量百分比", () => {
     };
     await pinStatusContextWindow(page, contextWindow);
     await installSequencedMockSse(page, [turn], "e2e-mock-ctx-small");
-    await seedSession(page, "s_e2e_mock_ctx_small", {
+    await seed("s_e2e_mock_ctx_small", {
       sidePanelView: "workspace",
     });
     await runTurn(page, "请只回复两个字：收到", turn.answer);
@@ -368,6 +368,7 @@ test.describe("Mock：状态栏上下文用量百分比", () => {
 
   test("20 轮会话：百分比恒等于 used/max，显示用量单调不减且峰值 >10%", async ({
     page,
+    seed,
   }) => {
     test.setTimeout(120_000);
     // 固定开销 F = 7000 恒定，窗口（分母）= 200000，由 `pinStatusContextWindow` 注入。
@@ -387,7 +388,7 @@ test.describe("Mock：状态栏上下文用量百分比", () => {
     }));
     await pinStatusContextWindow(page, maxInput);
     await installSequencedMockSse(page, turns, "e2e-mock-ctx-turns");
-    await seedSession(page, "s_e2e_mock_ctx_turns", {
+    await seed("s_e2e_mock_ctx_turns", {
       sidePanelView: "workspace",
     });
 
@@ -437,6 +438,7 @@ test.describe("Mock：状态栏上下文用量百分比", () => {
 
   test("服务端压缩 / 裁剪后用量水位回落（context_trim.after_tokens）", async ({
     page,
+    seed,
   }) => {
     // 第 1 轮：used = 50000（峰值）。
     const before: TurnTokens = {
@@ -455,7 +457,7 @@ test.describe("Mock：状态栏上下文用量百分比", () => {
     };
     await pinStatusContextWindow(page, before.maxInput);
     await installSequencedMockSse(page, [before, after], "e2e-mock-ctx-trim");
-    await seedSession(page, "s_e2e_mock_ctx_trim", {
+    await seed("s_e2e_mock_ctx_trim", {
       sidePanelView: "workspace",
     });
 
@@ -478,6 +480,7 @@ test.describe("Mock：状态栏上下文用量百分比", () => {
 
   test("context_trim 卡：detail 仅含 after_tokens 时折叠摘要与展开详情", async ({
     page,
+    seed,
   }) => {
     // 服务端事件 detail 只有 `after_tokens`（无 n_before / n_after），
     // 折叠层应退化为「已用 tokens」，展开层展示原始 JSON。
@@ -505,7 +508,7 @@ test.describe("Mock：状态栏上下文用量百分比", () => {
     );
     await pinStatusContextWindow(page, turn.maxInput);
     await installSequencedMockSse(page, [turn], "e2e-mock-ctx-trim-card");
-    await seedSession(page, "s_e2e_mock_ctx_trim_card", {
+    await seed("s_e2e_mock_ctx_trim_card", {
       sidePanelView: "workspace",
       showTurnContextInject: true,
     });

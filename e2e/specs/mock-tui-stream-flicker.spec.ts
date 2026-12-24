@@ -9,7 +9,7 @@
  * 选择器走默认主列 TUI transcript（与 Tauri 同源），不用旧气泡 chat-message-row。
  */
 import { test, expect } from "../fixtures/diagnostics";
-import { seedSession, sendMessage, waitForDomQuiet } from "../fixtures/helpers";
+import { sendMessage, waitForDomQuiet } from "../fixtures/helpers";
 import {
   assistantAnswerPhase,
   conversationSaved,
@@ -88,6 +88,7 @@ type FlickerMonitor = {
 
 test("TUI stream text must not disappear after first paint (incl. delayed hydrate)", async ({
   page,
+  seed,
 }) => {
   await page.addInitScript(
     ({
@@ -461,7 +462,7 @@ test("TUI stream text must not disappear after first paint (incl. delayed hydrat
     },
   );
 
-  await seedSession(page, `s_e2e_tui_flicker_${Date.now()}`);
+  await seed(`s_e2e_tui_flicker_${Date.now()}`);
   await expect(page.getByTestId(TESTID.chatTuiStreamView)).toBeVisible();
 
   await page.evaluate(() => {
@@ -567,6 +568,7 @@ test("TUI stream text must not disappear after first paint (incl. delayed hydrat
 
 test("harness detects forced transcript blanking (control)", async ({
   page,
+  seed,
 }) => {
   await page.addInitScript(() => {
     Object.defineProperty(globalThis, "__TAURI_INTERNALS__", {
@@ -574,7 +576,7 @@ test("harness detects forced transcript blanking (control)", async ({
       value: { invoke: () => Promise.resolve(null) },
     });
   });
-  await seedSession(page, `s_e2e_flicker_ctrl_${Date.now()}`);
+  await seed(`s_e2e_flicker_ctrl_${Date.now()}`);
   await expect(page.getByTestId(TESTID.chatTuiTranscript)).toBeVisible();
 
   const forced = await page.evaluate(() => {

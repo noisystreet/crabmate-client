@@ -1,10 +1,6 @@
 import { test, expect } from "../fixtures/diagnostics";
 import type { Page } from "@playwright/test";
-import {
-  installDelayedMockSse,
-  seedSession,
-  sendMessage,
-} from "../fixtures/helpers";
+import { installDelayedMockSse, sendMessage } from "../fixtures/helpers";
 import {
   assistantAnswerPhase,
   frame,
@@ -71,6 +67,7 @@ function transcriptLane(stats: FrameStats): FrameLaneStats {
 
 test("rAF 停摆期间气泡由兜底通道出现，且不攒回调、恢复后不补跑", async ({
   page,
+  seed,
 }) => {
   // 1. 注入可挂起的 rAF 替身（页面加载前生效；初始放行，应用正常启动）
   await page.addInitScript(() => {
@@ -119,7 +116,7 @@ test("rAF 停摆期间气泡由兜底通道出现，且不攒回调、恢复后�
   });
 
   // 2. 正常启动 + seed
-  await seedSession(page, SID);
+  await seed(SID);
   await expect(page.getByTestId(TESTID.chatTuiStreamView)).toBeVisible();
 
   // 3. mock SSE：4 个事件各延迟 120ms，数据会在停摆窗口内全部到达

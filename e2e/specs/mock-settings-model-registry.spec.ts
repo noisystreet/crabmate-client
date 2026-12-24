@@ -19,11 +19,7 @@
  */
 import { test, expect } from "../fixtures/diagnostics";
 import type { Page } from "@playwright/test";
-import {
-  apiUrl,
-  resolveWebApiBearerToken,
-  seedSession,
-} from "../fixtures/helpers";
+import { apiUrl, resolveWebApiBearerToken } from "../fixtures/helpers";
 import { TESTID } from "../fixtures/testids";
 
 const SETTINGS_VISIBLE = `[data-testid="${TESTID.settingsPage}"].settings-page-visible`;
@@ -55,8 +51,9 @@ async function savedModelsFromServer(
 
 test("新增模型预设：列表出现该行，且服务端列表不含明文密钥", async ({
   page,
+  seed,
 }) => {
-  await seedSession(page, `s_e2e_model_registry_${Date.now()}`);
+  await seed(`s_e2e_model_registry_${Date.now()}`);
   await openLlmSettings(page);
 
   await page.getByTestId(TESTID.settingsModelsAdd).click();

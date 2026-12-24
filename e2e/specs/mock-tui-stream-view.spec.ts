@@ -1,9 +1,5 @@
 import { test, expect } from "../fixtures/diagnostics";
-import {
-  installDelayedMockSse,
-  seedSession,
-  sendMessage,
-} from "../fixtures/helpers";
+import { installDelayedMockSse, sendMessage } from "../fixtures/helpers";
 import {
   assistantAnswerPhase,
   frame,
@@ -16,8 +12,9 @@ const SID = "e2e-tui-stream-view";
 
 test("终端流按行渲染：流式半行纯文本，结束后 Markdown 生效", async ({
   page,
+  seed,
 }) => {
-  await seedSession(page, SID);
+  await seed(SID);
   await expect(page.getByTestId(TESTID.chatTuiStreamView)).toBeVisible();
 
   await installDelayedMockSse(

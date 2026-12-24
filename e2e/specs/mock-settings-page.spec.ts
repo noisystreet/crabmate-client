@@ -14,11 +14,7 @@
 
 import { test, expect } from "../fixtures/diagnostics";
 import type { Page } from "@playwright/test";
-import {
-  apiUrl,
-  resolveWebApiBearerToken,
-  seedSession,
-} from "../fixtures/helpers";
+import { apiUrl, resolveWebApiBearerToken } from "../fixtures/helpers";
 import { TESTID } from "../fixtures/testids";
 
 /** 设置页可见 = 同时带 `settings-page-visible` 类（与迁移前的判定一致）。 */
@@ -41,8 +37,8 @@ async function hashOf(page: Page) {
   return page.evaluate(() => window.location.hash || "");
 }
 
-test("MCP 导航写入 URL hash 并高亮导航项", async ({ page }) => {
-  await seedSession(page, "s_e2e_settings_nav");
+test("MCP 导航写入 URL hash 并高亮导航项", async ({ page, seed }) => {
+  await seed("s_e2e_settings_nav");
   await openSettings(page, "mcp");
 
   expect(await hashOf(page)).toContain("settings/mcp");
@@ -50,8 +46,8 @@ test("MCP 导航写入 URL hash 并高亮导航项", async ({ page }) => {
   await expect(page.getByTestId(TESTID.settingsNavMcp)).toHaveClass(/active/);
 });
 
-test("设置页可以从主界面打开并关闭", async ({ page }) => {
-  await seedSession(page, "s_e2e_settings_open");
+test("设置页可以从主界面打开并关闭", async ({ page, seed }) => {
+  await seed("s_e2e_settings_open");
 
   await openSettings(page);
   await expect(page.getByTestId(TESTID.settingsPage)).toBeVisible();
@@ -59,8 +55,8 @@ test("设置页可以从主界面打开并关闭", async ({ page }) => {
   await closeSettings(page);
 });
 
-test("设置页 section 导航切换 hash", async ({ page }) => {
-  await seedSession(page, "s_e2e_settings_section");
+test("设置页 section 导航切换 hash", async ({ page, seed }) => {
+  await seed("s_e2e_settings_section");
   await openSettings(page);
 
   // 导航项里 `Shortcuts` 的 testid 为 None（`settings_page/layout.rs`），
@@ -76,8 +72,8 @@ test("设置页 section 导航切换 hash", async ({ page }) => {
   await closeSettings(page);
 });
 
-test("导入 MCP JSON 后保存会 PUT mcp-servers", async ({ page }) => {
-  await seedSession(page, "s_e2e_mcp_import");
+test("导入 MCP JSON 后保存会 PUT mcp-servers", async ({ page, seed }) => {
+  await seed("s_e2e_mcp_import");
   await openSettings(page, "mcp");
 
   const mcpConfig = {
@@ -120,7 +116,10 @@ test("导入 MCP JSON 后保存会 PUT mcp-servers", async ({ page }) => {
   await expect.poll(() => saved, { timeout: 15_000 }).toBe(true);
 });
 
-test("「显示逐轮注入」开关经真 PUT 落盘，刷新后仍为开", async ({ page }) => {
+test("「显示逐轮注入」开关经真 PUT 落盘，刷新后仍为开", async ({
+  page,
+  seed,
+}) => {
   // Issue #680：该字段原先只存在于 Client 侧 DTO，serve 的 `UserPrefs` 没有它
   //（crates.io 0.9.1 及更早），于是 PUT 被 serde 静默丢弃、GET 也不回显 ——
   // 刷新即回默认 false，且没有任何报错。0.10.0 起 serve 有该字段，这里走真路径：
@@ -130,7 +129,7 @@ test("「显示逐轮注入」开关经真 PUT 落盘，刷新后仍为开", asy
     ? { Authorization: `Bearer ${token}` }
     : {};
 
-  await seedSession(page, "s_e2e_show_turn_context_persist");
+  await seed("s_e2e_show_turn_context_persist");
   await openSettings(page, "appearance");
 
   const toggle = page.getByTestId(TESTID.settingsShowTurnContextInject);

@@ -3,7 +3,7 @@
  */
 import { test, expect } from "../fixtures/diagnostics";
 import type { Page } from "@playwright/test";
-import { openSessionInRail, seedSession } from "../fixtures/helpers";
+import { openSessionInRail } from "../fixtures/helpers";
 import { TESTID } from "../fixtures/testids";
 
 const LOCAL_USER = "e2e-local-user-before-hydrate";
@@ -31,6 +31,7 @@ async function installUnparsableHistoryRoute(
 
 test("hydration parse failure shows error, keeps local messages, retry refetches", async ({
   page,
+  seed,
 }) => {
   const sid = `s_e2e_hydrate_parse_fail_${Date.now()}`;
   const conversationId = `conv-hydrate-parse-fail-${Date.now()}`;
@@ -40,7 +41,7 @@ test("hydration parse failure shows error, keeps local messages, retry refetches
   // 旧写法是「先载入页面 → 再 PUT 桶 → reload」：PUT 会与 SPA 自己的 400ms 防抖回写
   // （用内存里的旧列表整体覆盖桶）竞态，慢机器上 reload 拿到的是 seed 前的空会话，
   // 水合不触发，失败点被推到下游的元素等待超时（2026-11-12 CI 即此）。
-  await seedSession(page, sid, {
+  await seed(sid, {
     session: {
       layout_schema_version: 1,
       title: "e2e-hydrate-parse-fail",

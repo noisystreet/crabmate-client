@@ -24,11 +24,7 @@
  *   ./scripts/e2e-playwright.sh specs/mock-last-round-thinking.spec.ts
  */
 import { test, expect } from "../fixtures/diagnostics";
-import {
-  installDelayedMockSse,
-  seedSession,
-  sendMessage,
-} from "../fixtures/helpers";
+import { installDelayedMockSse, sendMessage } from "../fixtures/helpers";
 import {
   assistantAnswerPhase,
   frameSeq,
@@ -131,11 +127,11 @@ type PersistedRow = {
   reasoning_text?: string;
 };
 
-test("收尾后最后一轮的思考必须留在会话里", async ({ page }) => {
+test("收尾后最后一轮的思考必须留在会话里", async ({ page, seed }) => {
   const events = buildLastRoundThinkingSse();
   const sid = `s_e2e_last_round_think_${Date.now()}`;
 
-  await seedSession(page, sid);
+  await seed(sid);
   await installDelayedMockSse(page, events, STREAM_DELAY_MS, CONV_ID);
   await sendMessage(page, "分析一下 issue 715 的末轮思考");
 

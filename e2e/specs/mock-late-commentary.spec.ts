@@ -9,7 +9,7 @@
  *   cd e2e && no_proxy=127.0.0.1,localhost npx playwright test specs/mock-late-commentary.spec.ts
  */
 import { test, expect } from "../fixtures/diagnostics";
-import { apiUrl, seedSession, sendMessage } from "../fixtures/helpers";
+import { apiUrl, sendMessage } from "../fixtures/helpers";
 import {
   assistantAnswerPhase,
   frameSeq,
@@ -122,6 +122,7 @@ async function persistedSession(
 
 test("late commentary after tool_call still sits before its tool exactly once", async ({
   page,
+  seed,
 }) => {
   const chunks = buildLateCommentarySse();
   const sid = `s_e2e_late_commentary_${Date.now()}`;
@@ -177,7 +178,7 @@ test("late commentary after tool_call still sits before its tool exactly once", 
     { events: chunks, delayMs: STREAM_DELAY_MS, conversationId: CONV_ID },
   );
 
-  await seedSession(page, sid);
+  await seed(sid);
   await sendMessage(page, "在空工作区创建文件");
 
   const transcript = page.getByTestId(TESTID.chatTuiTranscript);

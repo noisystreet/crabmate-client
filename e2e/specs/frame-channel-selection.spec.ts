@@ -3,7 +3,6 @@ import type { Page } from "@playwright/test";
 import {
   installDelayedMockSse,
   sendMessage,
-  seedSession,
   waitForMockSseDone,
 } from "../fixtures/helpers";
 import {
@@ -76,7 +75,10 @@ const SSE_EVENTS = [
   frame(4, json({ type: "RUN_FINISHED" })),
 ];
 
-test("失焦但可见时改走 MessageChannel 宏任务，不再排 rAF", async ({ page }) => {
+test("失焦但可见时改走 MessageChannel 宏任务，不再排 rAF", async ({
+  page,
+  seed,
+}) => {
   // 「失焦但可见」怎么造：CDP 的 `Emulation.setFocusEmulationEnabled(false)` 在本机实测
   // **不改** `document.hasFocus()`（Playwright 1.66 自带 Chromium，两种取值都还是 true），
   // 所以直接覆盖这个谓词，并补派一个真实的 `blur` 事件 —— 让**事件驱动**的读者
@@ -90,7 +92,7 @@ test("失焦但可见时改走 MessageChannel 宏任务，不再排 rAF", async 
     window.dispatchEvent(new Event("blur"));
   });
 
-  await seedSession(page, SID);
+  await seed(SID);
   await expect(page.getByTestId(TESTID.chatTuiStreamView)).toBeVisible();
   expect(await page.evaluate(() => document.hasFocus())).toBe(false);
   expect(await page.evaluate(() => document.hidden)).toBe(false);
@@ -118,6 +120,7 @@ test("失焦但可见时改走 MessageChannel 宏任务，不再排 rAF", async 
 
 test("hidden 期间不画（挂起），visibilitychange 回来后补一次", async ({
   page,
+  seed,
 }) => {
   // `document.hidden` 没有 CDP 等价物 ⇒ 用 getter 覆盖。只骗应用代码，不影响浏览器自己的
   // 定时器（所以 mock SSE 在 hidden 期间照样送达）。**注意**：`visibility_resume` /
@@ -144,7 +147,7 @@ test("hidden 期间不画（挂起），visibilitychange 回来后补一次", as
     };
   });
 
-  await seedSession(page, SID);
+  await seed(SID);
   await expect(page.getByTestId(TESTID.chatTuiStreamView)).toBeVisible();
 
   const setHidden = (hidden: boolean) =>

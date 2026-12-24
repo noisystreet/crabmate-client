@@ -9,7 +9,7 @@
  *   cd e2e && no_proxy=127.0.0.1,localhost npx playwright test specs/mock-assistant-content-blank.spec.ts
  */
 import { test, expect } from "../fixtures/diagnostics";
-import { seedSession, sendMessage, waitForDomQuiet } from "../fixtures/helpers";
+import { sendMessage, waitForDomQuiet } from "../fixtures/helpers";
 import {
   assistantAnswerPhase,
   frameSeq,
@@ -80,6 +80,7 @@ type BlankGap = {
 
 test("live assistant body must not blank after commentary first paint", async ({
   page,
+  seed,
 }) => {
   const sseChunks = buildSse();
 
@@ -262,7 +263,7 @@ test("live assistant body must not blank after commentary first paint", async ({
     },
   );
 
-  await seedSession(page, `s_e2e_content_blank_${Date.now()}`);
+  await seed(`s_e2e_content_blank_${Date.now()}`);
   await expect(page.getByTestId(TESTID.chatTuiStreamView)).toBeVisible();
   await page.evaluate(() => {
     (

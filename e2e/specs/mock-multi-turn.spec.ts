@@ -11,16 +11,12 @@
  */
 
 import { test, expect } from "../fixtures/diagnostics";
-import {
-  installChatStreamRoute,
-  seedSession,
-  sendMessage,
-} from "../fixtures/helpers";
+import { installChatStreamRoute, sendMessage } from "../fixtures/helpers";
 import { assistantAnswerPhase, delta, frame, json } from "../fixtures/sse";
 import { TESTID } from "../fixtures/testids";
 
 test.describe("多轮对话回归", () => {
-  test("two_turns_both_answers_visible", async ({ page }) => {
+  test("two_turns_both_answers_visible", async ({ page, seed }) => {
     const turn1Answer =
       "项目结构包含 src 目录、Cargo.toml 配置文件和 README.md 文档。";
     const turn2Answer = "src 目录下有 main.rs 和 lib.rs 两个源文件。";
@@ -40,7 +36,7 @@ test.describe("多轮对话回归", () => {
     // 注册路由：第 1 轮 sse1，之后每轮 sse2（正文序列「不足则沿用最后一条」）
     await installChatStreamRoute(page, [sse1, sse2]);
 
-    await seedSession(page, "s_e2e_mock_multi");
+    await seed("s_e2e_mock_multi");
 
     // ── 第一轮 ──
     await sendMessage(page, "项目结构是怎样的");

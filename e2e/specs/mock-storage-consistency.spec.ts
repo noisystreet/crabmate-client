@@ -21,10 +21,9 @@ import { test, expect } from "../fixtures/diagnostics";
 import {
   apiUrl,
   homeUrlWithOptionalWebBearer,
-  seedSession,
-  sendMessage,
   installMockSse,
   openSessionInRail,
+  sendMessage,
 } from "../fixtures/helpers";
 import {
   assistantAnswerPhase,
@@ -68,7 +67,11 @@ function toolSse(
   ];
 }
 
-test("多轮助手正文不应合并为一条 stored_message", async ({ page, browser }) => {
+test("多轮助手正文不应合并为一条 stored_message", async ({
+  page,
+  browser,
+  seed,
+}) => {
   // ── 构造 mock SSE 事件序列 ──
   let seq = 1;
   const sseParts: string[] = [];
@@ -112,7 +115,7 @@ test("多轮助手正文不应合并为一条 stored_message", async ({ page, br
   // ── 执行流 ──
   await installMockSse(page, sse);
   const sid = "s_e2e_storage_consistency_" + Date.now();
-  await seedSession(page, sid);
+  await seed(sid);
   await sendMessage(page, "编写一个简单c++程序，使用cmake编译执行");
 
   // 等待流结束
