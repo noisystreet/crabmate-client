@@ -11,6 +11,8 @@ On release: move `[Unreleased]` entries into a new version section and tag (e.g.
 
 ## [Unreleased]
 
+- **E2E: the mobile shell spec runs on the `devices["Pixel 7"]` device profile.** (#776)
+
 - **E2E: hydrate specs seed the bucket before navigation, killing a session-table race.** (#776)
 
 - **E2E: a multi-tab spec pins the shared-but-scoped localStorage behaviour.** (#776)

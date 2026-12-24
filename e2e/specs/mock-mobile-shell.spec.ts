@@ -1,14 +1,17 @@
 /**
- * 移动端壳层回归：窄屏视口下导航抽屉、主列全宽与 data-narrow-viewport 标记。
+ * 移动端壳层回归：Pixel 7 设备档位（isMobile / hasTouch）下的导航抽屉、主列全宽与 data-narrow-viewport 标记。
  *
  * 运行：cd e2e && no_proxy=127.0.0.1,localhost npx playwright test specs/mock-mobile-shell.spec.ts
  */
 import { test, expect } from "../fixtures/diagnostics";
-import type { Page } from "@playwright/test";
-import {} from "../fixtures/helpers";
+import { devices, type Page } from "@playwright/test";
 import { TESTID } from "../fixtures/testids";
 
-const MOBILE_VIEWPORT = { width: 390, height: 844 };
+// 设备档位（而非只改 viewport 宽度）：`devices["Pixel 7"]` 一起来的是
+// isMobile / hasTouch / deviceScaleFactor / UA —— 真机上的触屏与移动视口语义才在。
+// **必须在文件顶层**：device 档位带 `defaultBrowserType`，Playwright 不允许在
+// `test.use(...)` 的 describe 组里设它（会报「forces a new worker」）。
+test.use({ ...devices["Pixel 7"] });
 
 /** 左缘右划打开会话抽屉（顶栏汉堡已移除）。 */
 async function openNavDrawerBySwipe(page: Page) {
@@ -24,8 +27,6 @@ async function openNavDrawerBySwipe(page: Page) {
 }
 
 test.describe("移动端壳层", () => {
-  test.use({ viewport: MOBILE_VIEWPORT });
-
   test("narrow viewport sets data-narrow-viewport and edge swipe opens nav drawer", async ({
     page,
     seed,
@@ -40,6 +41,22 @@ test.describe("移动端壳层", () => {
         ),
       )
       .toBe(true);
+
+    // 设备档位钉住**不是只改了宽度**：触屏点 / 粗指针 / 移动 UA 都来自
+    // `devices["Pixel 7"]`（有人把它换回 `test.use({ viewport })` 的话这三条会红）。
+    expect(
+      await page.evaluate(() => navigator.maxTouchPoints),
+      "hasTouch：真机有触屏",
+    ).toBeGreaterThan(0);
+    expect(
+      await page.evaluate(() => window.matchMedia("(pointer: coarse)").matches),
+      "hasTouch 的指针档位是 coarse",
+    ).toBe(true);
+    // 移动 UA 那一半也是档位给的（Pixel 7 的描述符写的是 Android UA）。
+    expect(
+      await page.evaluate(() => /Android/.test(navigator.userAgent)),
+      "设备档位给的 Android UA",
+    ).toBe(true);
 
     const navRail = page.locator(".nav-rail");
     await expect(navRail).not.toHaveClass(/nav-rail-mobile-open/);
@@ -127,8 +144,9 @@ test.describe("移动端壳层", () => {
     const box = await side.boundingBox();
     expect(box).toBeTruthy();
     if (box) {
-      expect(box.width).toBeLessThan(MOBILE_VIEWPORT.width * 0.95);
-      expect(box.x + box.width).toBeGreaterThan(MOBILE_VIEWPORT.width - 8);
+      // 宽度按**运行时**的视口算（设备档位换掉后不该再硬编码 390）。
+      expect(box.width).toBeLessThan(vp.width * 0.95);
+      expect(box.x + box.width).toBeGreaterThan(vp.width - 8);
     }
 
     await page.getByTestId(TESTID.sideColumnBackdrop).click();
