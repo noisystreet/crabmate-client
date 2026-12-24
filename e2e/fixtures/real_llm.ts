@@ -115,20 +115,16 @@ export type RealLlmSetupOptions = {
   thinkingMode?: string;
 };
 
-/** 为真实 LLM 测试设置会话：API key + LLM 配置 + prefs + 空会话。
+/**
+ * `setupRealLLMSession*` 的**公共体**（issue #776：原先两份 ~90 行逐字相同的拷贝）。
  *
- * 流程：
- *   1. 经 addInitScript 注入 `__CRABMATE_E2E_CLIENT_LLM_KEY`（浏览器无钥匙串时的测试钩子）
- *   2. 导航至首页并等待输入框就绪
- *   3. 设置 LLM 覆盖配置（api_base、model 等）
- *   4. 设置用户偏好
- *   5. 创建空会话
- *   6. 重载页面等待 UI 就绪（init script 仍生效）
+ * `apiKey: null` = 「不注册 `__CRABMATE_E2E_CLIENT_LLM_KEY` 的 init script」—— 明文 key
+ * 缺失、由壳钥匙串接管的那条路；其余步骤完全一致，所以只该有一份。
  */
-export async function setupRealLLMSession(
+async function runRealLlmSetup(
   page: Page,
   sid: string,
-  apiKey: string,
+  apiKey: string | null,
   llmConfig?: RealLlmSetupOptions,
 ) {
   const cfg = {
@@ -138,11 +134,13 @@ export async function setupRealLLMSession(
     thinkingMode: llmConfig?.thinkingMode ?? "off",
   };
 
-  await page.addInitScript((key: string) => {
-    (
-      window as unknown as { __CRABMATE_E2E_CLIENT_LLM_KEY?: string }
-    ).__CRABMATE_E2E_CLIENT_LLM_KEY = key.trim();
-  }, apiKey);
+  if (apiKey !== null) {
+    await page.addInitScript((key: string) => {
+      (
+        window as unknown as { __CRABMATE_E2E_CLIENT_LLM_KEY?: string }
+      ).__CRABMATE_E2E_CLIENT_LLM_KEY = key.trim();
+    }, apiKey);
+  }
 
   // 思考模式为本机两态（on/off），存 webview localStorage；服务端 llm-overrides 不再存储。
   await page.addInitScript((mode: string) => {
@@ -160,10 +158,10 @@ export async function setupRealLLMSession(
   // 同 `seedSession`：等 `domcontentloaded` + composer，不用 `networkidle`（理由见那里）。
   await page.goto(homeUrlWithOptionalWebBearer("/"), {
     waitUntil: "domcontentloaded",
-    timeout: 20000,
+    timeout: 20_000,
   });
   await page.waitForSelector(`[data-testid="${TESTID.chatComposerInput}"]`, {
-    timeout: 15000,
+    timeout: 15_000,
   });
 
   // 设置 LLM 覆盖配置
@@ -229,14 +227,35 @@ export async function setupRealLLMSession(
   );
 
   // 重载等待 UI（Bearer 已在首屏 hash 交接后写入本页存储）
-  await page.reload({ waitUntil: "networkidle", timeout: 20000 });
+  await page.reload({ waitUntil: "networkidle", timeout: 20_000 });
   await page.waitForSelector(`[data-testid="${TESTID.chatComposerInput}"]`, {
-    timeout: 15000,
+    timeout: 15_000,
   });
 }
 
 /**
- * 优先明文 `API_KEY`；否则依赖页面已注入的 E2E 密钥钩子（无则后续 ensure 会 skip）。
+ * 为真实 LLM 测试设置会话：API key + LLM 配置 + prefs + 空会话。
+ *
+ * 流程：
+ *   1. 经 addInitScript 注入 `__CRABMATE_E2E_CLIENT_LLM_KEY`（浏览器无钥匙串时的测试钩子）
+ *   2. 导航至首页并等待输入框就绪
+ *   3. 设置 LLM 覆盖配置（api_base、model 等）
+ *   4. 设置用户偏好
+ *   5. 创建空会话
+ *   6. 重载页面等待 UI 就绪（init script 仍生效）
+ */
+export async function setupRealLLMSession(
+  page: Page,
+  sid: string,
+  apiKey: string,
+  llmConfig?: RealLlmSetupOptions,
+) {
+  await runRealLlmSetup(page, sid, apiKey, llmConfig);
+}
+
+/**
+ * 优先明文 `API_KEY`；否则依赖页面已注入的 E2E 密钥钩子（无则后续 ensure 会 skip）——
+ * 那条路**不**注册 LLM key 的 init script（`apiKey: null`）。
  */
 export async function setupRealLLMSessionPreferringKeyring(
   page: Page,
@@ -245,103 +264,7 @@ export async function setupRealLLMSessionPreferringKeyring(
   llmConfig?: RealLlmSetupOptions,
 ) {
   const key = (apiKey ?? resolveOptionalApiKeyFromEnvOrToml()).trim();
-  if (key) {
-    await setupRealLLMSession(page, sid, key, llmConfig);
-    return;
-  }
-
-  const cfg = {
-    apiBase: llmConfig?.apiBase ?? "https://api.deepseek.com",
-    model: llmConfig?.model ?? "deepseek-v4-flash",
-    contextTokens: llmConfig?.contextTokens ?? "1000000",
-    thinkingMode: llmConfig?.thinkingMode ?? "off",
-  };
-
-  // 思考模式为本机两态（on/off），存 webview localStorage；服务端 llm-overrides 不再存储。
-  await page.addInitScript((mode: string) => {
-    try {
-      localStorage.setItem(
-        "crabmate-llm-thinking-mode",
-        mode.trim() === "on" ? "on" : "off",
-      );
-    } catch {
-      /* ignore */
-    }
-  }, cfg.thinkingMode);
-
-  await applyWebApiBearerHeaders(page);
-  // 同 `seedSession`：等 `domcontentloaded` + composer，不用 `networkidle`（理由见那里）。
-  await page.goto(homeUrlWithOptionalWebBearer("/"), {
-    waitUntil: "domcontentloaded",
-    timeout: 20_000,
-  });
-  await page.waitForSelector(`[data-testid="${TESTID.chatComposerInput}"]`, {
-    timeout: 15_000,
-  });
-
-  await page.evaluate(
-    ({ url, c }: { url: string; c: typeof cfg }) =>
-      fetch(url, {
-        method: "PUT",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          client_llm: {
-            api_base: c.apiBase,
-            model: c.model,
-            llm_context_tokens: c.contextTokens,
-            llm_thinking_mode: c.thinkingMode,
-          },
-        }),
-      }),
-    { url: apiUrl("/user-data/llm-overrides"), c: cfg },
-  );
-
-  await page.evaluate(
-    (url: string) =>
-      fetch(url, {
-        method: "PUT",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          locale: "zh",
-          theme: "crabmate-light",
-          side_panel_view: "hidden",
-          side_width: 280,
-          editor_layout_mode: false,
-          status_bar_visible: true,
-        }),
-      }).catch(() => {}),
-    apiUrl("/user-data/prefs"),
-  );
-
-  await page.evaluate(
-    ({ url, s }: { url: string; s: string }) => {
-      const body = JSON.stringify({
-        sessions: [
-          {
-            id: s,
-            title: "e2e-real-llm",
-            draft: "",
-            messages: [],
-            updated_at: Date.now(),
-            pinned: false,
-            starred: false,
-          },
-        ],
-        active_session_id: s,
-      });
-      return fetch(url, {
-        method: "PUT",
-        headers: { "Content-Type": "application/json" },
-        body,
-      }).catch(() => {});
-    },
-    { url: apiUrl("/user-data/workspaces/current/sessions"), s: sid },
-  );
-
-  await page.reload({ waitUntil: "networkidle", timeout: 20_000 });
-  await page.waitForSelector(`[data-testid="${TESTID.chatComposerInput}"]`, {
-    timeout: 15_000,
-  });
+  await runRealLlmSetup(page, sid, key || null, llmConfig);
 }
 
 /** 等待就绪；若弹出审批对话框则点「始终允许」。 */

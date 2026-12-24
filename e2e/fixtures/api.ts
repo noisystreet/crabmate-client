@@ -6,7 +6,7 @@
  * 那个改真实响应的个别字段（`route.fetch`），这里只算 URL 与头。spec 侧照旧从
  * `../fixtures/helpers`（barrel）导入，import 不用改。
  */
-import type { Page } from "@playwright/test";
+import type { BrowserContext, Page } from "@playwright/test";
 import * as fs from "fs";
 import * as path from "path";
 
@@ -78,8 +78,13 @@ export function homeUrlWithOptionalWebBearer(pathname = "/"): string {
 /**
  * 为 Playwright 页内 `fetch`（含 `page.evaluate`）注入 Authorization。
  * 仅 localStorage/hash 不够：裸 fetch 不走前端 `api` 封装。
+ *
+ * 也接受 `BrowserContext`（#776：多标签用例用 `context.newPage()` 开的第二页），
+ * 那样**之后**新开的页也带这个头 —— 只挂 `Page` 的话第二页是裸的。
  */
-export async function applyWebApiBearerHeaders(page: Page): Promise<void> {
+export async function applyWebApiBearerHeaders(
+  page: Page | BrowserContext,
+): Promise<void> {
   const bearer = resolveWebApiBearerToken();
   if (!bearer) return;
   await page.setExtraHTTPHeaders({
