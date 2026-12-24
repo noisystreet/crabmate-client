@@ -28,7 +28,7 @@ import {
   assertNeedlesExactlyOncePreHydrate,
   sampleCommentaryStepsDuringStream,
 } from "../fixtures/session_assertions";
-import { seedSession, sendMessage } from "../fixtures/helpers";
+import { sendMessage } from "../fixtures/helpers";
 import {
   assistantAnswerPhase,
   frameAt,
@@ -242,6 +242,7 @@ function buildExportLikeSse(): string[] {
 
 test("export-shaped multi-step commentaries must each appear exactly once", async ({
   page,
+  seed,
 }) => {
   const chunks = buildExportLikeSse();
   const sid = `s_e2e_mid_process_dup_${Date.now()}`;
@@ -297,7 +298,7 @@ test("export-shaped multi-step commentaries must each appear exactly once", asyn
     { events: chunks, delayMs: STREAM_DELAY_MS, conversationId: CONV_ID },
   );
 
-  await seedSession(page, sid);
+  await seed(sid);
   await sendMessage(page, "编写一个简单c++程序，使用cmake编译执行");
 
   const transcript = page.getByTestId(TESTID.chatTuiTranscript);

@@ -17,7 +17,7 @@
  */
 import { test, expect } from "../fixtures/diagnostics";
 import type { Page } from "@playwright/test";
-import { seedSession } from "../fixtures/helpers";
+import {} from "../fixtures/helpers";
 import { TESTID } from "../fixtures/testids";
 
 /** 编辑器 pane（`chat/column.rs` 的 `data-testid`）。 */
@@ -50,10 +50,11 @@ async function editorPaneProbe(page: Page): Promise<string | undefined> {
 test.describe("编辑器视图切换", () => {
   test("view chip swaps only the chat body and keeps both layers mounted", async ({
     page,
+    seed,
   }) => {
     const sid = `s_e2e_editor_slot_${Date.now()}`;
     // 状态栈要可见：右列默认收起（`hidden`）时 `view` chip 不渲染。
-    await seedSession(page, sid, { sidePanelView: "workspace" });
+    await seed(sid, { sidePanelView: "workspace" });
 
     const editorPane = page.locator(EDITOR_PANE);
     const transcript = page.locator(TRANSCRIPT_PANE);

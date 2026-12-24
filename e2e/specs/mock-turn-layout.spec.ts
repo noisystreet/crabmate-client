@@ -10,10 +10,9 @@
 import { test, expect } from "../fixtures/diagnostics";
 import type { Page } from "@playwright/test";
 import {
-  seedSession,
+  installMockSse,
   openSessionInRail,
   sendMessage,
-  installMockSse,
 } from "../fixtures/helpers";
 import { assistantAnswerPhase, delta, frame, json } from "../fixtures/sse";
 import { TESTID } from "../fixtures/testids";
@@ -44,8 +43,8 @@ function atBottom(page: Page) {
 // 注：原 `victauri_turn_layout` 的另一例「多工具 + commentary 交错」未迁 —— 它在
 // 原处也是红的（#152 记录的 victauri_turn_layout 0/2），且需要按 V2 的
 // `turn_segment_start` 时序重写才能稳定复现，列为待重写项。
-test("无工具问答在流结束后终答可见并保持贴底", async ({ page }) => {
-  await seedSession(page, "s_e2e_no_tool_final");
+test("无工具问答在流结束后终答可见并保持贴底", async ({ page, seed }) => {
+  await seed("s_e2e_no_tool_final");
 
   await installMockSse(
     page,

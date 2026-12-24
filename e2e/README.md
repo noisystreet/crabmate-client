@@ -77,6 +77,7 @@ e2e/
 ├── .gitignore
 ├── fixtures/
 │   ├── diagnostics.ts     — 扩展 test：失败时附 console / pageerror（spec 的 test 从这里导）
+│   ├── app_fixtures.ts    — 应用级 fixture：`seed(sid, opts?)` + 自动 Web API bearer（diagnostics 在它之上 extend）
 │   ├── helpers.ts         — 公共辅助的**入口 barrel**（只 `export *`；spec 照旧只认它）
 │   ├── api.ts             — serve API 基址 / Web Bearer / `#…` 交接 URL（handoff 键读 golden）
 │   ├── session.ts         — seedSession / openSessionInRail / sendMessage
@@ -100,7 +101,11 @@ e2e/
 1. 在 `specs/` 下创建 `*.spec.ts`
 2. 引入 `fixtures/helpers.ts` 中的辅助函数（它是 **barrel**：实际按域拆在 `api.ts` /
    `session.ts` / `sse_mock.ts` / `wait.ts` / `real_llm.ts`。新 helper 落对应域的模块，
-   并在 `helpers.ts` 补一行 `export *` —— 别把 barrel 养回几百行的杂物间）
+   并在 `helpers.ts` 补一行 `export *` —— 别把 barrel 养回几百行的杂物间）。
+   **seed 走 fixture**：测试回调解构 `async ({ page, seed })`，正文 `await seed(SID)`
+   （= `seedSession(page, sid, opts)`，`page` 由 fixture 绑定；模块级辅助函数仍调
+   `seedSession(page, …)`）。`page` 的 Web API bearer 头由 `app_fixtures.ts` 的自动 fixture 加，
+   不用自己调 `applyWebApiBearerHeaders`
 3. `test` / `expect` 从 `../fixtures/diagnostics` 导入（失败取证 fixture 挂在那个 `test` 上；
    从 `@playwright/test` 导 `test` 会静默丢 console，门禁 `check-e2e-diagnostics-import` 会拦）。
    `type Page` / `Route` 这类类型导入照旧从 `@playwright/test` 取
@@ -121,7 +126,7 @@ e2e/
 
 ```typescript
 // 创建空会话并加载页面
-await seedSession(page, 's_e2e_my_test');
+await seed('s_e2e_my_test');   // 测试回调解构 { page, seed }；seed = seedSession(page, …)
 
 // 发送消息
 await sendMessage(page, '你好');

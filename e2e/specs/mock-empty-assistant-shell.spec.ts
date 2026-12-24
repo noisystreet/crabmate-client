@@ -14,7 +14,7 @@
  *   cd e2e && no_proxy=127.0.0.1,localhost npx playwright test specs/mock-empty-assistant-shell.spec.ts
  */
 import { test, expect } from "../fixtures/diagnostics";
-import { seedSession, sendMessage } from "../fixtures/helpers";
+import { sendMessage } from "../fixtures/helpers";
 import {
   assistantAnswerPhase,
   frameSeq,
@@ -230,8 +230,8 @@ async function collectHits(
 }
 
 test.describe("empty assistant shell before content", () => {
-  test("发送后至首段正文前，不得出现空助手 TUI 卡", async ({ page }) => {
-    await seedSession(page, `s_empty_shell_pre_${Date.now()}`);
+  test("发送后至首段正文前，不得出现空助手 TUI 卡", async ({ page, seed }) => {
+    await seed(`s_empty_shell_pre_${Date.now()}`);
     await installDelayedSseWithInitialGap(page, buildPreContentGapSse(), {
       delayMs: STREAM_DELAY_MS,
       initialGapMs: PRE_CONTENT_GAP_MS,
@@ -258,8 +258,11 @@ test.describe("empty assistant shell before content", () => {
     ).toEqual([]);
   });
 
-  test("工具结果后至下一轮正文前，不得出现空助手 TUI 卡", async ({ page }) => {
-    await seedSession(page, `s_empty_shell_post_${Date.now()}`);
+  test("工具结果后至下一轮正文前，不得出现空助手 TUI 卡", async ({
+    page,
+    seed,
+  }) => {
+    await seed(`s_empty_shell_post_${Date.now()}`);
     await installDelayedSseWithInitialGap(page, buildPostToolGapSse(), {
       delayMs: STREAM_DELAY_MS,
       initialGapMs: 50,

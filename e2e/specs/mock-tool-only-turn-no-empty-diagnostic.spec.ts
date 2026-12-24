@@ -25,7 +25,7 @@
  *   ./scripts/e2e-playwright.sh specs/mock-tool-only-turn-no-empty-diagnostic.spec.ts
  */
 import { test, expect } from "../fixtures/diagnostics";
-import { installMockSse, seedSession, sendMessage } from "../fixtures/helpers";
+import { installMockSse, sendMessage } from "../fixtures/helpers";
 import {
   assistantAnswerPhase,
   frameSeq,
@@ -77,9 +77,12 @@ function buildToolOnlyTurnSse(): string {
 }
 
 test.describe("tool-only turn must not fill empty-reply diagnostic", () => {
-  test("工具后无终答时只展示工具卡，不补「无回复」诊断", async ({ page }) => {
+  test("工具后无终答时只展示工具卡，不补「无回复」诊断", async ({
+    page,
+    seed,
+  }) => {
     await installMockSse(page, buildToolOnlyTurnSse(), CONV_ID);
-    await seedSession(page, `s_e2e_tool_only_${Date.now()}`);
+    await seed(`s_e2e_tool_only_${Date.now()}`);
     await sendMessage(page, "看一下工作区");
 
     await expect(

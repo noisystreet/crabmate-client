@@ -13,6 +13,22 @@ import {
 } from "./api";
 import { TESTID } from "./testids";
 
+/** `seedSession` 的选项（issue #776 P1：`test.extend` fixture 也要用它）。 */
+export type SeedSessionOptions = {
+  sidePanelView?: string;
+  session?: Record<string, unknown>;
+  /** 完整会话列表（多会话用例）；提供时忽略 `session`，且 `sid` 应在其中。 */
+  sessions?: Record<string, unknown>[];
+  /** 主题（默认 `crabmate-light`）。 */
+  theme?: string;
+  /** 右列宽度 px（默认 280）。 */
+  sideWidth?: number;
+  /** 写入 `show_turn_context_inject`（聊天主列是否展示逐轮注入 / 压缩旁注卡）。
+   *
+   * **opt-in**：不传就不写这个键，落回 serve 侧的默认 `false`。原因见 prefs 构造处的注释。 */
+  showTurnContextInject?: boolean;
+};
+
 /** 设置 prefs、session，再导航一次等待输入框就绪（避免 SPA 防抖 PUT 盖住 seed）。
  *
  * `opts.sidePanelView` 覆盖 `side_panel_view`（默认 `"hidden"`，即右列收起；
@@ -25,20 +41,7 @@ import { TESTID } from "./testids";
 export async function seedSession(
   page: Page,
   sid: string,
-  opts: {
-    sidePanelView?: string;
-    session?: Record<string, unknown>;
-    /** 完整会话列表（多会话用例）；提供时忽略 `session`，且 `sid` 应在其中。 */
-    sessions?: Record<string, unknown>[];
-    /** 主题（默认 `crabmate-light`）。 */
-    theme?: string;
-    /** 右列宽度 px（默认 280）。 */
-    sideWidth?: number;
-    /** 写入 `show_turn_context_inject`（聊天主列是否展示逐轮注入 / 压缩旁注卡）。
-     *
-     * **opt-in**：不传就不写这个键，落回 serve 侧的默认 `false`。原因见 prefs 构造处的注释。 */
-    showTurnContextInject?: boolean;
-  } = {},
+  opts: SeedSessionOptions = {},
 ) {
   await applyWebApiBearerHeaders(page);
 

@@ -19,7 +19,7 @@
  */
 import { test, expect } from "../fixtures/diagnostics";
 import type { Page } from "@playwright/test";
-import { apiUrl, openSessionInRail, seedSession } from "../fixtures/helpers";
+import { apiUrl, openSessionInRail } from "../fixtures/helpers";
 import { fetchPersistedSession } from "../fixtures/session_assertions";
 import { TESTID } from "../fixtures/testids";
 
@@ -130,10 +130,10 @@ async function persistedIds(page: Page, sid: string): Promise<string[]> {
 }
 
 test.describe("水合按 layout 升级 v2 投影（#545）", () => {
-  test("刷新两次：id 序列与工具卡数量不变", async ({ page }) => {
+  test("刷新两次：id 序列与工具卡数量不变", async ({ page, seed }) => {
     const sid = `s_e2e_layout_v2_${Date.now()}`;
     const conversationId = `conv-layout-v2-${Date.now()}`;
-    await seedSession(page, sid);
+    await seed(sid);
     await installLayoutHistoryRoute(page, conversationId, 3);
     await seedEmptyBoundSession(page, sid, conversationId);
 

@@ -16,7 +16,7 @@
  */
 import { test, expect } from "../fixtures/diagnostics";
 import type { Page } from "@playwright/test";
-import { openSessionInRail, seedSession } from "../fixtures/helpers";
+import { openSessionInRail } from "../fixtures/helpers";
 import { TESTID } from "../fixtures/testids";
 
 /** 与 `crabmate-tool-card` 的 `DIFF_COLLAPSE_MAX_LINES` 对齐（40）。 */
@@ -84,9 +84,10 @@ async function expandToolDetail(page: Page) {
 
 test("工具卡 diff：逐行着色 + 超出 40 行进原生 details 且默认折叠", async ({
   page,
+  seed,
 }) => {
   const sid = `s_e2e_tool_diff_${Date.now()}`;
-  await seedSession(page, sid, { session: { messages: seededMessages() } });
+  await seed(sid, { session: { messages: seededMessages() } });
   await openSessionInRail(page, sid);
 
   const process = page.getByTestId(TESTID.chatTuiToolProcess).first();

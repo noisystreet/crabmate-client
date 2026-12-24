@@ -17,7 +17,7 @@
  *   ./scripts/e2e-playwright.sh specs/mock-thinking-bubble-drift.spec.ts
  */
 import { test, expect } from "../fixtures/diagnostics";
-import { seedSession, sendMessage } from "../fixtures/helpers";
+import { sendMessage } from "../fixtures/helpers";
 import {
   assistantAnswerPhase,
   frameSeq,
@@ -217,12 +217,13 @@ async function readDriftSamples(
 
 test("pre-tool thinking bubble must not drift below the tool call", async ({
   page,
+  seed,
 }) => {
   const chunks = buildReasoningThenToolSse();
   const sid = `s_e2e_thinking_drift_${Date.now()}`;
 
   await installDelayedSse(page, chunks, CONV_ID);
-  await seedSession(page, sid);
+  await seed(sid);
   await installDriftSampler(page, TOOL_SUMMARY);
   await sendMessage(page, "你有哪些技能");
 

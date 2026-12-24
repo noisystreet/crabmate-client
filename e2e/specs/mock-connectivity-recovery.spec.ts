@@ -12,7 +12,7 @@
 
 import { test, expect } from "../fixtures/diagnostics";
 import type { Page } from "@playwright/test";
-import { seedSession, waitForDomQuiet } from "../fixtures/helpers";
+import { waitForDomQuiet } from "../fixtures/helpers";
 import { TESTID } from "../fixtures/testids";
 
 /** 底栏 `/status` 失败时的重试按钮（`status_bar::StatusFetchErrorPanel`）。 */
@@ -61,9 +61,9 @@ async function fireOnlineBurst(page: Page, times: number) {
   }, times);
 }
 
-test("online 恢复后自动重试 /status 并收起错误面板", async ({ page }) => {
+test("online 恢复后自动重试 /status 并收起错误面板", async ({ page, seed }) => {
   const gate = await installStatusGate(page);
-  await seedSession(page, "s_e2e_conn_recover");
+  await seed("s_e2e_conn_recover");
 
   // 首屏失败：重试入口可见（这条也保证手动路径没被削弱）。
   await expect(page.locator(RETRY)).toBeVisible();
@@ -77,10 +77,10 @@ test("online 恢复后自动重试 /status 并收起错误面板", async ({ page
   expect(gate.calls).toBeGreaterThan(before);
 });
 
-test("多个恢复事件不会并发发起重复请求", async ({ page }) => {
+test("多个恢复事件不会并发发起重复请求", async ({ page, seed }) => {
   // 一直失败：这样每次事件都还有「可补」的目标，冷却才是唯一的约束。
   const gate = await installStatusGate(page);
-  await seedSession(page, "s_e2e_conn_dedupe");
+  await seed("s_e2e_conn_dedupe");
   await expect(page.locator(RETRY)).toBeVisible();
 
   const before = gate.calls;
@@ -105,13 +105,13 @@ test("多个恢复事件不会并发发起重复请求", async ({ page }) => {
   expect(gate.calls - before, "5 个抖动事件只该放行一次恢复").toBe(1);
 });
 
-test("冷却窗内后续事件不再放行恢复（#815）", async ({ page }) => {
+test("冷却窗内后续事件不再放行恢复（#815）", async ({ page, seed }) => {
   // 冷却闸读 `Date.now()`。把日期**冻住** ⇒ 1.5s 冷却窗永不过期，断言才是确定的
   // （`setFixedTime` 只假 Date，定时器照常跑，页面渲染不受影响）。
   await page.clock.setFixedTime(new Date("2026-12-20T00:00:00Z"));
 
   const gate = await installStatusGate(page);
-  await seedSession(page, "s_e2e_conn_cooldown");
+  await seed("s_e2e_conn_cooldown");
   await expect(page.locator(RETRY)).toBeVisible();
 
   const before = gate.calls;
@@ -142,9 +142,9 @@ test("冷却窗内后续事件不再放行恢复（#815）", async ({ page }) =>
   ).toBe(2);
 });
 
-test("手动重试入口仍然有效", async ({ page }) => {
+test("手动重试入口仍然有效", async ({ page, seed }) => {
   const gate = await installStatusGate(page);
-  await seedSession(page, "s_e2e_conn_manual");
+  await seed("s_e2e_conn_manual");
   await expect(page.locator(RETRY)).toBeVisible();
 
   gate.failing = false;

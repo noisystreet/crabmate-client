@@ -13,7 +13,6 @@ import { Page } from "@playwright/test";
 import {
   apiUrl,
   installChatStreamRoute,
-  seedSession,
   sendMessage,
 } from "../fixtures/helpers";
 import {
@@ -195,6 +194,7 @@ function assistantSectionsWithText(page: Page, text: string) {
 
 test("pre-tool commentary must persist exactly once after ready", async ({
   page,
+  seed,
 }) => {
   const sseChunks = toolTurnSse(
     "1",
@@ -204,7 +204,7 @@ test("pre-tool commentary must persist exactly once after ready", async ({
   );
   const sid = `s_e2e_commentary_dedupe_${Date.now()}`;
   await installDelayedStream(page, sseChunks, "e2e-commentary-no-duplicate");
-  await seedSession(page, sid);
+  await seed(sid);
   await sendMessage(page, "继续完善前先看待办");
 
   const transcript = page.getByTestId(TESTID.chatTuiTranscript);
@@ -237,13 +237,14 @@ test("pre-tool commentary must persist exactly once after ready", async ({
 
 test("second-turn commentary must not vanish when prior commentary exists", async ({
   page,
+  seed,
 }) => {
   const sid = `s_e2e_commentary_multiturn_${Date.now()}`;
   await installSequentialStreams(page, [
     toolTurnSse("1", PRIOR_COMMENTARY, PRIOR_ANSWER, "t-read-prior"),
     toolTurnSse("2", SECOND_COMMENTARY, SECOND_ANSWER, "t-read-second"),
   ]);
-  await seedSession(page, sid);
+  await seed(sid);
 
   await sendMessage(page, "先看 README");
   await expect(page.getByTestId(TESTID.statusBar)).toContainText("就绪", {

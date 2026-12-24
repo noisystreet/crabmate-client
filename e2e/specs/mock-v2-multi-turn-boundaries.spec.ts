@@ -4,7 +4,6 @@ import {
   apiUrl,
   installChatStreamRoute,
   openSessionInRail,
-  seedSession,
   sendMessage,
 } from "../fixtures/helpers";
 import {
@@ -109,7 +108,10 @@ async function waitForAnswer(page: Page, answer: string) {
 }
 
 test.describe("v2 多回合边界", () => {
-  test("不同回合复用 tool_call_id 时 commentary 行仍独立", async ({ page }) => {
+  test("不同回合复用 tool_call_id 时 commentary 行仍独立", async ({
+    page,
+    seed,
+  }) => {
     const firstCommentary = "第一轮准备读取 alpha。";
     const secondCommentary = "第二轮准备读取 beta。";
     const firstAnswer = "第一轮读取完成。";
@@ -119,7 +121,7 @@ test.describe("v2 多回合边界", () => {
       toolTurnSse("tc-reused", secondCommentary, secondAnswer),
     ]);
     const sid = `s_e2e_reused_tool_id_${Date.now()}`;
-    await seedSession(page, sid);
+    await seed(sid);
 
     await sendMessage(page, "读取 alpha");
     await waitForAnswer(page, firstAnswer);
@@ -153,11 +155,12 @@ test.describe("v2 多回合边界", () => {
 
   test("较新服务端 revision 的新增回合不会被本地 v2 投影遮蔽", async ({
     page,
+    seed,
   }) => {
     const sid = `s_e2e_newer_revision_${Date.now()}`;
     const conversationId = `conv-newer-${Date.now()}`;
     const serverOnlyAnswer = "这是另一浏览器新增的服务端回答。";
-    await seedSession(page, sid);
+    await seed(sid);
     await page.route("**/conversation/messages?**", (route) =>
       route.fulfill({
         status: 200,
@@ -243,7 +246,10 @@ test.describe("v2 多回合边界", () => {
       .toEqual({ revision: 2, hasServerAnswer: true });
   });
 
-  test("工具回合后的无工具终答不会被旧 commentary 清理", async ({ page }) => {
+  test("工具回合后的无工具终答不会被旧 commentary 清理", async ({
+    page,
+    seed,
+  }) => {
     const commentary = "第一轮先读取配置。";
     const firstAnswer = "配置读取完成。";
     const secondAnswer = "第二轮直接回答且不调用工具。";
@@ -252,7 +258,7 @@ test.describe("v2 多回合边界", () => {
       answerOnlySse(secondAnswer),
     ]);
     const sid = `s_e2e_tool_then_answer_${Date.now()}`;
-    await seedSession(page, sid);
+    await seed(sid);
 
     await sendMessage(page, "读取配置");
     await waitForAnswer(page, firstAnswer);

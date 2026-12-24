@@ -3,7 +3,7 @@
  * （旧版依赖 chat-message-row；默认主列已是 chat-tui-transcript。）
  */
 import { test, expect } from "../fixtures/diagnostics";
-import { seedSession, sendMessage } from "../fixtures/helpers";
+import { sendMessage } from "../fixtures/helpers";
 import {
   assistantAnswerPhase,
   delta,
@@ -76,6 +76,7 @@ type ReadyBubbleMonitor = {
 
 test("ready TUI turns remain immutable and visible while streaming", async ({
   page,
+  seed,
 }) => {
   await page.addInitScript(
     ({ chunks, delayMs }) => {
@@ -135,7 +136,7 @@ test("ready TUI turns remain immutable and visible while streaming", async ({
     { chunks: SSE_CHUNKS, delayMs: STREAM_CHUNK_DELAY_MS },
   );
 
-  await seedSession(page, `s_e2e_ready_bubble_${Date.now()}`);
+  await seed(`s_e2e_ready_bubble_${Date.now()}`);
   await expect(page.getByTestId(TESTID.chatTuiStreamView)).toBeVisible();
   await sendMessage(page, "检查已完成气泡在流式生成期间保持稳定");
 

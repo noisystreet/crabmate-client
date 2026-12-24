@@ -14,11 +14,7 @@
  */
 import { test, expect } from "../fixtures/diagnostics";
 import type { Page } from "@playwright/test";
-import {
-  installDelayedMockSse,
-  seedSession,
-  sendMessage,
-} from "../fixtures/helpers";
+import { installDelayedMockSse, sendMessage } from "../fixtures/helpers";
 import {
   assistantAnswerPhase,
   frame,
@@ -181,11 +177,12 @@ for (const scenario of [
 ]) {
   test(`${scenario.name}：同一段思考不得同时画在两条气泡上`, async ({
     page,
+    seed,
   }) => {
     const sid = `s_e2e_think_dup_${Date.now()}`;
     // 顺序要紧：`seedSession` 里有 `goto`，而 `installDelayedMockSse` 是 `page.evaluate`
     // 打补丁（打在「当前文档」上）—— 先装再 goto 的话补丁就没了。
-    await seedSession(page, sid);
+    await seed(sid);
     await installDelayedMockSse(page, scenario.sse(), STREAM_DELAY_MS);
     await installDupSampler(page, scenario.needles);
     await sendMessage(page, "你有哪些技能");

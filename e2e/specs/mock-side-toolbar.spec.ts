@@ -7,7 +7,7 @@
 
 import { test, expect } from "../fixtures/diagnostics";
 import type { Page } from "@playwright/test";
-import { seedSession } from "../fixtures/helpers";
+import {} from "../fixtures/helpers";
 import { TESTID } from "../fixtures/testids";
 
 const GITHUB_URL = "https://github.com/octocat/Hello-World";
@@ -34,9 +34,9 @@ async function stubGithubRoutes(page: Page) {
   );
 }
 
-test("侧栏收起时浮动工具栏可见且不被 rail 列挡住", async ({ page }) => {
+test("侧栏收起时浮动工具栏可见且不被 rail 列挡住", async ({ page, seed }) => {
   await stubGithubRoutes(page);
-  await seedSession(page, "s_e2e_side_tb");
+  await seed("s_e2e_side_tb");
 
   // 收起态下工具栏以浮动条渲染，仍在页面上
   await expect(page.getByTestId(TESTID.sideShellToolbar)).toBeVisible();
@@ -49,9 +49,9 @@ test("侧栏收起时浮动工具栏可见且不被 rail 列挡住", async ({ pa
   expect(pointerEvents).not.toBe("none");
 });
 
-test("设置按钮打开设置页", async ({ page }) => {
+test("设置按钮打开设置页", async ({ page, seed }) => {
   await stubGithubRoutes(page);
-  await seedSession(page, "s_e2e_side_tb_settings");
+  await seed("s_e2e_side_tb_settings");
 
   await page.getByTestId(TESTID.settingsOpen).click();
 
@@ -62,18 +62,21 @@ test("设置按钮打开设置页", async ({ page }) => {
   ).toBeVisible();
 });
 
-test("视图按钮展开视图菜单", async ({ page }) => {
+test("视图按钮展开视图菜单", async ({ page, seed }) => {
   await stubGithubRoutes(page);
-  await seedSession(page, "s_e2e_side_tb_view");
+  await seed("s_e2e_side_tb_view");
 
   await page.getByTestId(TESTID.sideViewTrigger).click();
 
   await expect(page.locator(".toolbar-view-menu")).toBeVisible();
 });
 
-test("GitHub 仓库按钮走系统浏览器路径，不打开嵌入页", async ({ page }) => {
+test("GitHub 仓库按钮走系统浏览器路径，不打开嵌入页", async ({
+  page,
+  seed,
+}) => {
   await stubGithubRoutes(page);
-  await seedSession(page, "s_e2e_side_tb_github");
+  await seed("s_e2e_side_tb_github");
 
   const repoBtn = page.getByTestId(TESTID.sideToolbarGithubRepo);
   // 等 URL 到位后按钮才可点

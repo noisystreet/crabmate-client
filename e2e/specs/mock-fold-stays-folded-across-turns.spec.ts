@@ -22,7 +22,6 @@ import { test, expect } from "../fixtures/diagnostics";
 import {
   installDelayedMockSse,
   openSessionInRail,
-  seedSession,
   sendMessage,
 } from "../fixtures/helpers";
 import {
@@ -92,8 +91,9 @@ const NEXT_TURN_EVENTS = [
 
 test("折叠过的过程段在发新一轮（带工具调用）期间不得自己展开", async ({
   page,
+  seed,
 }) => {
-  await seedSession(page, SID, {
+  await seed(SID, {
     session: {
       messages: [
         {

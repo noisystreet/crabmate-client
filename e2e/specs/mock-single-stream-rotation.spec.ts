@@ -13,7 +13,7 @@
  */
 
 import { test, expect } from "../fixtures/diagnostics";
-import { seedSession, sendMessage, installMockSse } from "../fixtures/helpers";
+import { installMockSse, sendMessage } from "../fixtures/helpers";
 import {
   assistantAnswerPhase,
   delta,
@@ -26,7 +26,7 @@ import { TESTID } from "../fixtures/testids";
 const TURN1_TEXT = "第一轮：分析项目结构。";
 const TURN2_TEXT = "第二轮：生成构建脚本。";
 
-test("单流内两轮气泡轮换不多产生空气泡", async ({ page }) => {
+test("单流内两轮气泡轮换不多产生空气泡", async ({ page, seed }) => {
   // 模拟真实后端事件序列（同一 SSE 流内）
   const sse = [
     // 第一轮
@@ -41,7 +41,7 @@ test("单流内两轮气泡轮换不多产生空气泡", async ({ page }) => {
   ].join("");
 
   await installMockSse(page, sse);
-  await seedSession(page, "s_e2e_stream_rotation_" + Date.now());
+  await seed("s_e2e_stream_rotation_" + Date.now());
   await sendMessage(page, "分析并构造项目");
 
   // 等待流结束

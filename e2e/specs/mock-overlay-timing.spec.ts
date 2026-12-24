@@ -13,7 +13,7 @@
  */
 
 import { test, expect } from "../fixtures/diagnostics";
-import { seedSession, sendMessage, installMockSse } from "../fixtures/helpers";
+import { installMockSse, sendMessage } from "../fixtures/helpers";
 import {
   assistantAnswerPhase,
   delta,
@@ -31,6 +31,7 @@ test.describe("overlay 消费时序回归", () => {
   // ---------------------------------------------------------------------------
   test("zero_tool_final_response_then_second_answer_phase", async ({
     page,
+    seed,
   }) => {
     const sse = [
       // AG-UI: 正文相开始
@@ -53,7 +54,7 @@ test.describe("overlay 消费时序回归", () => {
     ].join("");
 
     await installMockSse(page, sse);
-    await seedSession(page, SID + "_1");
+    await seed(SID + "_1");
     await sendMessage(page, "你有哪些技能");
 
     // 等待就绪 + 终答正文可见
@@ -68,7 +69,7 @@ test.describe("overlay 消费时序回归", () => {
   // ---------------------------------------------------------------------------
   // 用例 2：长终答无截断
   // ---------------------------------------------------------------------------
-  test("zero_tool_long_answer_not_truncated", async ({ page }) => {
+  test("zero_tool_long_answer_not_truncated", async ({ page, seed }) => {
     const answerHead =
       "这是一个较长的测试回复，用于验证终答内容在流式累积后完整保留不被截断。";
     const answerBody =
@@ -85,7 +86,7 @@ test.describe("overlay 消费时序回归", () => {
     ].join("");
 
     await installMockSse(page, sse);
-    await seedSession(page, SID + "_2");
+    await seed(SID + "_2");
     await sendMessage(page, "详细介绍功能");
 
     // 等待就绪
@@ -115,6 +116,7 @@ test.describe("overlay 消费时序回归", () => {
   // ---------------------------------------------------------------------------
   test("followup_pending_rotate_preserves_previous_answer", async ({
     page,
+    seed,
   }) => {
     const sse = [
       // 第一轮 text message
@@ -127,7 +129,7 @@ test.describe("overlay 消费时序回归", () => {
     ].join("");
 
     await installMockSse(page, sse);
-    await seedSession(page, SID + "_3");
+    await seed(SID + "_3");
     await sendMessage(page, "检查功能状态");
 
     // 等待就绪 + 第一轮终答应可见

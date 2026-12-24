@@ -143,8 +143,8 @@ test("已有消息的会话里发送新消息会滚到底", async ({ page }) => 
   await expect.poll(() => atBottom(page)).toBe(true);
 });
 
-test("空会话发送首条消息也会滚到底", async ({ page }) => {
-  await seedSession(page, "s_e2e_empty");
+test("空会话发送首条消息也会滚到底", async ({ page, seed }) => {
+  await seed("s_e2e_empty");
 
   await installMockSse(
     page,
@@ -161,8 +161,8 @@ test("空会话发送首条消息也会滚到底", async ({ page }) => {
   await expect.poll(() => atBottom(page)).toBe(true);
 });
 
-test("流式增长时始终保持在跟读阈值内", async ({ page }) => {
-  await seedSession(page, "s_e2e_stream_follow");
+test("流式增长时始终保持在跟读阈值内", async ({ page, seed }) => {
+  await seed("s_e2e_stream_follow");
 
   await installDelayedMockSse(page, multiChunkFrames(28), 35);
 
@@ -197,8 +197,8 @@ test("流式增长时始终保持在跟读阈值内", async ({ page }) => {
   await expect.poll(() => atBottom(page), { timeout: 20_000 }).toBe(true);
 });
 
-test("流式中上滚后不再强制跟底", async ({ page }) => {
-  await seedSession(page, "s_e2e_stream_wheel");
+test("流式中上滚后不再强制跟底", async ({ page, seed }) => {
+  await seed("s_e2e_stream_wheel");
 
   // 放慢每帧，留出「上滚 → 后续 delta 继续来」的时间窗
   await installDelayedMockSse(page, multiChunkFrames(28), 120);

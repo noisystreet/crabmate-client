@@ -1,6 +1,5 @@
 import { test, expect } from "../fixtures/diagnostics";
 import {
-  seedSession,
   sendMessage,
   waitForDomQuiet,
   waitForMockSseDone,
@@ -83,6 +82,7 @@ type StreamSnapshot = {
 
 test("delayed multi-tool stream reuses each active row without overlap", async ({
   page,
+  seed,
 }) => {
   await page.addInitScript((chunks: string[]) => {
     Object.defineProperty(globalThis, "__TAURI_INTERNALS__", {
@@ -203,7 +203,7 @@ test("delayed multi-tool stream reuses each active row without overlap", async (
     };
   }, DELAYED_SSE_CHUNKS);
 
-  await seedSession(page, "s_e2e_stream_overlap");
+  await seed("s_e2e_stream_overlap");
   await sendMessage(page, "编写一个简单 C++ 程序");
   await expect(
     page.locator(`[data-testid="${TESTID.chatMessagesScroller}"]`),
