@@ -199,9 +199,11 @@ fn lookup_respects_the_surface() {
     assert!(lookup(f2, Scope::Panel, Surface::Tui).is_some());
     assert!(lookup(f2, Scope::Panel, Surface::Desktop).is_none());
 
-    let ctrl_s = Chord::new(Key::Char('s'), Mods::CTRL);
-    assert!(lookup(ctrl_s, Scope::Editor, Surface::Desktop).is_some());
-    assert!(lookup(ctrl_s, Scope::Editor, Surface::Tui).is_none());
+    // `Ctrl+S` 自 2026-12（issue #656）起是 BOTH：TUI 的 `/editor` 也能保存了。桌面专属的
+    // 例子换成同在 Editor scope 的 `Ctrl+W`（Desktop 关标签 / TUI 是进工作区树，另一条绑定）。
+    let ctrl_w = Chord::new(Key::Char('w'), Mods::CTRL);
+    assert!(lookup(ctrl_w, Scope::Editor, Surface::Desktop).is_some());
+    assert!(lookup(ctrl_w, Scope::Editor, Surface::Tui).is_none());
 }
 
 /// `bindings_for` 与 `lookup` 说的是同一件事（说明页不会列出查不到的键）。

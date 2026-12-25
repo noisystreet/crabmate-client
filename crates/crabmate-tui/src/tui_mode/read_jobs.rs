@@ -10,7 +10,7 @@
 use super::LaneApp;
 use super::state::LineKind;
 use super::worker::{LaneTx, UiEvent, WorkerJob};
-use crate::serve::{fetch_workspace_dir, fetch_workspace_file};
+use crate::serve::{fetch_workspace_dir, fetch_workspace_file, write_workspace_file};
 
 impl LaneApp<'_> {
     /// 拉取子目录列表。
@@ -83,6 +83,36 @@ impl LaneApp<'_> {
                 result,
             });
         });
+        true
+    }
+
+    /// 保存 `/editor` 编辑中的文件（`POST /workspace/file`，`update_only = true`）。
+    ///
+    /// 也走直发：保存是一次独立的写，排进 worker 只会在回合的 SSE 后面干等，而用户按下
+    /// `:w` 之后屏幕上什么都没有会更慌。`quit_after` = `:wq` 的「存完就退出编辑态」。
+    ///
+    /// 返回 `false` = 没能发起（没有文件 / 不在 runtime 里）：调用方把它当「保存失败」显示。
+    pub(super) fn save_editor_file(&mut self, quit_after: bool) -> bool {
+        let Some(rel) = self.st.editor.rel.clone() else {
+            return false;
+        };
+        let Ok(handle) = tokio::runtime::Handle::try_current() else {
+            return false;
+        };
+        let content = self.st.editor.edit.text();
+        let client = self.client.clone().into_owned();
+        let out = LaneTx::new(self.id, self.tx.clone());
+        handle.spawn(async move {
+            let result = write_workspace_file(&client, &rel, &content)
+                .await
+                .map_err(|e| e.to_string());
+            let _ = out.send(UiEvent::EditorSaved {
+                rel,
+                result,
+                quit_after,
+            });
+        });
+        self.st.editor.edit.note = Some("保存中…".to_string());
         true
     }
 

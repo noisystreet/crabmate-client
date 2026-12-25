@@ -201,6 +201,15 @@ pub(super) enum UiEvent {
         generation: u64,
         result: Result<WorkspaceFile, String>,
     },
+    /// `/editor` 保存（`POST /workspace/file`）的回包：成功清脏标，失败把话写进提示行。
+    ///
+    /// 不过 `ws_generation` 门控：保存是**写**，中途切了工作区也要把结果说清楚
+    /// （文件视图那侧还会按 `rel` 再认一次，别把回包安到另一个文件上）。
+    EditorSaved {
+        rel: String,
+        result: Result<(), String>,
+        quit_after: bool,
+    },
     /// 审批等待超时（[`APPROVAL_WAIT`]）。
     ///
     /// UI 必须据此撤掉浮层：否则它继续画着一个早已按「拒绝」处理掉的请求，
