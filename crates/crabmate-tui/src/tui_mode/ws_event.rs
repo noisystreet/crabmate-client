@@ -41,6 +41,11 @@ impl LaneApp<'_> {
                 generation,
                 result,
             } if generation == self.st.ws_generation => self.on_workspace_file(&rel, result),
+            UiEvent::EditorSaved {
+                rel,
+                result,
+                quit_after,
+            } => self.st.editor.on_editor_saved(&rel, result, quit_after),
             _ => {}
         }
     }

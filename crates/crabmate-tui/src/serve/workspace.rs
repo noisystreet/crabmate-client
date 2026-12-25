@@ -112,6 +112,32 @@ pub async fn fetch_workspace_file(
     Ok(data)
 }
 
+/// 写回工作区内的文本文件（`POST /workspace/file`，`update_only = true`）。
+///
+/// `update_only`：文件必须已存在 —— `/editor` 打开的本来就是一个存在的文件，保存这条路
+/// 不该变成「新建文件」的入口。失败一律把 serve 的 `error` 原文带给用户：体积上限 /
+/// 不存在 / 只读是它知道、客户端猜不出的。
+pub async fn write_workspace_file(
+    client: &ServeClient,
+    rel: &str,
+    content: &str,
+) -> Result<(), TermError> {
+    let body = json!({ "path": rel, "content": content, "update_only": true });
+    match client.post_json(WORKSPACE_FILE, &body).await {
+        Ok(_) => Ok(()),
+        Err(TermError::Http { status, body }) => {
+            let val: Value = serde_json::from_str(&body).unwrap_or(Value::Null);
+            let msg = val.get("error").and_then(Value::as_str).unwrap_or("");
+            Err(TermError::Message(if msg.trim().is_empty() {
+                format!("HTTP {status}")
+            } else {
+                msg.to_string()
+            }))
+        }
+        Err(e) => Err(e),
+    }
+}
+
 /// 切换工作区根（`POST /workspace`，body.path）。空串表示恢复 serve 默认。
 ///
 /// 返回 [`WorkspaceSetError`] 而不是 `TermError`：409 `WORKSPACE_ALREADY_SET`

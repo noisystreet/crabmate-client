@@ -717,7 +717,7 @@ pub const BINDINGS: &[Binding] = &[
         Chord::new(Key::Char('s'), Mods::CTRL),
         Intent::SaveActiveFile,
         Scope::Editor,
-        Surfaces::DESKTOP,
+        Surfaces::BOTH,
     ),
     b(
         Chord::new(Key::Char('s'), Mods::CTRL.union(Mods::SHIFT)),

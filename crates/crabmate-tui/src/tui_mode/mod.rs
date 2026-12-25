@@ -826,9 +826,9 @@ impl LaneApp<'_> {
             } => self.on_workspace_root(result, keep, generation),
             // 目录 / 文件两类拉取结果共用一道 `ws_generation` 门控，实现见 `ws_event`：
             // 代数不符就丢弃（中途切过工作区，旧结果属于旧工作区）。
-            ev @ (UiEvent::WorkspaceDir { .. } | UiEvent::WorkspaceFile { .. }) => {
-                self.on_ws_event(ev)
-            }
+            ev @ (UiEvent::WorkspaceDir { .. }
+            | UiEvent::WorkspaceFile { .. }
+            | UiEvent::EditorSaved { .. }) => self.on_ws_event(ev),
             UiEvent::WsProjects(result) => self.st.ws_pick_projects(result),
             UiEvent::WsProjectSwitch(result) => self.on_ws_project_switch(result),
             UiEvent::WorkspaceQuery(result) => self.on_workspace_query(result),

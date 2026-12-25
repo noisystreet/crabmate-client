@@ -9,6 +9,7 @@
 use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 
 use super::LaneApp;
+use super::editor_view::editor_edit::VimOutcome;
 use super::history;
 use super::hotkeys::{is_alt_enter, is_ctrl, is_ctrl_e, is_ctrl_f, is_ctrl_o, is_ctrl_w};
 
@@ -88,6 +89,10 @@ impl LaneApp<'_> {
     /// 否则「切回来」就只能靠记住快捷键。`Home` / `End` 不加修饰时仍归输入框（行首 / 行尾），
     /// 因为编辑器里最常用的粗定位是 PgUp/PgDn，而不是这两个键。
     fn on_editor_key(&mut self, key: &KeyEvent) -> bool {
+        // 编辑态（vim）先来：除滚动键之外的全部按键都归它（`Ctrl+F` 仍能开查找）。
+        if self.st.editor.editing() && self.on_editor_edit_key(key) {
+            return true;
+        }
         // 查找相关的键先来：`Ctrl+F` 进查找态，其后字符进的是**查找词**，不是 composer。
         if self.on_editor_find_key(key) {
             return true;
@@ -123,6 +128,33 @@ impl LaneApp<'_> {
                 true
             }
             _ => false,
+        }
+    }
+
+    /// 编辑态（vim）下的按键：`Ignore` 交回上面那套只读滚动键，其余落到 `VimOutcome`。
+    ///
+    /// 只做「非文本」动作的分派：改动本身（光标 / 原文行 / 脏标）由 `apply_vim_key` 落到
+    /// `EditorState`，这里管的是保存与退出。
+    fn on_editor_edit_key(&mut self, key: &KeyEvent) -> bool {
+        match self.st.editor.apply_vim_key(key) {
+            VimOutcome::Ignore => false,
+            VimOutcome::None => true,
+            VimOutcome::Save => {
+                self.save_editor_file(false);
+                true
+            }
+            VimOutcome::SaveQuit => {
+                self.save_editor_file(true);
+                true
+            }
+            VimOutcome::Quit => {
+                self.editor_quit(false);
+                true
+            }
+            VimOutcome::QuitForce => {
+                self.editor_quit(true);
+                true
+            }
         }
     }
 

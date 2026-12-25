@@ -7,8 +7,8 @@
 //! 2. **状态随 `UiState` 走 = 每条 lane 一份**：多 lane 各绑不同 workspace，视图内容必须与 lane
 //!    绑定，否则切 lane 会看到别人工作区的文件。回包还带 `generation`，中途切工作区后旧内容
 //!    必须丢弃（与目录缓存同一口径）。
-//! 3. **只读**：不做保存 / 编辑。写回涉及变更集与冲突语义，那是 Desktop IDE 的范围，
-//!    在终端里放一个半成品编辑器只会让人误以为能存。
+//! 3. **默认只读；编辑是显式的一道门**（issue #656）：`/editor --edit` 进 vim 模式
+//!    （Normal / Insert），`:w` 保存走 `POST /workspace/file`（`update_only = true`）。
 //!
 //! 单独成文件也是为了不挤 `render.rs`（920 行门禁）与 `mod.rs`。
 
@@ -30,6 +30,10 @@ pub(super) mod editor_find;
 // 词法分类器（issue #510 的 P1）：纯逻辑，挂在这里而不是 `mod.rs`——后者只剩 0 行余量。
 pub(super) mod editor_hl;
 
+// vim 模式编辑（issue #656），理由同上：本文件贴着 920 行。
+pub(super) mod editor_edit;
+
+use self::editor_edit::EditorEdit;
 use self::editor_find::FindState;
 use self::editor_hl::{HlSpan, LexState};
 
@@ -136,6 +140,8 @@ pub(super) struct EditorState {
     pub generation: u64,
     /// 文件内查找（`Ctrl+F`）。与聊天区 `/find` 是两份状态，见 [`editor_find`] 模块头。
     pub find: FindState,
+    /// vim 模式编辑（issue #656）：原文行 + 光标 + 模式 + 脏标。
+    pub edit: EditorEdit,
     /// 本 lane 的名字，`None` = 单 lane（或还没算出来）。
     ///
     /// 只给第二行标题用：多 lane 时「这是哪条连接」是唯一线索（同一个相对路径在两条 lane 里
@@ -163,6 +169,7 @@ impl EditorState {
         self.error = None;
         self.truncated = false;
         self.generation = generation;
+        self.edit = EditorEdit::default();
         self.invalidate_caches();
     }
 
@@ -193,6 +200,7 @@ impl EditorState {
         self.truncated = rows.len() > max_lines;
         rows.truncate(max_lines);
         self.lines = rows;
+        self.edit.load(text, max_lines);
         self.scroll = 0;
         self.md_scroll = 0;
         self.invalidate_caches();
@@ -523,6 +531,11 @@ fn source_body(
     let budget = width.saturating_sub(gutter + 3);
     // 语言与每行起始态都出自同一份缓存；`None` = 这个扩展名不上色。
     let lang = ed.hl.as_ref().and_then(|h| h.lang);
+    // 编辑态的光标：显示列 + 行号栏前缀宽（与 `budget` 同一算法算出那个前缀的值）。
+    let cursor = ed
+        .edit
+        .active
+        .then(|| (ed.edit.row, gutter + 3 + ed.edit.display_col()));
     for (i, text) in ed.lines.iter().enumerate().skip(start).take(rows) {
         let no = format!("{:>gutter$} ", i + 1, gutter = gutter);
         // 高亮走聊天区同一套判据（`md::highlight_override`）：命中行改 `hit` 前景、
@@ -541,6 +554,11 @@ fn source_body(
         line.extend(source_line_spans(
             text, &spans, budget, matched, anchor, pal,
         ));
+        if let Some((crow, ccol)) = cursor
+            && crow == i
+        {
+            line = editor_edit::with_cursor(line, ccol);
+        }
         out.push(Line::from(line));
     }
 }
@@ -673,12 +691,18 @@ fn hint_line(ed: &EditorState, width: usize, pal: &Palette) -> Line<'static> {
             Style::default().fg(pal.hit),
         ));
     }
+    if let Some(status) = ed.edit_status() {
+        return Line::from(Span::styled(
+            clip(&status, width),
+            Style::default().fg(pal.hit),
+        ));
+    }
     // 命中读数排在**最前**：它是查找唯一的反馈（视图占着主区，写进 transcript 也看不见），
     // 而窄终端只会从尾部裁。
     let mut hint = ed.find.inline_note().unwrap_or_default();
     hint.push_str(match ed.mode {
         EditorMode::Source => {
-            "PgUp/PgDn · 滚轮/Alt+↑↓ 滚动 · Ctrl+F 查找 · Ctrl+Y 复制路径 · /chat 或 Esc 返回 · /editor --md 预览"
+            "PgUp/PgDn · 滚轮/Alt+↑↓ 滚动 · Ctrl+F 查找 · Ctrl+Y 复制路径 · /chat 或 Esc 返回 · /editor --md 预览 · --edit 编辑"
         }
         EditorMode::Markdown => {
             "md 预览 · PgUp/PgDn · 滚轮/Alt+↑↓ 滚动 · Ctrl+F 查找 · Ctrl+Y 复制路径 · /chat 或 Esc 返回 · /editor --src 看源码"
@@ -706,6 +730,10 @@ impl LaneApp<'_> {
     /// 模式开关只认**第一个** token（见 [`parse_editor_arg`]），所以文件名里的 `--md`
     /// 不会被当成开关。
     pub(super) fn editor_command(&mut self, arg: Option<String>) {
+        // `--edit` / `--ro` 是编辑开关（issue #656）：与模式开关一样只认第一个 token。
+        if let Some(enter) = editor_edit::edit_flag(arg.as_deref()) {
+            return self.apply_edit_flag(enter);
+        }
         let (mode, target) = parse_editor_arg(arg.as_deref());
         // 「没给参数」与「给了参数但没路径」是两件事：
         // - `/editor`：沿用当前文件（或先把视图打开）；
