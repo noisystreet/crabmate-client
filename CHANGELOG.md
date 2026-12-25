@@ -11,6 +11,8 @@ On release: move `[Unreleased]` entries into a new version section and tag (e.g.
 
 ## [Unreleased]
 
+- **shadcn-dark: visible borders, lifted ramp; fonts ship with dist (no Google Fonts).** (#689)
+
 - **Desktop shell: `main.rs` → `commands/` + `startup`; one open-window skeleton.** (#689)
 
 - **E2E: the three 500+ line specs are split; their harnesses move into fixtures.** (#776)

@@ -19,6 +19,8 @@
 
 样式源文件按模块拆在 **`frontend/styles/*.css`**，离散 **`data-theme`** 预设另放在 **`frontend/themes/*.css`**（见 **`themes/README.md`**）；**Trunk** 在 **`index.html`** 里对每条 CSS 使用 `<link data-trunk rel="css" href="…">` 打入 `dist`（单文件 `@import` 在打包后路径会失效，勿只靠根目录 `styles.css` 聚合）。修改后仍需 `trunk build` 生成 `dist`。发版前视觉手测清单见主仓 [VISUAL_REGRESSION_CHECKLIST.md](https://github.com/noisystreet/CrabMate/blob/main/docs/frontend/VISUAL_REGRESSION_CHECKLIST.md)。
 
+**Web 字体自托管**：`frontend/fonts/*.woff2`（latin 子集的可变字体）由 `<link data-trunk rel="copy-dir" href="fonts" />` 进 `dist/fonts/`，`@font-face` 在 **`frontend/styles/fonts.css`**（`url("../fonts/…")` 解析成站点根，与 `brand-mark.svg` 同一手法）。**不再有 Google Fonts 外链** —— 离线 / 内网的桌面壳加载不到会让 `--font-sans` 整条落空。来源、许可与更新步骤见 **`frontend/fonts/README.md`**。
+
 ## 构建
 
 - **日常调试**：`trunk build`（Trunk 在 dev 模式下不跑 `wasm-opt`，构建更快）。

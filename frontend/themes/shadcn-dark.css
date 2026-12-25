@@ -1,10 +1,18 @@
 /*
  * shadcn 风格深色（data-theme="shadcn-dark"）：zinc 中性近黑层级 + 1px 细边框 + 克制的蓝强调 + Inter 字体。
  * 只借用 shadcn/ui 的设计语言（配色 / 圆角 / 层级），不引入 Tailwind 或组件库；见 themes/README.md。
+ *
+ * 层级按 Desktop（WebKitGTK）实际观感抬过一档：原值的 `--border` #27272a 对 `--bg` #09090b 只有
+ * 1.34:1、对 `--surface` 1.19:1（WCAG 1.4.11 对 UI 部件要 3:1），`--surface-hover` 又与 `--border`
+ * 同值（hover 时边框直接消失）—— 屏幕上看就是一片近黑、看不出分组，容易被读成「这个主题偏暗、
+ * 字也发虚」。现在 `--border` #3f3f46（1.85 / 1.62）、`--surface-hover` 与它分开，底色各抬一档。
+ * 注意 `--text` / `--muted` / `--accent` / `--info` / `--surface` / `--border` / `--warn` 这几个
+ * 是 **TUI 调色板镜像**（`crates/crabmate-tui/src/tui_mode/palette.rs` 的 `SHADCN_DARK`，
+ * 门禁 `scripts/check-token-mirrors.sh`）—— 改值要两侧同改。
  */
 :root[data-theme="shadcn-dark"] {
-  --font-sans: "Inter", "DM Sans", ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto,
-    "Helvetica Neue", Arial, sans-serif;
+  --font-sans: "Inter", "DM Sans", "Noto Sans", "Adwaita Sans", Cantarell, Ubuntu, ui-sans-serif,
+    system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
   /* shadcn 默认 --radius 0.5rem（8px）：lg 就是它，xl = radius + 4；按键再收一档，整体比默认主题更方正 */
   --radius-xs: 4px;
   --radius-sm: 6px;
@@ -15,28 +23,30 @@
   /* 标签形态：shadcn 的区块标题 / 表头是常规大小写、不加字距（本仓其它主题用大写小标签）。 */
   --label-transform: none;
   --label-tracking-scale: 0;
-  /* 焦点环取中性前景色（本主题 zinc-300，在 --bg #09090b 上 ≈14:1）；
+  /* 焦点环取中性前景色（本主题 zinc-300，在 --bg #0e0e11 上 ≈13:1）；
      强调色在这里只留给交互态（链接 / 选中 / 按钮），不再兼任焦点语义。 */
   --focus-ring-color: #d4d4d8;
 
   /* zinc 中性灰阶：三层底色只拉开明度，不掺色相（与默认深色的靛蓝漂移相反） */
-  --bg: #09090b;
-  --bg-elevated: #0f0f11;
-  --surface: #18181b;
-  --surface-hover: #27272a;
-  --border: #27272a;
-  --border-subtle: #141417;
+  --bg: #0e0e11;
+  --bg-elevated: #141418;
+  --surface: #1c1c21;
+  --surface-hover: #2c2c32;
+  /* 边框是这套主题唯一的层级线（投影极浅、无 inset 高光）：#3f3f46 对 --bg / --surface 是
+     1.85 / 1.62:1，比原来的 1.34 / 1.19 看得见。再往上（如 #52525b → 2.57 / 2.29）就成 chrome 了。 */
+  --border: #3f3f46;
+  --border-subtle: #26262c;
   --text: #fafafa;
-  /* 在 --bg / --surface / --surface-hover 上分别约 7.76 / 6.91 / 5.81:1，
-     覆盖 10–11px 大写标签（小字 AA 需 4.5:1）；勿再调浅。 */
-  --muted: #a1a1aa;
+  /* 在 --bg / --surface / --surface-hover 上分别约 9.37 / 8.25 / 6.74:1，
+     覆盖 10–11px 小标签（小字 AA 需 4.5:1）；勿再调浅。 */
+  --muted: #b4b4bd;
   /* 强调：blue-400。`--accent` 在 styles 下被直接当文字色用（`color: var(--accent)`），
-     故在以上三层底色上需 ≥4.5:1，实测 7.82 / 6.97 / 5.86:1。 */
+     故在以上三层底色上需 ≥4.5:1，实测 7.58 / 6.67 / 5.46:1。 */
   --accent: #60a5fa;
   --accent-dim: color-mix(in srgb, var(--accent) 24%, var(--surface));
   --accent-glow: color-mix(in srgb, var(--accent) 8%, transparent);
 
-  /* 语义色同取 400 档，保留色相辨识度；均在 --surface-hover 上 ≥5.3:1 */
+  /* 语义色同取 400 档，保留色相辨识度；均在 --surface-hover 上 ≥5.0:1 */
   --info: #38bdf8;
   --success: #34d399;
   --warn: #fbbf24;
@@ -105,8 +115,8 @@
   --terminal-panel-border: #30363d;
   --terminal-panel-fg: #c8d1dc;
 
-  /* 语法高亮：与蓝强调同族的冷暖对位，全部为 300 档浅色（在 #18181b 上均 ≥7:1）；
-     `--ide-hl-comment` 跟随 --muted（≈6.9:1）。 */
+  /* 语法高亮：与蓝强调同族的冷暖对位，全部为 300 档浅色（在 #1c1c21 上均 ≥8:1）；
+     `--ide-hl-comment` 跟随 --muted（≈8.2:1）。 */
   --ide-hl-keyword: #a5b4fc;
   --ide-hl-string: #6ee7b7;
   --ide-hl-comment: var(--muted);
