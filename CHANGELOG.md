@@ -11,6 +11,8 @@ On release: move `[Unreleased]` entries into a new version section and tag (e.g.
 
 ## [Unreleased]
 
+- **Desktop shell: `main.rs` → `commands/` + `startup`; one open-window skeleton.** (#689)
+
 - **E2E: the three 500+ line specs are split; their harnesses move into fixtures.** (#776)
 - **Frontend: host unit tests for the per-stream accum and SSE scratch state machines.** (#776)
 

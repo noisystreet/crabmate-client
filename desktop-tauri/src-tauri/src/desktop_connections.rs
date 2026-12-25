@@ -5,14 +5,14 @@
 //! 要求先看见 —— 于是必须有一个进程内的协调者。它只能在这里（`desktop-tauri`）：
 //! Tauri 的窗口 API 与 IPC 都属于平台能力，放进 `crabmate-client-api` 会被纯度门禁拒掉。
 //!
-//! 数据形状全部来自 `crabmate-client-api`：`ConnectionSnapshot` / `ConnectionStatus` /
-//! `ConnectionTally`。这一层只负责「谁在、谁是哪条、广播出去」，不定义字段语义。
+//! 数据形状全部来自 `crabmate-client-api`：`ConnectionSnapshot` / `ConnectionStatus`。
+//! 这一层只负责「谁在、谁是哪条、广播出去」，不定义字段语义。
 
 use std::collections::HashMap;
 use std::sync::{Mutex, MutexGuard};
 use std::time::{Duration, Instant};
 
-use crabmate_client_api::{ConnectionKey, ConnectionSnapshot, ConnectionStatus, ConnectionTally};
+use crabmate_client_api::{ConnectionKey, ConnectionSnapshot, ConnectionStatus};
 use tauri::{AppHandle, Emitter, Manager, WebviewWindow};
 use tauri_plugin_notification::NotificationExt;
 
@@ -166,15 +166,19 @@ impl ConnectionRegistry {
         out
     }
 
-    /// 只有单测直接调用：IPC 命令 `connections_tally` 前端从未调用，#675 已删。
-    #[cfg_attr(not(test), allow(dead_code))]
-    pub(crate) fn tally(&self) -> ConnectionTally {
-        let statuses: Vec<ConnectionStatus> = self
-            .entries()
-            .values()
-            .map(|entry| entry.snapshot.status)
-            .collect();
-        ConnectionTally::from_statuses(statuses)
+    /// 对已登记的那条做一次就地改写；返回是否有这一条（`false` = label 不在注册表里）。
+    ///
+    /// 四个 setter 原先各写一遍 `.get_mut(label)` 再判存在（`is_some_and(|e| { …; true })`
+    /// 与 `map(|e| …)` 两种写法并存）：「没有这一条怎么办」的口径散在四处，而「窗口刚关、
+    /// 状态后到」是常态。这里只留一份。
+    fn with_entry(&self, label: &str, f: impl FnOnce(&mut Entry)) -> bool {
+        match self.entries().get_mut(label) {
+            Some(entry) => {
+                f(entry);
+                true
+            }
+            None => false,
+        }
     }
 
     /// 改某条连接的状态；返回**旧状态**（`None` = 没有这一条）。
@@ -186,16 +190,17 @@ impl ConnectionRegistry {
         label: &str,
         status: ConnectionStatus,
     ) -> Option<ConnectionStatus> {
-        self.entries().get_mut(label).map(|entry| {
-            let previous = entry.snapshot.status;
+        let mut previous = None;
+        self.with_entry(label, |entry| {
+            previous = Some(entry.snapshot.status);
             entry.snapshot.status = status;
             // 回空闲即收掉秒表：metrics 通道丢一帧（页面崩、Effect 没跑）时，状态边沿是
             // 唯一的兜底 —— 否则那一行会挂着一个只涨不收的读数。
             if status == ConnectionStatus::Idle {
                 entry.started_at = None;
             }
-            previous
-        })
+        });
+        previous
     }
 
     /// 读某条连接的快照（发通知时要用显示名与基址）。
@@ -207,17 +212,13 @@ impl ConnectionRegistry {
 
     /// 改未读标记。
     pub(crate) fn set_unread(&self, label: &str, unread: bool) -> bool {
-        self.entries().get_mut(label).is_some_and(|entry| {
-            entry.snapshot.unread = unread;
-            true
-        })
+        self.with_entry(label, |entry| entry.snapshot.unread = unread)
     }
 
     /// 改名（只动显示名，`key` 与 window label 不变）。
     pub(crate) fn rename(&self, label: &str, name: &str) -> bool {
-        self.entries().get_mut(label).is_some_and(|entry| {
+        self.with_entry(label, |entry| {
             entry.snapshot.rename(name);
-            true
         })
     }
 
@@ -229,14 +230,13 @@ impl ConnectionRegistry {
     /// `busy` 只决定**开始时刻**：已经记着的不重记（每秒重报不该把秒表推回 0），
     /// `false` 才清。
     pub(crate) fn set_metrics(&self, label: &str, context: Option<String>, busy: bool) -> bool {
-        self.entries().get_mut(label).is_some_and(|entry| {
+        self.with_entry(label, |entry| {
             entry.snapshot.context = context.filter(|text| !text.trim().is_empty());
             if !busy {
                 entry.started_at = None;
             } else if entry.started_at.is_none() {
                 entry.started_at = Some(Instant::now());
             }
-            true
         })
     }
 
@@ -361,6 +361,41 @@ pub(crate) fn register_connection(
     Ok(snapshot)
 }
 
+/// 开窗的共同骨架：分配 key → **占位** → 建窗 → 失败回滚 → 标 active + 广播。
+///
+/// 两条开窗命令只差「建哪个窗」：`open_connection` 已经知道基址（建完直接交接进业务 UI），
+/// `open_connect_window` 把选址留给连接页（空基址占位，连上后由 `register_connection` 覆盖）。
+/// 其余全是同一段并发正确性代码 —— 正因为不能写错，更该只存在一份。
+///
+/// 占位必须先于建窗：`unique_key` 返回时锁已经释放，两个并发的开窗（用户在两个窗口里
+/// 同时点「新连接」）会拿到同一个 key，而 `WebviewWindowBuilder::new` 遇到重名 label
+/// 会失败 —— 表现为「偶尔开不出来」。占位让第二个请求在 `unique_key` 里就看见它已存在，
+/// 从而换到 `-2`；占位期间不广播，所以用户在列表里看不到这一条。注册表的键是 window
+/// label，而这里 label 就是 key（建窗用的同一个值），所以两者一致。
+fn open_window(
+    app: &AppHandle,
+    state: &ConnectionRegistry,
+    preferred: Option<&str>,
+    api_base: &str,
+    create: impl FnOnce(&AppHandle, &ConnectionSnapshot) -> Result<(), String>,
+) -> Result<ConnectionSnapshot, String> {
+    let key = state.unique_key(preferred, api_base);
+    let mut snapshot = ConnectionSnapshot::new(preferred.unwrap_or_default().to_string(), api_base);
+    snapshot.key = key;
+    state.upsert(snapshot.key.as_str(), snapshot.clone());
+
+    if let Err(error) = create(app, &snapshot) {
+        // 建窗失败：撤掉占位，别在列表里留一条打不开的连接。
+        state.remove(snapshot.key.as_str());
+        return Err(error);
+    }
+
+    snapshot.active = true;
+    state.upsert(snapshot.key.as_str(), snapshot.clone());
+    broadcast(app);
+    Ok(snapshot)
+}
+
 /// 开一条新连接（新窗口）。
 ///
 /// 几何走「覆盖」：连接窗口都铺满工作区（`apply_main_ui_geometry`），后开的自然叠在
@@ -379,36 +414,21 @@ pub(crate) fn open_connection(
     let state = registry(&app).ok_or_else(|| "连接注册表未就绪".to_string())?;
     let base = crabmate_connect::normalize_base_url(&api_base)?;
     let preferred = display_name;
-    let key = state.unique_key(preferred.as_deref(), base.as_str());
-
-    // 先**占位**再建窗。`unique_key` 返回时锁已经释放，两个并发的 `open_connection`
-    // （用户在两个窗口里同时点「新连接」）会拿到同一个 key，而
-    // `WebviewWindowBuilder::new` 遇到重名 label 会失败 —— 表现为「偶尔开不出来」。
-    // 占位让第二个请求在 `unique_key` 里就看见它已存在，从而换到 `-2`。
-    // 占位期间不广播，所以用户在列表里看不到这一条。
-    let mut snapshot =
-        ConnectionSnapshot::new(preferred.clone().unwrap_or_default(), base.as_str());
-    snapshot.key = key.clone();
-    state.upsert(key.as_str(), snapshot.clone());
-
-    if let Err(error) = crate::desktop_main_window::create_connection_window(
+    open_window(
         &app,
-        key.as_str(),
-        &base,
-        preferred.as_deref().unwrap_or_default(),
-        bearer.as_deref().unwrap_or_default(),
-    ) {
-        // 建窗失败：撤掉占位，别在列表里留一条打不开的连接。
-        state.remove(key.as_str());
-        return Err(error);
-    }
-
-    snapshot.active = true;
-    // 注册表的键是 window label，而这里 label 就是 key（`create_connection_window`
-    // 用的同一个值），所以两者一致。
-    state.upsert(snapshot.key.as_str(), snapshot.clone());
-    broadcast(&app);
-    Ok(snapshot)
+        &state,
+        preferred.as_deref(),
+        base.as_str(),
+        |app, snapshot| {
+            crate::desktop_main_window::create_connection_window(
+                app,
+                snapshot.key.as_str(),
+                &base,
+                preferred.as_deref().unwrap_or_default(),
+                bearer.as_deref().unwrap_or_default(),
+            )
+        },
+    )
 }
 
 /// 开一条**待连接**窗口：只载连接页，连哪台 `serve` 由用户在新窗口里选。
@@ -431,25 +451,13 @@ pub(crate) fn open_connect_window(
     let state = registry(&app).ok_or_else(|| "连接注册表未就绪".to_string())?;
     let name = display_name.unwrap_or_default();
     // 空基址：`ConnectionKey::derive` 退到 `FALLBACK_KEY`，`unique_key` 在其上加序号。
-    let key = state.unique_key(Some(name.as_str()), "");
-    let mut snapshot = ConnectionSnapshot::new(name, "");
-    snapshot.key = key.clone();
-    state.upsert(key.as_str(), snapshot.clone());
-
-    if let Err(error) = crate::desktop_main_window::create_pending_connection_window(
-        &app,
-        key.as_str(),
-        &snapshot.display_name,
-    ) {
-        // 建窗失败：撤掉占位，别在列表里留一条打不开的连接。
-        state.remove(key.as_str());
-        return Err(error);
-    }
-
-    snapshot.active = true;
-    state.upsert(snapshot.key.as_str(), snapshot.clone());
-    broadcast(&app);
-    Ok(snapshot)
+    open_window(&app, &state, Some(name.as_str()), "", |app, snapshot| {
+        crate::desktop_main_window::create_pending_connection_window(
+            app,
+            snapshot.key.as_str(),
+            &snapshot.display_name,
+        )
+    })
 }
 
 /// 窗口报告状态变化（回合开始 / 等审批 / 空闲）。
@@ -538,7 +546,7 @@ pub(crate) fn focus_connection(app: AppHandle, key: String) -> Result<(), String
 /// 关掉一条连接窗口（`key` 恒等于 window label，见 `ConnectionKey` 的 doc）。
 ///
 /// 左栏每行右侧的「关闭」用它。**这是「断开」在 Desktop 上的全部语义**：多窗口路线
-/// 下一条连接就是一个窗口，关窗即注销（`main.rs` 的 `Destroyed` 处理摘注册表并广播），
+/// 下一条连接就是一个窗口，关窗即注销（`startup.rs` 的 `Destroyed` 处理摘注册表并广播），
 /// 不存在「保留窗口但不连」的中间态 —— 那个状态还要处理 Bearer 槽、allowlist、SSE
 /// 取消与前端状态回滚，见 `docs/design/desktop_multi_window.md` §9 与 §14。
 ///
@@ -619,30 +627,6 @@ mod tests {
         let list = registry.snapshots();
         assert_eq!(list.len(), 1);
         assert_eq!(list[0].display_name, "b");
-    }
-
-    #[test]
-    fn tally_counts_pending_approvals_the_same_way_as_tui() {
-        let registry = ConnectionRegistry::default();
-        registry.upsert("win-a", snapshot("a", "http://a:1"));
-        registry.upsert("win-b", snapshot("b", "http://b:2"));
-        assert!(
-            registry
-                .set_status("win-b", ConnectionStatus::WaitingApproval)
-                .is_some()
-        );
-
-        let tally = registry.tally();
-        assert_eq!(tally.connected, 2);
-        assert_eq!(tally.pending_approvals, 1);
-
-        // 退出中的连接仍占一个位置（与 `LaneTally::from_entries` 同口径）。
-        assert!(
-            registry
-                .set_status("win-a", ConnectionStatus::Quitting)
-                .is_some()
-        );
-        assert_eq!(registry.tally().connected, 2);
     }
 
     #[test]
