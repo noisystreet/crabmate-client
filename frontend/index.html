@@ -122,23 +122,13 @@
         }
       })();
     </script>
-    <link rel="preconnect" href="https://fonts.googleapis.com" />
-    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-    <link
-      href="https://fonts.googleapis.com/css2?family=DM+Sans:ital,opsz,wght@0,9..40,400;0,9..40,500;0,9..40,600;0,9..40,700;1,9..40,400&family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&family=Roboto:wght@400;500;700&display=swap"
-      rel="stylesheet"
-      media="print"
-      onload="this.media='all'"
-    />
-    <noscript>
-      <link
-        href="https://fonts.googleapis.com/css2?family=DM+Sans:ital,opsz,wght@0,9..40,400;0,9..40,500;0,9..40,600;0,9..40,700;1,9..40,400&family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&family=Roboto:wght@400;500;700&display=swap"
-        rel="stylesheet"
-      />
-    </noscript>
     <!-- Trunk 不会把 @import 打进单文件，也不会复制未声明的 CSS；须逐条声明，否则 dist 缺样式 -->
     <!-- components.css 中 brand-mark 背景图为 url("../brand-mark.svg")→打包后与 CSS 同目录上一级即站点根 /brand-mark.svg -->
     <link data-trunk rel="copy-file" href="brand-mark.svg" />
+    <!-- 自托管字体（原来走 Google Fonts 外链，离线 / 被墙的桌面壳加载不到）：字体文件随 dist 打包，
+         fonts.css 里的 url("../fonts/…") 解析成站点根 /fonts/…（同 brand-mark 那套）。 -->
+    <link data-trunk rel="copy-dir" href="fonts" />
+    <link data-trunk rel="css" href="styles/fonts.css" />
     <link data-trunk rel="css" href="styles/tokens.css" />
     <link data-trunk rel="css" href="themes/crabmate-light.css" />
     <link data-trunk rel="css" href="themes/material-dark.css" />

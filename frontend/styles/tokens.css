@@ -129,8 +129,15 @@
   --shadow-media: 0 8px 32px color-mix(in srgb, #000 40%, transparent);
   /* 内嵌小件（拨杆滑块等）的贴合阴影 */
   --shadow-knob: 0 1px 2px rgb(0 0 0 / 18%);
-  --font-sans: "DM Sans", ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
-  --font-mono: "JetBrains Mono", ui-monospace, "Cascadia Code", monospace;
+  /* 前几档（DM Sans / Inter / JetBrains Mono）是自托管字体（`frontend/styles/fonts.css` +
+     `frontend/fonts/`），不再依赖 Google Fonts 外链 —— 桌面壳离线时那条外链拿不到，字就落成
+     system-ui。后面那几个具体家族是**字体文件也拿不到时**的回落：必须排在 `ui-sans-serif` /
+     `system-ui` **之前**才有机会生效（通用家族一旦匹配上就停，Linux 上通常是 DejaVu Sans —— 笔画细、
+     字距窄，看着比设计稿淡），装了 Noto Sans / Adwaita Sans / Cantarell / Ubuntu 的机器会先用它们。 */
+  --font-sans: "DM Sans", "Inter", "Noto Sans", "Adwaita Sans", Cantarell, Ubuntu, ui-sans-serif,
+    system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+  --font-mono: "JetBrains Mono", "DejaVu Sans Mono", "Liberation Mono", ui-monospace, "Cascadia Code",
+    monospace;
 
   /*
    * 主题敏感覆层（默认深色；其它预设见 frontend/themes/*.css）。

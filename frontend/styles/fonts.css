@@ -1,0 +1,59 @@
+/*
+ * 自托管字体：`frontend/index.html` 原来从 Google Fonts 外链加载 4 家字体，
+ * 离线 / 内网 / 被墙的桌面壳里那条样式表拿不到 → 落 `system-ui` → Linux 上通常是
+ * DejaVu Sans（笔画更细），观感就是「字比设计稿淡」。这里改为随 dist 一起打包。
+ *
+ * 全部是 **latin 子集的 variable woff2**（一个字族一个文件，按 `font-weight` 区间覆盖
+ * 400–750 的全部字重，`--font-weight-label: 650` 这类中间值不再靠浏览器合成粗体）。
+ * CJK 仍走系统字体（这几个字族本来就没有 CJK 字形）。
+ *
+ * 加载方式：`index.html` 的 `<link data-trunk rel="copy-dir" href="fonts" />` 把
+ * `frontend/fonts/` 原样拷到 dist 根，本文件由 trunk 一起打包；`url("../fonts/…")`
+ * 在 dist 里解析成站点根 `/fonts/…`（与 `components.css` 的 `../brand-mark.svg` 同一套）。
+ * 许可与来源见 `frontend/fonts/README.md`。
+ */
+
+@font-face {
+  font-family: "DM Sans";
+  font-style: italic;
+  font-weight: 100 1000;
+  font-display: swap;
+  src: url("../fonts/dm-sans-var-italic.woff2") format("woff2");
+  unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
+}
+
+@font-face {
+  font-family: "DM Sans";
+  font-style: normal;
+  font-weight: 100 1000;
+  font-display: swap;
+  src: url("../fonts/dm-sans-var.woff2") format("woff2");
+  unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
+}
+
+@font-face {
+  font-family: "Inter";
+  font-style: normal;
+  font-weight: 100 900;
+  font-display: swap;
+  src: url("../fonts/inter-var.woff2") format("woff2");
+  unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
+}
+
+@font-face {
+  font-family: "JetBrains Mono";
+  font-style: normal;
+  font-weight: 100 800;
+  font-display: swap;
+  src: url("../fonts/jetbrains-mono-var.woff2") format("woff2");
+  unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
+}
+
+@font-face {
+  font-family: "Roboto";
+  font-style: normal;
+  font-weight: 100 900;
+  font-display: swap;
+  src: url("../fonts/roboto-var.woff2") format("woff2");
+  unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
+}
