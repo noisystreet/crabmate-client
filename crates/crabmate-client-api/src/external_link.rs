@@ -8,7 +8,7 @@
 ///
 /// 与 Tauri 的 `opener:allow-default-urls` 同一语义，但**不能**靠那条 capability 顶替：
 /// 它约束的是 WebView 直接调插件 API，而壳自己的 `open_external_url` 命令去调 `opener()`
-/// 时已经绕过了 ACL（见 `desktop-tauri/src-tauri/src/main.rs` 的同名判定）。
+/// 时已经绕过了 ACL（见 `desktop-tauri/src-tauri/src/commands/external.rs` 的同名判定）。
 ///
 /// 聊天区要渲染模型输出的 markdown：把 `file://` / `smb://` / `javascript:` 交给系统，
 /// 等于让一次「渲染」变成一次「本地路径外发」。所以按**白名单**判，而不是排除法。
