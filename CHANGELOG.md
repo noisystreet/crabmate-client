@@ -11,6 +11,9 @@ On release: move `[Unreleased]` entries into a new version section and tag (e.g.
 
 ## [Unreleased]
 
+- **E2E: the three 500+ line specs are split; their harnesses move into fixtures.** (#776)
+- **Frontend: host unit tests for the per-stream accum and SSE scratch state machines.** (#776)
+
 - **E2E: the mobile shell spec runs on the `devices["Pixel 7"]` device profile.** (#776)
 
 - **E2E: hydrate specs seed the bucket before navigation, killing a session-table race.** (#776)

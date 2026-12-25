@@ -257,3 +257,75 @@ impl StreamSseScratch {
         self.turn.borrow_mut().reset_answer_state_for_new_round();
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn new_carries_initial_id_and_defaults() {
+        let s = StreamSseScratch::new("a1".into());
+        assert_eq!(s.clone_assistant_id(), "a1");
+        assert_eq!(s.current_output_lane(), StreamModelOutputLane::Reasoning);
+        assert!(!s.post_tool_stream_tail_active());
+        assert!(!s.post_tool_final_answer_open());
+        assert!(!s.projecting_stream_end());
+        assert!(!s.tool_phase_open());
+    }
+
+    #[test]
+    fn post_tool_final_answer_gate_open_close_and_tool_phase_end_closes_it() {
+        let s = StreamSseScratch::new("a1".into());
+        s.open_post_tool_final_answer_gate();
+        assert!(s.post_tool_final_answer_open());
+        s.close_post_tool_final_answer_gate();
+        assert!(!s.post_tool_final_answer_open());
+
+        // 工具批收尾也会关这道门（否则下一批 delta 会走终答路径）。
+        s.open_post_tool_final_answer_gate();
+        s.on_turn_tool_phase_end();
+        assert!(!s.post_tool_final_answer_open());
+    }
+
+    #[test]
+    fn projecting_stream_end_flag_round_trips() {
+        let s = StreamSseScratch::new("a1".into());
+        s.set_projecting_stream_end(true);
+        assert!(s.projecting_stream_end());
+        s.set_projecting_stream_end(false);
+        assert!(!s.projecting_stream_end());
+    }
+
+    #[test]
+    fn pending_tool_fifo_is_fifo() {
+        let s = StreamSseScratch::new("a1".into());
+        assert_eq!(s.take_pending_tool_fifo_head(), None);
+        s.enqueue_pending_tool_message_id("m1".into());
+        s.enqueue_pending_tool_message_id("m2".into());
+        assert_eq!(s.take_pending_tool_fifo_head().as_deref(), Some("m1"));
+        assert_eq!(s.take_pending_tool_fifo_head().as_deref(), Some("m2"));
+        assert_eq!(s.take_pending_tool_fifo_head(), None);
+    }
+
+    #[test]
+    fn tool_call_registers_step_and_phase_end_closes_phase() {
+        let s = StreamSseScratch::new("a1".into());
+        s.on_turn_tool_call("tc1", "read_file", "读取文件");
+        assert!(s.has_turn_tool_step("tc1"));
+        assert!(!s.has_turn_tool_step("tc-nope"));
+        assert!(s.tool_phase_open(), "声明 tool_call 即开工具批");
+        s.on_turn_tool_phase_end();
+        assert!(!s.tool_phase_open());
+    }
+
+    #[test]
+    fn reasoning_owner_set_then_cleared_by_tool_phase_end() {
+        let s = StreamSseScratch::new("a1".into());
+        assert_eq!(s.reasoning_anchor_tool_call_id(), None);
+        s.set_reasoning_owner(Some("tc1"));
+        assert_eq!(s.reasoning_anchor_tool_call_id().as_deref(), Some("tc1"));
+        // 批收尾：锚定行到此为止，之后的思考是新一轮（走 overlay 另起一段）。
+        s.on_turn_tool_phase_end();
+        assert_eq!(s.reasoning_anchor_tool_call_id(), None);
+    }
+}

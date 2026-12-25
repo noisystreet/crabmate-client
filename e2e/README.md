@@ -89,7 +89,10 @@ e2e/
 │   ├── session_assertions.ts — 会话双写 / 导出一致性断言
 │   ├── style.ts           — 读计算样式（断言颜色 / 尺寸的唯一入口）
 │   ├── testids.ts         — `TESTID` 表：data-testid 的单一来源（spec 不许再写字面量）
-│   └── sse.ts             — SSE 帧构造器（信封 + 帧体 + 三种剧本）；spec 不再手写帧文本
+│   ├── sse.ts             — SSE 帧构造器（信封 + 帧体 + 三种剧本）；spec 不再手写帧文本
+│   ├── flicker_harness.ts — `mock-tui-stream-flicker` 的页面内闪烁监控 harness（`addInitScript` 脚本，**自包含**）
+│   ├── statusbar_context.ts — 状态栏上下文芯片的读数解析 + `tiktokenPromptTokens` 快照的 SSE 装配
+│   └── commentary_order.ts — 「旁白 vs 工具」三种时序的 SSE 剧本 + DOM 顺序采样器（`section.chat-tui-turn` 下标）
 └── specs/
     ├── mock-overlay-timing.spec.ts  — mock SSE 回归测试（CI 运行）
     └── real-llm-zero-tool.spec.ts   — 真实 LLM 终答验证（本地运行）
