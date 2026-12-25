@@ -72,3 +72,86 @@ impl PerStreamAccum {
         self.state.borrow_mut().saw_final_response_timeline = v;
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn new_rc_starts_with_empty_summary() {
+        let accum = PerStreamAccum::new_rc();
+        let s = accum.summarize_for_stream_done();
+        assert_eq!(s.answer_delta_chars, 0);
+        assert!(s.stream_end_reason.is_none());
+        assert!(!s.saw_final_response_timeline);
+    }
+
+    #[test]
+    fn answer_delta_chars_accumulates_and_saturates() {
+        let accum = PerStreamAccum::new_rc();
+        accum.add_answer_delta_chars(3);
+        accum.add_answer_delta_chars(4);
+        assert_eq!(accum.summarize_for_stream_done().answer_delta_chars, 7);
+        // 溢出方向：`saturating_add` 不是环绕（`usize::MAX + 1` 会变 0，把
+        // 「本轮流有正文」误判成「未进入正文阶段」）。
+        accum.add_answer_delta_chars(usize::MAX);
+        assert_eq!(
+            accum.summarize_for_stream_done().answer_delta_chars,
+            usize::MAX
+        );
+    }
+
+    #[test]
+    fn clear_answer_delta_chars_leaves_other_fields_alone() {
+        let accum = PerStreamAccum::new_rc();
+        accum.add_answer_delta_chars(10);
+        accum.set_stream_end_reason("done".to_string());
+        accum.set_saw_final_response_timeline(true);
+        accum.clear_answer_delta_chars();
+        let s = accum.summarize_for_stream_done();
+        assert_eq!(s.answer_delta_chars, 0, "只清计数，不清收尾事实");
+        assert_eq!(s.stream_end_reason.as_deref(), Some("done"));
+        assert!(s.saw_final_response_timeline);
+    }
+
+    #[test]
+    fn stream_end_reason_is_last_write_wins() {
+        let accum = PerStreamAccum::new_rc();
+        accum.set_stream_end_reason("run_finished".to_string());
+        accum.set_stream_end_reason("stream_ended".to_string());
+        assert_eq!(
+            accum
+                .summarize_for_stream_done()
+                .stream_end_reason
+                .as_deref(),
+            Some("stream_ended")
+        );
+    }
+
+    #[test]
+    fn summary_is_a_snapshot() {
+        let accum = PerStreamAccum::new_rc();
+        accum.add_answer_delta_chars(2);
+        let before = accum.summarize_for_stream_done();
+        accum.add_answer_delta_chars(5);
+        assert_eq!(before.answer_delta_chars, 2, "已取走的快照不随后续写入变");
+        assert_eq!(accum.summarize_for_stream_done().answer_delta_chars, 7);
+    }
+
+    #[test]
+    fn saw_final_response_timeline_round_trips_both_ways() {
+        let accum = PerStreamAccum::new_rc();
+        accum.set_saw_final_response_timeline(true);
+        assert!(
+            accum
+                .summarize_for_stream_done()
+                .saw_final_response_timeline
+        );
+        accum.set_saw_final_response_timeline(false);
+        assert!(
+            !accum
+                .summarize_for_stream_done()
+                .saw_final_response_timeline
+        );
+    }
+}
