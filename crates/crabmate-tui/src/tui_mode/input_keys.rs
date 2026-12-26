@@ -93,6 +93,10 @@ impl LaneApp<'_> {
     /// 那条路已经封死（漏回去的 `Ctrl+O` / `Ctrl+E` 是呆在别的层干活）。
     /// `Home` / `End` 不加修饰时不归滚动：编辑器里最常用的粗定位是 PgUp/PgDn。
     fn on_editor_key(&mut self, key: &KeyEvent) -> bool {
+        // `/` 与 `n` / `N`：vim 里就是「查找 / 下一处 / 上一处」（与 `Ctrl+F` 同一套）。
+        if self.editor_find_alias_key(key) {
+            return true;
+        }
         // 编辑态（vim）先来：除滚动键之外的全部按键都归它（`Ctrl+F` 仍能开查找）。
         if self.st.editor.editing() && self.on_editor_edit_key(key) {
             return true;
@@ -199,6 +203,31 @@ impl LaneApp<'_> {
                 self.editor_quit(true);
                 true
             }
+        }
+    }
+
+    /// `/` 开查找、`n` / `N` 跳下一处 / 上一处（`Ctrl+F` / `Enter` / `Shift+Enter` 的别名键）。
+    ///
+    /// 只在「此刻这键算普通模式的键」的位置认它：只读视图，或编辑态的 Normal 提示
+    /// （Insert 里 `/` `n` 都是字符，`:` 命令行里 `/` 是命令的一部分）；查找输入态里
+    /// 也不抢（那时它们本来就是查找词）。
+    fn editor_find_alias_key(&mut self, key: &KeyEvent) -> bool {
+        if self.st.editor.find.open {
+            return false;
+        }
+        if self.st.editor.editing() && !self.st.editor.edit.normal_prompt() {
+            return false;
+        }
+        match key.code {
+            KeyCode::Char('/') => {
+                self.st.editor.find.begin();
+                true
+            }
+            KeyCode::Char(c @ ('n' | 'N')) => {
+                self.editor_find_step(c == 'n');
+                true
+            }
+            _ => false,
         }
     }
 

@@ -5,6 +5,10 @@
 //! 这里的 `fn` 都是 `EditorEdit` 的方法，靠「子模块能看父模块的私有字段」直接改 `raw`。
 
 use super::EditorEdit;
+use super::VimMode;
+
+/// 撤销栈上限：再多也只是把整份原文的旧副本堆在内存里。
+pub(in crate::tui_mode::editor_view) const UNDO_MAX: usize = 100;
 use super::col_byte;
 
 impl EditorEdit {
@@ -80,5 +84,46 @@ impl EditorEdit {
         self.raw[row].remove(at);
         self.raw[row].insert(at, c);
         true
+    }
+
+    /// 一次**真的改动了文本**之后：置脏标并把「改动前」那份推上撤销栈。
+    ///
+    /// `u` 自己走 [`Self::undo_pop`]（它不该再往栈里推一次），所以先看 `just_undone`。
+    pub(super) fn mark_changed(&mut self) {
+        if self.just_undone {
+            self.just_undone = false;
+            return;
+        }
+        self.dirty = true;
+        if self.undo.len() >= UNDO_MAX {
+            self.undo.remove(0);
+        }
+        // `shadow` 换成「改完之后」这份，推上去的是「改之前」那份。
+        let before = std::mem::replace(&mut self.shadow, self.raw.clone());
+        self.undo.push(before);
+    }
+
+    /// `u`：回到上一次改动前的原文（栈空就给一句提示，什么都不动）。
+    ///
+    /// 脏标按「和装载时那份一样吗」**重算**：撤回到原样之后 `:q` 不该再拦人。
+    pub(super) fn undo_pop(&mut self) -> bool {
+        let Some(prev) = self.undo.pop() else {
+            self.note = Some("没有可撤销的改动".to_string());
+            return false;
+        };
+        self.raw = prev;
+        self.shadow = self.raw.clone();
+        self.dirty = self.join() != self.baseline;
+        self.just_undone = true;
+        true
+    }
+
+    /// 编辑态里「此刻按的键算普通模式的键」吗：`active` + `Normal` + 没有开着的 `:`
+    /// 命令行 + 没有挂着的半个命令（`d` / `g` / `r`）。`/` 与 `n` 靠它决定认不认。
+    pub(crate) fn normal_prompt(&self) -> bool {
+        self.active
+            && self.mode == VimMode::Normal
+            && self.cmdline.is_none()
+            && self.pending.is_none()
     }
 }
