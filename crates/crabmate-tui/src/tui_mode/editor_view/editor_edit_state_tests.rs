@@ -173,3 +173,109 @@ fn plain_motion_keys_stay_out_of_edit_mode() {
         assert!(!a.st.editor.editing(), "`j` 在只读态不是进编辑的键");
     });
 }
+
+/// 普通模式新收的一批改键：`X` `s` `S` `D` `C` `~` `J` `r<c>`。
+///
+/// 一条一条按「进编辑 → 按那个键 → 看原文」的方式钉死：它们都是**改**键，错了就是改错原文。
+#[test]
+fn normal_mode_gains_x_s_d_c_tilde_join_and_replace() {
+    let opened = || {
+        let mut ed = EditorState::default();
+        ed.open_file("a.rs", 0);
+        ed.accept("abc\ndef\ngh\n");
+        assert!(ed.begin_edit().is_ok());
+        ed
+    };
+    let at = |ed: &mut EditorState, c: char| {
+        let _ = ed.apply_vim_key(&KeyEvent::new(KeyCode::Char(c), KeyModifiers::NONE));
+    };
+
+    // `X`：行首不动，第二列删掉前一个字符。
+    let mut ed = opened();
+    at(&mut ed, 'X');
+    assert_eq!(ed.edit.text(), "abc\ndef\ngh\n", "行首按 X 不该动");
+    at(&mut ed, 'l');
+    at(&mut ed, 'X');
+    assert_eq!(ed.edit.text(), "bc\ndef\ngh\n", "X 删光标前那个字符");
+
+    // `D`：删到行尾。
+    let mut ed = opened();
+    at(&mut ed, 'l');
+    at(&mut ed, 'D');
+    assert_eq!(ed.edit.text(), "a\ndef\ngh\n");
+
+    // `C`：删到行尾并进 Insert。
+    let mut ed = opened();
+    at(&mut ed, 'l');
+    at(&mut ed, 'C');
+    at(&mut ed, 'Z');
+    assert_eq!(ed.edit.text(), "aZ\ndef\ngh\n");
+
+    // `s`：删光标处那个字符并进 Insert。
+    let mut ed = opened();
+    at(&mut ed, 's');
+    at(&mut ed, 'Z');
+    assert_eq!(ed.edit.text(), "Zbc\ndef\ngh\n");
+
+    // `S`：清空整行并进 Insert。
+    let mut ed = opened();
+    at(&mut ed, 'S');
+    at(&mut ed, 'h');
+    at(&mut ed, 'i');
+    assert_eq!(ed.edit.text(), "hi\ndef\ngh\n");
+
+    // `~`：切大小写（并把光标右移一格）。
+    let mut ed = opened();
+    at(&mut ed, '~');
+    assert_eq!(ed.edit.text(), "Abc\ndef\ngh\n");
+
+    // `J`：把下一行接上来（不插空格）。
+    let mut ed = opened();
+    at(&mut ed, 'J');
+    assert_eq!(ed.edit.text(), "abcdef\ngh\n");
+
+    // `r<c>`：换掉光标处那个字符，光标不动。
+    let mut ed = opened();
+    at(&mut ed, 'r');
+    at(&mut ed, 'Z');
+    at(&mut ed, 'l');
+    assert_eq!(ed.edit.text(), "Zbc\ndef\ngh\n", "r 只换一个、光标不挪");
+}
+
+/// Normal 里的 `Esc` 回只读（走 `:q` 那条路）；有未保存改动时被拦下并给提示。
+#[test]
+fn esc_in_normal_leaves_edit_and_dirty_still_blocks_it() {
+    app(|a| {
+        a.st.editor.open_file("src/lib.rs", 0);
+        a.st.editor.accept_limited("ab\n", 100);
+        a.on_key(k(KeyCode::Char('i'), KeyModifiers::NONE)); // 只读 → Insert
+        assert!(a.st.editor.editing());
+        a.on_key(k(KeyCode::Esc, KeyModifiers::NONE)); // Insert → Normal
+        assert!(a.st.editor.editing(), "Insert 的 Esc 只回 Normal");
+        a.on_key(k(KeyCode::Esc, KeyModifiers::NONE)); // Normal → 只读
+        assert!(!a.st.editor.editing(), "Normal 的 Esc 该退出编辑");
+
+        a.on_key(k(KeyCode::Char('i'), KeyModifiers::NONE));
+        a.on_key(k(KeyCode::Char('z'), KeyModifiers::NONE)); // 改一个字符 → 脏
+        a.on_key(k(KeyCode::Esc, KeyModifiers::NONE));
+        a.on_key(k(KeyCode::Esc, KeyModifiers::NONE));
+        assert!(a.st.editor.editing(), "有未保存改动时 Esc 不该退出");
+        let note = a.st.editor.edit.note.clone().unwrap_or_default();
+        assert!(note.contains("未保存"), "要说出为什么：{note}");
+    });
+}
+
+/// 只读态按 `:` 进编辑态并开着命令行：紧接着敲 `q` + Enter 就退出编辑（`q!` 同）。
+#[test]
+fn colon_in_the_read_only_view_opens_the_cmdline() {
+    app(|a| {
+        a.st.editor.open_file("src/lib.rs", 0);
+        a.st.editor.accept_limited("ab\n", 100);
+        a.on_key(k(KeyCode::Char(':'), KeyModifiers::NONE));
+        assert!(a.st.editor.editing(), "`:` 该进编辑态（命令行开着）");
+        assert!(a.st.editor.edit_status().unwrap_or_default().contains(':'));
+        a.on_key(k(KeyCode::Char('q'), KeyModifiers::NONE));
+        a.on_key(k(KeyCode::Enter, KeyModifiers::NONE));
+        assert!(!a.st.editor.editing(), ":q 该回到只读");
+    });
+}
