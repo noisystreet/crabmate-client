@@ -11,6 +11,8 @@ On release: move `[Unreleased]` entries into a new version section and tag (e.g.
 
 ## [Unreleased]
 
+- **TUI `/help`: long rows wrap onto indented lines instead of being clipped.**
+
 - **User-data prefs writes (Web + TUI) send `If-Match`; a 409 re-reads and retries.** (#851)
 
 - **TUI: small tool outputs expand inline under the row (shared `inline_ok`).** (#849)
