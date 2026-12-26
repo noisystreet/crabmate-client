@@ -174,6 +174,8 @@ outcome），会牵动 `src/turn.rs` 的自动续流与 repl，故单列一项�
 transcript）、`PgUp`/`PgDn` · `Alt+↑/↓` · `Ctrl+Home`/`Ctrl+End` 滚动；`Ctrl+F` 是**文件内**查找（只搜当前这个文件，与聊天区搜 transcript 的 `/find` 两份状态互不影响：`Enter`/`Shift+Enter` 跳下/上一处、`Esc` 只关查找不退视图，有正文时提示行常驻「第 n / N 处」或「无匹配」，源码视图按源码行定位、md 预览按折行后的物理行定位）、`Ctrl+Y`（或 `/copy path`）把当前文件的**相对路径**送进剪贴板（内容仍走终端原生选择）、多 lane 时文件名行后补 `lane <名字>`（单 lane 省掉，恒等于当前这条；模式标签 `· 源码` / `· md 预览` 也在那一行，不再有第二行标题）；状态跟 lane 走并按 `ws_generation`
 丢弃过期回包，切工作区不会把别人的文件画在当前标题下；只读，不做保存）；设置面板（**W1+W2+W4 已落地**：`/settings` / F6 打开**全屏设置页**，分区为外观（`theme`）/ 模型（模型名 / API Base（网关预设下拉 + 自定义 URL）/ 温度 / 上下文长度 / 思考模式 / API 密钥）/ 会话（Agent role / 会话模式 / 只读工具缓存开关），三层显示并合并保存到 serve user-data，密钥写本机钥匙串；**W3 后置项未落地**：MCP 全局开关 / `tool_timeout_secs`、Session SQLite 开关，见
 [tui_settings_panel.md](./tui_settings_panel.md)）
+只读视图里按 `i` / `a` / `o` / `x` / `dd`（以及 `Delete`）这些**要改文件**的 vim 键会直接进编辑态（`i` 等落 Insert、`x` / `dd` 真的删），不必先 `/editor --edit`；`begin_edit` 那几道门照样拦（没开文件 / 还在读 / 读取失败 / **已截断**），拦下的原因写在底部读数。底部读数行常驻模式：只读态 `-- 只读 --`、编辑态 `-- NORMAL --` / `-- INSERT --`（带 `行:列`、`已修改`、`:w 保存` 等）。
+
 ### 注 2 · **P5**
 
 TTY 全屏可用；非白名单命令浮层审批（Esc=拒绝；Ctrl+E 展开看完整命令，展开后 ↑/↓、PgUp/PgDn、Home/End 滚动）；长对话可滚动（会话有更早历史时 `/older` 按 `before_index` 前插更早页，80 条/页，不清屏；已在顶部时新页保持贴顶，滚到顶再按 PgUp 会自动续翻）；多行可编辑发送（Alt+Enter 换行；粘贴整段文本经括号粘贴一次落进输入框，`CM_TUI_PASTE=off` 可关）；输入 `/` 弹出补全菜单（内建命令 + `GET /skills` 的 skill；↑↓ 选择 · Tab/Enter 补全 · Esc 关闭，候选为空时底部说明 skill 为何缺失）；左右两栏的列宽可按住分隔线拖拽调整，宽度记在**本机**（`$XDG_STATE_HOME/crabmate/tui-panes.json`，`CM_TUI_PANES_FILE`

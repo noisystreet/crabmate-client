@@ -146,20 +146,32 @@ impl LaneApp<'_> {
                 self.focus_workspace();
                 true
             }
-            // 只读态按 `i` / `a` / `o`（及大写同类）：**直接进编辑并进 Insert**（vim 同款），
-            // 不再让人先记住 `/editor --edit`。`begin_edit` 那几道门照样拦（没开文件 / 还在读 /
-            // 读取失败 / **已截断**），拦下的原因写进底部读数 ——「截断不许编辑」的闸不能绕
-            // （保存会把文件截短）。进门之后把这一键原样交给 vim 内核，`i` 就落到 Insert。
-            KeyCode::Char(c) if !self.st.editor.editing() && is_insert_entry(c) => {
-                match self.st.editor.begin_edit() {
-                    Ok(()) => {
-                        self.on_editor_edit_key(key);
-                    }
-                    Err(why) => self.st.editor.edit.note = Some(why),
-                }
+            // 只读态按到「要改文件」的 vim 键（`i` `a` `o` `x` `dd` …）：**直接进编辑**，
+            // 不再让人先记住 `/editor --edit`（vim 同款）。
+            KeyCode::Char(c) if !self.st.editor.editing() && is_edit_entry(c) => {
+                self.enter_edit_with_key(key);
+                true
+            }
+            // `Delete` 与 `x` 同一件事（删光标处一个字符），一样直进编辑。
+            KeyCode::Delete if !self.st.editor.editing() => {
+                self.enter_edit_with_key(key);
                 true
             }
             _ => false,
+        }
+    }
+
+    /// 只读态按到「改文件」的键：开编辑态，再把**这一键**原样交给 vim 内核
+    /// （`i` 落 Insert、`x` 删字符、`d` 只置上 `pending` 等第二个 `d`）。
+    ///
+    /// `begin_edit` 那几道门照样拦（没开文件 / 还在读 / 读取失败 / **已截断**）：拦下时把原因
+    /// 写进底部读数 —— 「截断不许编辑」的闸不能绕（保存会把文件截短）。
+    fn enter_edit_with_key(&mut self, key: &KeyEvent) {
+        match self.st.editor.begin_edit() {
+            Ok(()) => {
+                self.on_editor_edit_key(key);
+            }
+            Err(why) => self.st.editor.edit.note = Some(why),
         }
     }
 
@@ -249,11 +261,14 @@ impl LaneApp<'_> {
     }
 }
 
-/// 只读文件视图里能**直接进编辑**的那几个 vim 键（`i` `a` `o` 与大写同类）。
+/// 只读文件视图里能**直接进编辑**的 vim 键：进 Insert 的那几个 + 会改文件的那几个。
 ///
 /// 只读态没有 vim 上下文，所以这一键先开编辑态、再当普通模式的第一键交给内核。
-fn is_insert_entry(c: char) -> bool {
-    matches!(c, 'i' | 'a' | 'o' | 'I' | 'A' | 'O')
+/// 只列**内核真的实现**且**会改文件**的键：`X` / `s` / `S` / `D` 内核还没做（列进来会
+/// 变成「进了编辑态却什么都没发生」）；`h` `j` `k` `l` `G` `gg` 那些纯移动仍留在只读
+/// 这边（不让人翻两下就莫名其妙进了编辑态）；`:` 也不列（只读态没有可敲的命令）。
+fn is_edit_entry(c: char) -> bool {
+    matches!(c, 'i' | 'a' | 'o' | 'I' | 'A' | 'O' | 'x' | 'd')
 }
 
 #[cfg(test)]
