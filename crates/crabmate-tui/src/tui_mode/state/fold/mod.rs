@@ -342,16 +342,26 @@ impl UiState {
 
     // ── 折叠光标（`Ctrl+G`） ─────────────────────────────
 
-    /// `Ctrl+G`：进入折叠导航，落点是最靠近底部的那条摘要。
+    /// `Ctrl+G`：进入行导航，落点是最靠近底部的那条摘要（或可见的工具行）。
     ///
     /// 落在「最近一条」而不是「第一条」：会话长了以后要看的基本是刚跑完的那一轮，
     /// `/fold` 的手感也是最近一条 —— 两个入口落点相同，才不用记两套。
+    /// 折叠导航的光标能停的行：过程摘要行，**或工具行**（`Enter` / 左键打开它的详情，
+    /// issue #849）。
+    ///
+    /// 工具行不筛「有没有详情」：可导航的行要一眼可数 —— 没有详情时 `Enter` 会说一句原因，
+    /// 而不是让某一行莫名其妙跳不过去。
+    fn is_cursor_row(&self, idx: usize) -> bool {
+        match self.lines.get(idx) {
+            Some(l) if l.kind() == LineKind::Process => true,
+            // 折叠进摘要里的工具行**不可见** —— 光标不能停到看不见的行上。
+            Some(l) if l.kind() == LineKind::Tool => !l.is_hidden(),
+            _ => false,
+        }
+    }
+
     pub fn begin_fold_nav(&mut self) {
-        match self
-            .lines
-            .iter()
-            .rposition(|l| l.kind() == LineKind::Process)
-        {
+        match (0..self.lines.len()).rposition(|i| self.is_cursor_row(i)) {
             Some(idx) => {
                 self.fold_cursor = Some(idx);
                 // 进模式 = 接管方向键**和视口**：搜索锚点优先于折叠光标，留着它就会出现
@@ -360,11 +370,11 @@ impl UiState {
                 self.search_cursor = None;
                 self.slash.dismissed = true;
             }
-            None => self.push_line(LineKind::System, "没有可展开的执行过程"),
+            None => self.push_line(LineKind::System, "没有可导航的过程摘要或工具行"),
         }
     }
 
-    /// 折叠导航的按键入口：`Ctrl+G` 进、`↑/↓` 换一条、`Enter`/`Space` 开合、`Esc` 退。
+    /// 行导航的按键入口：`Ctrl+G` 进、`↑/↓` 换一条、`Enter` 做该行默认动作、`Esc` 退。
     /// 返回 `true` = 这个键归导航。
     ///
     /// **未激活时也认 `Ctrl+G`**：进入动作挂在这里而不是 `on_input_key` 的 match 上，
@@ -389,7 +399,7 @@ impl UiState {
             // 开合键 —— 它是可打印字符，占了它就等于「导航期间写不出 `a b`」，而这一点
             // 用户根本无从预料。
             KeyCode::Enter if !key.modifiers.contains(KeyModifiers::ALT) => {
-                self.toggle_cursor_run();
+                self.activate_cursor_row();
             }
             _ => return false,
         }
@@ -402,37 +412,36 @@ impl UiState {
             return;
         };
         let next = if down {
-            self.lines
-                .iter()
-                .enumerate()
-                .skip(cur + 1)
-                .find(|(_, l)| l.kind() == LineKind::Process)
+            (cur + 1..self.lines.len()).find(|&i| self.is_cursor_row(i))
         } else {
-            self.lines
-                .iter()
-                .enumerate()
-                .take(cur)
-                .rev()
-                .find(|(_, l)| l.kind() == LineKind::Process)
+            (0..cur).rev().find(|&i| self.is_cursor_row(i))
         };
-        if let Some((idx, _)) = next {
+        if let Some(idx) = next {
             self.fold_cursor = Some(idx);
         }
     }
 
-    /// `Enter` / `Space`：切换光标那条摘要。
+    /// `Enter`：对光标这一行做**默认动作** —— 摘要行开合它那段，工具行开它的详情
+    /// （issue #849）。两件事共用同一个键：光标停在哪一行，那个键说的是那一行的事。
     ///
     /// 光标**不动**：第二下按它是为了折回去，挪走就成了「展开一条、切换下一条」。
-    /// 摘要行本身不在了（回放换了 transcript）才退出导航。
-    fn toggle_cursor_run(&mut self) {
+    /// 那一行不在了、或已不是可导航的行（回放换了 transcript；折叠把工具行藏了进去）
+    /// 才退出导航 —— 判据与 `↑/↓` 用的是同一个 `is_cursor_row`。
+    fn activate_cursor_row(&mut self) {
         let Some(idx) = self.fold_cursor else {
             return;
         };
-        if self.lines.get(idx).map(LogLine::kind) != Some(LineKind::Process) {
+        if !self.is_cursor_row(idx) {
             self.fold_cursor = None;
             return;
         }
-        self.toggle_process_run(idx);
+        match self.lines.get(idx).map(LogLine::kind) {
+            Some(LineKind::Process) => {
+                self.toggle_process_run(idx);
+            }
+            Some(LineKind::Tool) => self.open_detail_at(idx),
+            _ => self.fold_cursor = None,
+        }
     }
 
     /// 一轮结束时的折叠：调用点只关心「这一轮怎么结束的」。

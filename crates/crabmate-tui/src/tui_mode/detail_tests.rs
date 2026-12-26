@@ -21,7 +21,7 @@ fn open_picks_the_nth_from_the_bottom() {
     st.push_line(LineKind::Tool, "✓ 第三条");
     for row in [0usize, 2] {
         st.tool_details.insert(
-            row,
+            st.lines[row].uid(),
             ToolDetail {
                 text: format!("out-{row}"),
                 truncated: false,
@@ -29,15 +29,21 @@ fn open_picks_the_nth_from_the_bottom() {
         );
     }
 
+    let bottom = st.lines[2].uid();
+    let top = st.lines[0].uid();
     st.open_detail_command(None);
     assert_eq!(
-        st.detail.map(|d| d.line),
-        Some(2),
+        st.detail.as_ref().map(|d| d.uid),
+        Some(bottom),
         "缺省 = 最近一条带详情的"
     );
 
     st.open_detail_command(Some("2"));
-    assert_eq!(st.detail.map(|d| d.line), Some(0), "从底部数第 2 条");
+    assert_eq!(
+        st.detail.as_ref().map(|d| d.uid),
+        Some(top),
+        "从底部数第 2 条"
+    );
 }
 
 /// 打不开的三种情形各自都要**说话**（命令已经从输入框消失，静默等于没发生）。
@@ -50,7 +56,7 @@ fn open_reports_each_way_of_failing() {
 
     st.push_line(LineKind::Tool, "✓ exec");
     st.tool_details.insert(
-        0,
+        st.lines[0].uid(),
         ToolDetail {
             text: "out".to_string(),
             truncated: false,
@@ -70,7 +76,7 @@ fn open_releases_the_search_anchor() {
     let mut st = UiState::new();
     st.push_line(LineKind::Tool, "✓ exec");
     st.tool_details.insert(
-        0,
+        st.lines[0].uid(),
         ToolDetail {
             text: "out".to_string(),
             truncated: false,
@@ -133,14 +139,19 @@ fn close_keys() {
 fn tiny_area_has_no_bounds() {
     let mut st = UiState::new();
     st.push_line(LineKind::Tool, "✓ exec");
+    let uid = st.lines[0].uid();
     st.tool_details.insert(
-        0,
+        uid,
         ToolDetail {
             text: "out".to_string(),
             truncated: false,
         },
     );
-    st.detail = Some(DetailOverlay { line: 0, scroll: 0 });
+    st.detail = Some(DetailOverlay {
+        uid,
+        title: "✓ exec".to_string(),
+        scroll: 0,
+    });
 
     assert_eq!(detail_scroll_bounds(Rect::new(0, 0, 10, 5), &st), (0, 0));
     let (total, body) = detail_scroll_bounds(Rect::new(0, 0, 80, 24), &st);
@@ -153,7 +164,12 @@ fn tiny_area_has_no_bounds() {
 fn missing_entry_yields_no_bounds() {
     let mut st = UiState::new();
     st.push_line(LineKind::Tool, "✓ exec");
-    st.detail = Some(DetailOverlay { line: 0, scroll: 0 });
+    let uid = st.lines[0].uid();
+    st.detail = Some(DetailOverlay {
+        uid,
+        title: "✓ exec".to_string(),
+        scroll: 0,
+    });
     assert_eq!(detail_scroll_bounds(Rect::new(0, 0, 80, 24), &st), (0, 0));
 }
 

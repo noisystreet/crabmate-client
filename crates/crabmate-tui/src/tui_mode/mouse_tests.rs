@@ -5,7 +5,7 @@ use std::time::{Duration, Instant};
 
 use crossterm::event::{KeyCode, KeyEvent, KeyModifiers, MouseButton, MouseEvent, MouseEventKind};
 
-use super::super::state::{Focus, LineKind};
+use super::super::state::{Focus, LineKind, ToolDetail};
 use super::super::test_support::{
     narrow_layout, test_app, test_client, test_prefs, visible_layout,
 };
@@ -267,6 +267,36 @@ fn clicking_a_summary_toggles_it_and_takes_the_keyboard_from_the_sidebar() {
             app.st.lines.iter().filter(|l| l.is_hidden()).count(),
             0,
             "摘要下的成员应已展开"
+        );
+    });
+}
+
+/// 点工具行 = 打开它的详情（issue #849），并像点摘要那样把键盘一起接过来。
+#[test]
+fn clicking_a_tool_row_opens_its_detail_and_takes_the_keyboard() {
+    with_wide_app(|app| {
+        app.st.push_line(LineKind::Tool, "✓ exec");
+        let uid = app.st.lines[0].uid();
+        app.st.tool_details.insert(
+            uid,
+            ToolDetail {
+                text: "out".to_string(),
+                truncated: false,
+            },
+        );
+        // 正文区自 y=5 起，窗口第 0 行就是那条工具行。
+        app.st.body_area = Some(Rect::new(1, 5, 20, 6));
+        app.st.body_rows_log = vec![Some(0)];
+        app.st.focus = Focus::Sidebar;
+
+        assert!(app.click_body(2, 5), "点中工具行要消费这一下");
+
+        assert_eq!(app.st.fold_cursor, Some(0), "光标落在这一行");
+        assert_eq!(app.st.focus, Focus::Input, "键路必须跟光标一起过来");
+        assert_eq!(
+            app.st.detail.as_ref().map(|d| d.uid),
+            Some(uid),
+            "点哪一行就开那一行的详情"
         );
     });
 }

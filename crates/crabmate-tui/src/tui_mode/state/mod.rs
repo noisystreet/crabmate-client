@@ -60,6 +60,10 @@ mod tools;
 mod detail_state;
 pub use detail_state::{DetailOverlay, ToolDetail};
 
+// transcript 行本体（字段 + 方法）单独成文件：本文件贴着 920 行/文件门禁。
+mod line;
+pub use line::LogLine;
+
 // 输入框的光标与按行导航（`backspace` / `delete_forward` / 方向键 / 行首行尾 / 上下行）：
 // 纯光标算术，只碰 `input` / `cursor`（issue #424 要加 `clarify` 字段）。
 mod cursor_edit;
@@ -221,148 +225,15 @@ fn next_rev() -> u64 {
     NEXT_LINE_REV.fetch_add(1, Ordering::Relaxed)
 }
 
-/// 一条 transcript 记录。
+/// 行 uid 的来源：也是全局单调，但与 `rev` 分工不同 ——
+/// `rev` 在**内容每次变化**时换新（缓存指纹），`uid` **创建时定死、永不改**。
 ///
-/// 字段私有、改内容只走下面几个方法：body 行级缓存只凭 [`LogLine::rev`] 判断
-/// 「这一行变没变」，谁绕过方法直接改文本，缓存就会一直显示旧内容。
-/// 收成私有等于让编译器替人记着这条规矩。
-#[derive(Debug, Clone)]
-pub struct LogLine {
-    kind: LineKind,
-    text: String,
-    /// thinking 折叠态（默认折叠；Ctrl+E 切换全局展开）。
-    collapsed: bool,
-    /// 工具行状态；仅供渲染分色与进度位，不参与文本（文本仍是 `tool_end_text` 的完整串）。
-    tool_state: ToolOutcome,
-    /// 被折叠进一条过程摘要行（issue #369）：`true` = 整行不渲染，展开时逐字还原。
-    /// 与 `collapsed`（一行折成一行预览）是两回事，见 [`Self::is_hidden`]。
-    hidden: bool,
-    /// 用户用 `/fold` 显式展开过（issue #369）：后续自动折叠不再碰它。
-    /// 没有这一位，展开的内容会在下一轮结束时被重新折回去 —— 用户意图被静默覆盖。
-    sticky_visible: bool,
-    /// 中途答案（工具之前流出的助手正文，= Desktop 的 `turn-commentary-*` 行）：折叠时按过程行处理。
-    commentary: bool,
-    /// 过程摘要行（`LineKind::Process`）的成员是否处于展开态：`false` = 折叠（`▸ `），
-    /// `true` = 展开（`▾ `）。只对这一种行有意义；其它行恒为 `false`。
-    ///
-    /// 与 `collapsed` 刻意分开：那个是「一行折成一行预览」（thinking），把摘要行的
-    /// 开合塞进去会让 `Ctrl+E` 的全局 thinking 切换顺手改掉过程段的开合。
-    run_open: bool,
-    /// 行版本：内容 / 折叠 / 工具状态每变一次就换一个新值，供 body 行级缓存做指纹（O(1)）。
-    /// 不用「文本长度」或逐行哈希：前者漏等长替换，后者每帧都要重算一遍全文。
-    rev: u64,
-}
+/// 为什么要它（issue #849）：`/detail` 的侧表与浮层原来用**行号**当键，于是 `/older`
+/// 前插一次就要手工平移 6 处行号状态。行号会漂，uid 不会 —— 行的位置变了，uid 跟着走。
+static NEXT_LINE_UID: AtomicU64 = AtomicU64::new(1);
 
-impl LogLine {
-    /// `collapsed` 由调用方按全局 thinking 展开态传入（thinking 默认折叠，
-    /// 用户 Ctrl+E 展开后新建的 thinking 行也应保持展开）。
-    fn new(kind: LineKind, text: &str, collapsed: bool) -> Self {
-        Self {
-            kind,
-            text: text.to_string(),
-            collapsed,
-            // 非工具行没有状态可言；工具行由 `tool_start` 换成 `Running`。
-            tool_state: ToolOutcome::Unknown,
-            commentary: false,
-            hidden: false,
-            sticky_visible: false,
-            run_open: false,
-            rev: next_rev(),
-        }
-    }
-
-    /// 同上，但给定初始工具状态（回放的历史行 / 刚起的工具行）。
-    fn with_tool_state(
-        kind: LineKind,
-        text: &str,
-        collapsed: bool,
-        tool_state: ToolOutcome,
-    ) -> Self {
-        Self {
-            tool_state,
-            ..Self::new(kind, text, collapsed)
-        }
-    }
-
-    /// 从落盘数据还原一行（历史回放）：文本与成败一次落定。
-    pub(crate) fn replayed(
-        kind: LineKind,
-        text: &str,
-        collapsed: bool,
-        tool_ok: Option<bool>,
-    ) -> Self {
-        Self::with_tool_state(kind, text, collapsed, ToolOutcome::from_ok(tool_ok))
-    }
-
-    #[must_use]
-    pub(crate) fn kind(&self) -> LineKind {
-        self.kind
-    }
-
-    #[must_use]
-    pub(crate) fn text(&self) -> &str {
-        &self.text
-    }
-
-    #[must_use]
-    pub(crate) fn is_collapsed(&self) -> bool {
-        self.collapsed
-    }
-
-    #[must_use]
-    pub(crate) fn tool_state(&self) -> ToolOutcome {
-        self.tool_state
-    }
-
-    /// 行版本 —— body 行级缓存的指纹。
-    #[must_use]
-    pub(crate) fn rev(&self) -> u64 {
-        self.rev
-    }
-
-    fn touch(&mut self) {
-        self.rev = next_rev();
-    }
-
-    fn append(&mut self, delta: &str) {
-        self.text.push_str(delta);
-        self.touch();
-    }
-
-    /// 工具结果回填：文本与状态一起换。
-    fn finish(&mut self, text: String, ok: Option<bool>) {
-        self.text = text;
-        self.tool_state = ToolOutcome::from_ok(ok);
-        self.touch();
-    }
-
-    /// 整行文本替换（旁注行的同轮改写，见 `state_context` 的 `note_context_trim`）。
-    ///
-    /// 与 `append` 分开：那里接的是增量，这里换的是整条公告（次数与两个数字都变了）。
-    fn set_text(&mut self, text: &str) {
-        if self.text != text {
-            self.text = text.to_string();
-            self.touch();
-        }
-    }
-
-    #[must_use]
-    pub(crate) fn is_commentary(&self) -> bool {
-        self.commentary
-    }
-    /// 标成中途答案（只由 `tools::mark_commentary_before_tools` 调；版本跟着换，body 缓存才不给旧行）。
-    fn mark_commentary(&mut self) {
-        self.commentary = true;
-        self.touch();
-    }
-
-    /// 折叠态变化（没变就不动版本，免得白白让缓存重建）。
-    fn set_collapsed(&mut self, collapsed: bool) {
-        if self.collapsed != collapsed {
-            self.collapsed = collapsed;
-            self.touch();
-        }
-    }
+fn next_uid() -> u64 {
+    NEXT_LINE_UID.fetch_add(1, Ordering::Relaxed)
 }
 
 /// 在途的历史回放请求（`GET /conversation/messages`）。
@@ -505,7 +376,7 @@ pub struct UiState {
     /// 键是**行号**而不是 `tool_call_id`：结果到达时 `tool_pending` 正好持有那一行的行号，
     /// 且「行号跟着前插平移」已有现成一处（`state_history::prepend_replayed`）。`BTreeMap`
     /// 而不是 `HashMap`：从底部数第 n 条与总量淘汰都要按行号顺序取。
-    pub(super) tool_details: BTreeMap<usize, ToolDetail>,
+    pub(super) tool_details: BTreeMap<u64, ToolDetail>,
     /// `tool_details` 当前占用的字符数（与被截断的那个量同口径：**字符**，不是字节）。
     pub(super) detail_chars: usize,
     /// `/detail` 浮层（`Some` 时占住主区，按键只认滚动与关闭）。
@@ -539,8 +410,9 @@ pub struct UiState {
     pub body_top_log: Option<usize>,
     /// 折叠 / 展开后待下一帧恢复的视口锚点（`Some` = 还没钉回去）。
     pub reanchor_log: Option<usize>,
-    /// 折叠光标（`Ctrl+G`）：指向一条 `Process` 摘要行。`↑/↓` 在摘要之间移动、
-    /// `Enter` / `Space` 切换开合、`Esc` 退出。`None` = 未激活，输入框照常收键。
+    /// 折叠光标（`Ctrl+G`）：指向一条 `Process` 摘要行**或一条工具行**（issue #849）。
+    /// `↑/↓` 在两者之间移动、`Enter` 做该行的默认动作（摘要开合 / 工具行开详情）、`Esc` 退出。
+    /// `None` = 未激活，输入框照常收键。
     ///
     /// 与 `search_cursor` 分开：`after_fold_change` 每次切换都会释放搜索锚点（那是
     /// `/find` 的语义），而折叠光标必须停在原地 —— 两者混用就是「展开完接着想按 ↓ 时

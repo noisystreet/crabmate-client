@@ -324,8 +324,9 @@ impl LaneApp<'_> {
         self.use_selected();
     }
 
-    /// 左键点正文区：落在过程摘要行上就切换它的开合，并把折叠光标落上去（之后可直接用
-    /// `↑/↓` 换一条、`Enter` 再切）。返回 `true` = 已消费。
+    /// 左键点正文区：落在过程摘要行上就切换它的开合，落在**工具行**上就打开它的详情
+    /// （issue #849），两种都把光标落上去（之后可直接用 `↑/↓` 换一条、`Enter` 再来一次）。
+    /// 返回 `true` = 已消费。
     ///
     /// 点在别的正文行（答案 / 用户消息 / 分隔线）上**不**消费：那一下的本意通常是
     /// 「回到输入框」，吞掉它会让焦点停在侧栏不动，正是「点了没反应」的来源。
@@ -340,7 +341,10 @@ impl LaneApp<'_> {
                 false
             }
             BodyHit::Log(idx)
-                if self.st.lines.get(idx).map(LogLine::kind) == Some(LineKind::Process) =>
+                if matches!(
+                    self.st.lines.get(idx).map(LogLine::kind),
+                    Some(LineKind::Process | LineKind::Tool)
+                ) =>
             {
                 // 键路必须跟光标一起过来：命中后我们 `return true`（不落到兜底的「收回
                 // 输入框」），若焦点还留在侧栏，接着按 ↑/↓ 走的是 `on_sidebar_key` ——
@@ -349,7 +353,12 @@ impl LaneApp<'_> {
                 self.st.focus_by_pointer = false;
                 self.st.confirm_delete = None;
                 self.st.fold_cursor = Some(idx);
-                self.st.toggle_process_run(idx);
+                // 摘要行开合它那段；工具行打开它的详情（`Enter` 走的是同一个分派）。
+                if self.st.lines.get(idx).map(LogLine::kind) == Some(LineKind::Process) {
+                    self.st.toggle_process_run(idx);
+                } else {
+                    self.st.open_detail_at(idx);
+                }
                 true
             }
             BodyHit::Log(_) => {

@@ -26,8 +26,7 @@ use super::state::UiState;
 pub(super) const USAGE_COL: usize = 34;
 
 /// 判定散在别的模块、没有热键条目的键（快捷键分组之外的那些）。
-const MISC_KEYS_LINE: &str =
-    "其它键：Ctrl+G 折叠导航 · PgUp/PgDn 翻页 · Ctrl+End 回底部 · 回合中 Enter 排队发送";
+const MISC_KEYS_LINE: &str = "其它键：Ctrl+G 行导航（折叠 / 工具详情）· PgUp/PgDn 翻页 · Ctrl+End 回底部 · 回合中 Enter 排队发送";
 
 /// 分区域操作（会话栏 / 连接 / 工作区 / 审批 / 澄清）。只写「在哪按什么」，长尾规则进 docs。
 const AREA_LINES: &[(&str, &str)] = &[
