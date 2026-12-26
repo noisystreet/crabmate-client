@@ -150,10 +150,10 @@ pub fn stream_err_impact_web_api_bearer(l: Locale) -> &'static str {
 pub fn stream_err_hint_web_api_bearer(l: Locale) -> &'static str {
     match l {
         Locale::ZhHans => {
-            "打开设置 →「Web API 共享密钥」，填入与 CM_WEB_API_BEARER_TOKEN 相同的值并保存（不是模型 API_KEY），然后重试。"
+            "打开 设置 →「连接」→「Web API 共享密钥」，填入与 CM_WEB_API_BEARER_TOKEN 相同的值并保存（不是模型 API_KEY；多条连接要在这条连接上各填一次），然后重试。"
         }
         Locale::En => {
-            "Open Settings → “Web API shared secret”, enter the same value as CM_WEB_API_BEARER_TOKEN (not the LLM API_KEY), save, then retry."
+            "Open Settings → “Connection” → “Web API shared secret”, enter the same value as CM_WEB_API_BEARER_TOKEN (not the LLM API_KEY; each connection needs its own), save, then retry."
         }
     }
 }
@@ -233,5 +233,17 @@ mod tests {
         let line = stream_empty_reply_diag_line(Locale::ZhHans, Some("truncated"), true, 0);
         assert!(line.contains("输出被截断"), "{line}");
         assert!(!line.contains("truncated"), "{line}");
+    }
+
+    /// Web Bearer 的引导必须与 401 那条文案指**同一条**设置路径（`web_api_bearer_settings_path`，
+    /// 由设置页自己的标签拼出）。这里是 `&'static str`，没法跟着 `format!` 走 —— 所以用这条护栏
+    /// 让「设置页改了分区名 / 块标题」在测试里红，而不是留下一句指向旧菜单名的引导。
+    #[test]
+    fn web_api_bearer_hint_shares_the_settings_path_with_the_401_guide() {
+        for l in [Locale::ZhHans, Locale::En] {
+            let hint = stream_err_hint_web_api_bearer(l);
+            let path = crate::i18n::web_api_bearer_settings_path(l);
+            assert!(hint.contains(&path), "{hint}");
+        }
     }
 }

@@ -16,23 +16,114 @@ pub fn api_err_request_failed(l: Locale) -> &'static str {
     }
 }
 
-fn api_err_http_401_guide(l: Locale) -> &'static str {
+/// 401 文案的**连接上下文**：这条连接打的是哪台 serve、它的凭据槽里有没有值。
+///
+/// 多连接（单窗口多 lane / 多窗口）时「去设置里填密钥」不够用：用户不知道该在**哪条**
+/// 连接上填，也分不清「没配过」和「配了但两边不是同一个值」—— 这两个字段正是那两件事
+/// 的判据。取值由拿得到那条 lane 作用域的调用点负责（`api/http_scoped.rs::send_json`）；
+/// 本模块保持纯函数：不读 `ACTIVE`、不碰 IO。
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct ApiErrAuthContext {
+    /// 这条连接的基址（已规范化）；空串 = 与页面同 Origin，文案里就不点名。
+    pub api_base: String,
+    /// 这条连接的凭据槽里是否已有非空 Bearer。
+    pub bearer_set: bool,
+}
+
+/// `（http://127.0.0.1:8081）` / ` (http://127.0.0.1:8081)`；基址为空时不给括号。
+fn api_err_401_target(l: Locale, base: &str) -> String {
+    let t = base.trim();
+    if t.is_empty() {
+        return String::new();
+    }
     match l {
-        Locale::ZhHans => {
-            "请在设置 →「Web API 共享密钥」填入与 CM_WEB_API_BEARER_TOKEN 相同的值（不是模型 API_KEY）"
-        }
-        Locale::En => {
-            "Open Settings → “Web API shared secret” and enter the same value as CM_WEB_API_BEARER_TOKEN (not the LLM API_KEY)"
-        }
+        Locale::ZhHans => format!("（{t}）"),
+        Locale::En => format!(" ({t})"),
+    }
+}
+
+/// 设置入口的**单一来源**：路径里的两级标题直接取设置页自己的 i18n 标签
+/// （`settings_section_connection_title` / `settings_block_web_api_bearer`）。
+///
+/// 手写一份「设置 →「连接」→「Web API 共享密钥」」等于把菜单名复制进错误文案：设置页改了
+/// 分区名或块名，这里就变成一条指不到任何东西的引导，而没人会想起来 grep 它。
+pub fn web_api_bearer_settings_path(l: Locale) -> String {
+    let section = super::settings_section_connection_title(l);
+    let block = super::settings_block_web_api_bearer(l);
+    match l {
+        Locale::ZhHans => format!("设置 →「{section}」→「{block}」"),
+        Locale::En => format!("Settings → “{section}” → “{block}”"),
+    }
+}
+
+/// 401 且**这条连接还没存过密钥**：点名是哪台 serve，以及在哪条连接上填什么。
+fn api_err_http_401_guide_missing(l: Locale, base: &str) -> String {
+    let target = api_err_401_target(l, base);
+    let path = web_api_bearer_settings_path(l);
+    match l {
+        Locale::ZhHans => format!(
+            "本连接的 serve{target}要求 Web API 共享密钥，而这条连接还没保存：在这条连接上打开 {path}，填入该 serve 的 CM_WEB_API_BEARER_TOKEN（或它系统钥匙串里的 web_api_bearer，`crabmate web-bearer status` 可查）——不是模型 API_KEY；多条连接各存一份，保存后本页自动重试"
+        ),
+        Locale::En => format!(
+            "the serve of this connection{target} requires the Web API shared secret and this connection has none saved: open {path} on this connection and enter that serve's CM_WEB_API_BEARER_TOKEN (or its keyring web_api_bearer — `crabmate web-bearer status` says whether it is set) — not the LLM API_KEY. Each connection keeps its own copy; saving retries automatically."
+        ),
+    }
+}
+
+/// 401 且**这条连接存过密钥**：两边不是同一个值（serve 侧换过密钥，或填的是另一台的）。
+fn api_err_http_401_guide_rejected(l: Locale, base: &str) -> String {
+    let target = api_err_401_target(l, base);
+    let path = web_api_bearer_settings_path(l);
+    match l {
+        Locale::ZhHans => format!(
+            "这条连接保存的 Web API 共享密钥被它的 serve{target}拒绝：它与该 serve 当前生效的 CM_WEB_API_BEARER_TOKEN（config 的 web_api_bearer_token / 系统钥匙串 web_api_bearer）不是同一个值。核对后在这条连接上打开 {path} 重新保存（serve 侧换过密钥就得重填）"
+        ),
+        Locale::En => format!(
+            "the Web API shared secret saved on this connection was rejected by its serve{target}: it differs from that serve's current CM_WEB_API_BEARER_TOKEN (config web_api_bearer_token / keyring web_api_bearer). Check it, then open {path} on this connection and save it again (a rotated secret must be re-entered)."
+        ),
+    }
+}
+
+/// 没有连接上下文的兜底引导（拿不到作用域的调用点）：仍然指路到同一条设置路径。
+fn api_err_http_401_guide_plain(l: Locale) -> String {
+    let path = web_api_bearer_settings_path(l);
+    match l {
+        Locale::ZhHans => format!(
+            "在这条连接上打开 {path}，填入该 serve 的 CM_WEB_API_BEARER_TOKEN（或它系统钥匙串里的 web_api_bearer，`crabmate web-bearer status` 可查）——不是模型 API_KEY；多条连接各存一份，保存后本页自动重试"
+        ),
+        Locale::En => format!(
+            "open {path} on this connection and enter that serve's CM_WEB_API_BEARER_TOKEN (or its keyring web_api_bearer — `crabmate web-bearer status` says whether it is set) — not the LLM API_KEY. Each connection keeps its own copy; saving retries automatically."
+        ),
+    }
+}
+
+fn api_err_http_401_guide(l: Locale, auth: Option<&ApiErrAuthContext>) -> String {
+    match auth {
+        Some(c) if c.bearer_set => api_err_http_401_guide_rejected(l, c.api_base.as_str()),
+        Some(c) => api_err_http_401_guide_missing(l, c.api_base.as_str()),
+        None => api_err_http_401_guide_plain(l),
     }
 }
 
 /// HTTP 非 2xx 时的回显：`detail` 为空且为 404 时提示重启 `serve`；401 引导 Web Bearer。
+///
+/// 没有连接上下文时走这条（`api_err_http_status_with_auth` 的 `None` 分支）。
 pub fn api_err_http_status(l: Locale, status: u16, detail: &str) -> String {
+    api_err_http_status_with_auth(l, status, detail, None)
+}
+
+/// [`api_err_http_status`] 的**带连接上下文**版本：401 时点名是哪台 serve，并区分
+/// 「这条连接没存过密钥」与「存了但不匹配」两种引导（措辞不同，动作也不同）。
+pub fn api_err_http_status_with_auth(
+    l: Locale,
+    status: u16,
+    detail: &str,
+    auth: Option<&ApiErrAuthContext>,
+) -> String {
     let base = api_err_request_failed(l);
     let detail = detail.trim();
     if status == 401 {
-        let guide = api_err_http_401_guide(l);
+        let guide = api_err_http_401_guide(l, auth);
         if detail.is_empty() {
             return format!("{base} (401): {guide}");
         }
@@ -477,6 +568,91 @@ mod tests {
             assert!(!api_err_stream_unterminated(l).is_empty());
             assert!(!is_stream_gone_error(&api_err_stream_unterminated(l)));
             assert!(!is_stream_stopped_error(&api_err_stream_unterminated(l)));
+        }
+    }
+
+    fn auth_ctx(base: &str, bearer_set: bool) -> ApiErrAuthContext {
+        ApiErrAuthContext {
+            api_base: base.to_string(),
+            bearer_set,
+        }
+    }
+
+    /// 401 的引导要分清「这条连接还没存过密钥」与「存了但不匹配」—— 两件事该做的动作
+    /// 不同（去填 vs 先核对再重填），而且都要点名**是哪台 serve**：多连接时用户才知道
+    /// 该在哪条连接上动手。
+    #[test]
+    fn http_401_guide_splits_missing_from_rejected_and_names_the_serve() {
+        for l in [Locale::ZhHans, Locale::En] {
+            let missing = api_err_http_status_with_auth(
+                l,
+                401,
+                "",
+                Some(&auth_ctx("http://127.0.0.1:8081", false)),
+            );
+            let rejected = api_err_http_status_with_auth(
+                l,
+                401,
+                "",
+                Some(&auth_ctx("http://127.0.0.1:8081", true)),
+            );
+
+            assert!(missing.contains("http://127.0.0.1:8081"));
+            assert!(rejected.contains("http://127.0.0.1:8081"));
+            assert_ne!(
+                missing, rejected,
+                "「没配过」与「配了不匹配」不能给同一句话"
+            );
+            // 两条都指到同一条设置路径（由设置页自己的标签拼出，见 web_api_bearer_settings_path）。
+            let path = web_api_bearer_settings_path(l);
+            assert!(missing.contains(&path), "{missing}");
+            assert!(rejected.contains(&path), "{rejected}");
+        }
+    }
+
+    /// 指路的设置路径必须由设置页自己的标签拼出：硬写一份菜单名，改标题时这里就会
+    /// 留下一条指不到任何东西的引导。
+    #[test]
+    fn settings_path_is_built_from_the_settings_labels() {
+        for l in [Locale::ZhHans, Locale::En] {
+            let path = web_api_bearer_settings_path(l);
+            assert!(
+                path.contains(crate::i18n::settings_section_connection_title(l)),
+                "{path}"
+            );
+            assert!(
+                path.contains(crate::i18n::settings_block_web_api_bearer(l)),
+                "{path}"
+            );
+        }
+    }
+
+    /// 基址为空（与页面同 Origin）时不给空括号；没有上下文时仍要有可执行的引导。
+    #[test]
+    fn http_401_guide_survives_without_a_base_or_context() {
+        for l in [Locale::ZhHans, Locale::En] {
+            let same_origin =
+                api_err_http_status_with_auth(l, 401, "denied", Some(&auth_ctx("  ", false)));
+            assert!(!same_origin.contains("（）"), "{same_origin}");
+            assert!(!same_origin.contains("()"), "{same_origin}");
+
+            let plain = api_err_http_status(l, 401, "");
+            assert!(plain.contains(&web_api_bearer_settings_path(l)), "{plain}");
+        }
+    }
+
+    /// 非 401 的文案不该被连接上下文改动（否则 404/405 的说明会被悄悄换掉）。
+    #[test]
+    fn auth_context_only_touches_the_401_branch() {
+        let ctx = auth_ctx("http://127.0.0.1:8081", false);
+        for status in [400, 404, 405, 500, 503] {
+            for l in [Locale::ZhHans, Locale::En] {
+                assert_eq!(
+                    api_err_http_status_with_auth(l, status, "", Some(&ctx)),
+                    api_err_http_status(l, status, ""),
+                    "{status}"
+                );
+            }
         }
     }
 }
