@@ -56,6 +56,7 @@ pub mod tool_card_input;
 pub mod tool_display;
 pub mod turn_lifecycle;
 pub mod url;
+pub mod user_data_write;
 pub mod workspace;
 pub mod workspace_git;
 pub mod workspace_rel;

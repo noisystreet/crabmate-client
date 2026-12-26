@@ -5,6 +5,7 @@
 //! 避免覆盖 Desktop 独有的字段。
 
 use crabmate_client_api::paths;
+use crabmate_client_api::user_data_write::{UserDataWriteOutcome, classify_user_data_write};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
@@ -14,6 +15,13 @@ use crate::serve::error::TermError;
 /// `GET/PUT /user-data/prefs` 的完整 DTO（镜像前端 `UserPrefsDto`）。
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 pub struct UserPrefsDto {
+    /// 写版本（`#851` / Server #1621 乐观锁）：`GET` 回的值，`PUT` 时作为 `If-Match: "<n>"`。
+    ///
+    /// `Option` 而不是 `u64`：**`None` = 老 serve 没有这个字段**（也含「没读到」），
+    /// 此时只能退回无条件写。用 `0` 表示「没拿到」会把「新 serve 的初始 revision 0」
+    /// 一起吞掉，那一档就再也拿不到 `If-Match` 保护。
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub revision: Option<u64>,
     #[serde(default)]
     pub last_workspace_root: Option<String>,
     /// 最近打开的工作区根（新在前；与 `last_workspace_root` 同步为首项）。
@@ -93,17 +101,36 @@ pub async fn fetch_user_data_prefs(client: &ServeClient) -> Result<UserPrefsDto,
     client.get_json(paths::USER_DATA_PREFS).await
 }
 
-/// `PUT /user-data/prefs`（全量 DTO；2xx 即成功，不解析响应体）。
-pub async fn put_user_data_prefs(
+/// `PUT /user-data/prefs` 的 body：DTO 全量，但**摘掉 `revision`**。
+///
+/// `revision` 是版本凭据而不是数据（`#851`）：它只走 `If-Match` 头。留在 body 里等于把
+/// 一份**旧**版本号当设置写回去 —— 新 serve 忽略它、老 serve 也忽略它，但一旦哪天服务端
+/// 拿 body 的 `revision` 做校验，这一份就会变成一次永远失败的写。
+fn prefs_put_body(prefs: &UserPrefsDto) -> Result<Value, TermError> {
+    let mut body = serde_json::to_value(prefs).map_err(|e| TermError::Message(e.to_string()))?;
+    if let Some(obj) = body.as_object_mut() {
+        obj.remove("revision");
+    }
+    Ok(body)
+}
+
+/// `PUT /user-data/prefs`（全量 DTO，**条件写**：`#851`）。
+///
+/// `if_match` 必须是紧邻那次 `GET` 的 `revision`（两者必须同源）：带上 `If-Match: "<n>"` 后，
+/// 盘上已被别的窗口改过时 Server 回 409 `USER_DATA_CONFLICT` 且**不写盘** —— 于是「读到的
+/// 版本」和「写进去的依据」一旦不一致就会当场暴露，而不是静默覆盖别人的改动。
+///
+/// 判定交给 `crabmate_client_api::user_data_write`（与 Web 前端同一份分类），这里只搬字节。
+pub async fn put_user_data_prefs_conditional(
     client: &ServeClient,
     prefs: &UserPrefsDto,
-) -> Result<(), TermError> {
-    client
-        .put_json_no_content(
-            paths::USER_DATA_PREFS,
-            &serde_json::to_value(prefs).map_err(|e| TermError::Message(e.to_string()))?,
-        )
-        .await
+    if_match: Option<u64>,
+) -> Result<UserDataWriteOutcome, TermError> {
+    let body = prefs_put_body(prefs)?;
+    let (status, etag, text) = client
+        .put_json_conditional(paths::USER_DATA_PREFS, &body, if_match)
+        .await?;
+    Ok(classify_user_data_write(status, etag.as_deref(), &text))
 }
 
 /// `GET /user-data/llm-overrides`。
@@ -204,6 +231,31 @@ mod tests {
         assert_eq!(v.get("locale").unwrap(), &serde_json::Value::Null);
         let back: UserPrefsDto = serde_json::from_value(v).unwrap();
         assert_eq!(back.cm_role.as_deref(), Some("coder"));
+    }
+
+    /// `revision` 是版本凭据：`GET` 缺字段（老 serve）→ `None`，有了才带上；写回时不进 body。
+    #[test]
+    fn revision_is_a_header_credential_not_payload() {
+        let mut d = UserPrefsDto {
+            theme: Some("dark".into()),
+            ..Default::default()
+        };
+        assert_eq!(d.revision, None, "老 serve 的 body 没有 revision 字段");
+
+        d.revision = Some(7);
+        let body = prefs_put_body(&d).unwrap();
+        assert!(
+            body.get("revision").is_none(),
+            "revision 不能随 body 写回去"
+        );
+        assert_eq!(body.get("theme").unwrap(), "dark");
+
+        // body 里带着 revision 时读得出来（新 serve）。
+        let back: UserPrefsDto =
+            serde_json::from_value(json!({"theme": "dark", "revision": 3})).unwrap();
+        assert_eq!(back.revision, Some(3), "0 也要与「没拿到」区分开");
+        let zero: UserPrefsDto = serde_json::from_value(json!({"revision": 0})).unwrap();
+        assert_eq!(zero.revision, Some(0));
     }
 
     #[test]
