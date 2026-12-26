@@ -16,7 +16,7 @@
 use serde::Deserialize;
 use web_sys::{Request, RequestInit};
 
-use crate::i18n::Locale;
+use crate::i18n::{ApiErrAuthContext, Locale};
 
 use super::browser::{api_url_on, auth_headers_for, prepare_api_auth_on};
 use super::connection_scope::{self, ScopeHolder};
@@ -45,7 +45,21 @@ async fn send_json<T: for<'de> Deserialize<'de>>(
     let url = api_url_on(scope, url);
     let req = Request::new_with_str_and_init(&url, &init)
         .map_err(|e| ApiHttpError::message_only(format!("request: {:?}", e)))?;
-    do_fetch_json(req, loc).await
+    // 上下文在 `prepare_api_auth_on` **之后**取：`bearer_set` 要反映水合后的真实值，
+    // 否则「钥匙串里有、内存还没水合」会被报成「这条连接没存过密钥」。
+    let auth = auth_context(scope);
+    do_fetch_json(req, loc, Some(&auth)).await
+}
+
+/// 401 文案的连接上下文：这条 lane 打的是哪台 serve（基址）、它的凭据槽里有没有值。
+///
+/// 只读 `scope`（不碰 `ACTIVE`）：后台 lane 的轮询也走这里，读前台会把「哪台被拒」报成
+/// 别人的地址。`bearer_set` 让文案分得清「这条连接没存过密钥」与「存了但不匹配」。
+fn auth_context(scope: &ScopeHolder) -> ApiErrAuthContext {
+    ApiErrAuthContext {
+        api_base: scope.api_base(),
+        bearer_set: !scope.bearer().trim().is_empty(),
+    }
 }
 
 /// 带**显式作用域**的 JSON 请求（#569）：每条 lane 自己的请求都走这条。

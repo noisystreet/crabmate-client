@@ -8,9 +8,9 @@
 //! 到 UI 边界的公开签名仍是 `Result<_, String>`：`From<ApiHttpError> for String` 取
 //! `message`，故文案与改造前逐字符相同。
 
-use crate::i18n::Locale;
+use crate::i18n::{ApiErrAuthContext, Locale};
 
-use super::http::http_status_error;
+use super::http::http_error_detail_from_body;
 
 /// 一次 JSON 请求失败：`status` 是 serve 的回应码（非 2xx 响应才有；`None` = 传输层失败 /
 /// JSON 解析失败 / 200 带业务 `error` 字段），`message` 是给用户看的文案。
@@ -21,11 +21,24 @@ pub(crate) struct ApiHttpError {
 }
 
 impl ApiHttpError {
-    /// 非 2xx 响应：文案与 [`http_status_error`] 同源（i18n 文案 + detail 提取）。
-    pub(crate) fn from_status(status: u16, body: &str, loc: Locale) -> Self {
+    /// 非 2xx 响应：文案与 `i18n::api_err_http_status` 同源（i18n 文案 + detail 提取）。
+    ///
+    /// `auth` 是 401 文案的**连接上下文**（这条 lane 打哪台 serve、有没有存过密钥）：
+    /// 只有 `do_fetch_json` 手上有那条 lane 的作用域，其它状态码不看它。
+    pub(crate) fn from_status(
+        status: u16,
+        body: &str,
+        loc: Locale,
+        auth: Option<&ApiErrAuthContext>,
+    ) -> Self {
         Self {
             status: Some(status),
-            message: http_status_error(status, body, loc),
+            message: crate::i18n::api_err_http_status_with_auth(
+                loc,
+                status,
+                http_error_detail_from_body(body).as_str(),
+                auth,
+            ),
         }
     }
 
@@ -76,6 +89,11 @@ mod tests {
     use super::ApiHttpError;
     use crate::i18n::Locale;
 
+    /// 不带连接上下文的构造（这些用例关心的不是 401 文案）。
+    fn from_status(status: u16, body: &str, loc: Locale) -> ApiHttpError {
+        ApiHttpError::from_status(status, body, loc, None)
+    }
+
     /// status 读的是字段，不是文案：500 的响应不会因为文案里有括号数字被当成别的状态。
     ///
     /// 旧实现 `err.find('(')` 取文案里第一个括号做 parse。`api_err_http_status` 的文案恰好
@@ -83,8 +101,7 @@ mod tests {
     /// 里自带的括号数字 —— 见下一条用例的 `目录已存在 (405)`。
     #[test]
     fn status_comes_from_the_field_not_the_text() {
-        let e =
-            ApiHttpError::from_status(500, r#"{"error":"see (404) in the log"}"#, Locale::ZhHans);
+        let e = from_status(500, r#"{"error":"see (404) in the log"}"#, Locale::ZhHans);
 
         assert_eq!(e.status, Some(500));
         assert!(!e.route_unavailable());
@@ -95,13 +112,13 @@ mod tests {
     fn route_unavailable_is_only_404_or_405() {
         for s in [404, 405] {
             assert!(
-                ApiHttpError::from_status(s, "", Locale::ZhHans).route_unavailable(),
+                from_status(s, "", Locale::ZhHans).route_unavailable(),
                 "{s}"
             );
         }
         for s in [200, 400, 500] {
             assert!(
-                !ApiHttpError::from_status(s, "", Locale::ZhHans).route_unavailable(),
+                !from_status(s, "", Locale::ZhHans).route_unavailable(),
                 "{s}"
             );
         }
@@ -115,25 +132,47 @@ mod tests {
     fn create_directory_unsupported_needs_422_and_the_field_name() {
         let body = r#"{"error":"extra not permitted: create_directory"}"#;
 
-        assert!(
-            ApiHttpError::from_status(422, body, Locale::ZhHans).create_directory_unsupported()
-        );
+        assert!(from_status(422, body, Locale::ZhHans).create_directory_unsupported());
         // 422 但文案没提字段 → 是真错误，不该被当成「旧后端不认这个字段」静默回退
         assert!(
-            !ApiHttpError::from_status(422, r#"{"error":"bad path"}"#, Locale::ZhHans)
+            !from_status(422, r#"{"error":"bad path"}"#, Locale::ZhHans)
                 .create_directory_unsupported()
         );
         // 文案提了字段但状态码不是 422 → 不是那条判断
-        assert!(
-            !ApiHttpError::from_status(500, body, Locale::ZhHans).create_directory_unsupported()
-        );
+        assert!(!from_status(500, body, Locale::ZhHans).create_directory_unsupported());
     }
 
     #[test]
     fn into_string_yields_the_rendered_message() {
-        let e = ApiHttpError::from_status(404, "", Locale::En);
+        let e = from_status(404, "", Locale::En);
         let message = e.message.clone();
 
         assert_eq!(String::from(e), message);
+    }
+
+    /// 连接上下文要一路走到文案里（`send_json` → `do_fetch_json` → `from_status`）：
+    /// 少了这一跳，401 就退回那句不提 serve、也不分「没配过 / 不匹配」的泛泛引导。
+    #[test]
+    fn auth_context_reaches_the_401_message() {
+        use crate::i18n::ApiErrAuthContext;
+
+        let ctx = ApiErrAuthContext {
+            api_base: "http://127.0.0.1:8081".to_string(),
+            bearer_set: false,
+        };
+        let body = r#"{"code":"UNAUTHORIZED","message":"缺少或无效的 Web API 凭证"}"#;
+        let with_ctx = ApiHttpError::from_status(401, body, Locale::ZhHans, Some(&ctx));
+
+        assert_eq!(with_ctx.status, Some(401));
+        assert!(with_ctx.message.contains("http://127.0.0.1:8081"));
+        assert_ne!(
+            with_ctx.message,
+            from_status(401, "", Locale::ZhHans).message
+        );
+        // 非 401 不受上下文影响（否则 404/405 的说明会被换掉）。
+        assert_eq!(
+            ApiHttpError::from_status(404, "", Locale::ZhHans, Some(&ctx)).message,
+            from_status(404, "", Locale::ZhHans).message
+        );
     }
 }

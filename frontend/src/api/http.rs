@@ -599,12 +599,14 @@ pub(crate) fn http_status_error(status: u16, body: &str, loc: Locale) -> String 
 pub(super) async fn do_fetch_json<T: for<'de> Deserialize<'de>>(
     req: Request,
     loc: Locale,
+    // 401 文案的连接上下文（这条 lane 打哪台 serve、有没有存过密钥）；其它状态码不用。
+    auth: Option<&i18n::ApiErrAuthContext>,
 ) -> Result<T, ApiHttpError> {
     let resp = do_fetch(&req, loc).await?;
     let status = resp.status();
     let s = read_response_text(&resp, loc).await?;
     if !(200..300).contains(&status) {
-        return Err(ApiHttpError::from_status(status, &s, loc));
+        return Err(ApiHttpError::from_status(status, &s, loc, auth));
     }
     serde_json::from_str(&s).map_err(|e| ApiHttpError::message_only(e.to_string()))
 }
