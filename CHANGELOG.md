@@ -11,6 +11,8 @@ On release: move `[Unreleased]` entries into a new version section and tag (e.g.
 
 ## [Unreleased]
 
+- **TUI `/editor`: read-only vim cursor (`h` `j` `k` `l` `G` `gg`); `:w` baseline fix.** (#656)
+
 - **TUI `/editor`: `u` undo, and `/` + `n` / `N` for find (vim keys).** (#656)
 
 - **TUI `/editor`: more vim edit keys (`X` `s` `S` `D` `C` `~` `J` `r` `:`); `Esc` quits.** (#656)

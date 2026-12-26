@@ -100,6 +100,7 @@ impl LaneApp<'_> {
             return false;
         };
         let content = self.st.editor.edit.text();
+        self.st.editor.edit.begin_save(content.clone());
         let client = self.client.clone().into_owned();
         let out = LaneTx::new(self.id, self.tx.clone());
         handle.spawn(async move {
