@@ -71,44 +71,6 @@ fn ShellTopbarIdeMenus(ide_menu_bar_bridge: RwSignal<Option<IdeMenuBarBridge>>) 
     }
 }
 
-#[component]
-fn ShellTopbarFileStatusSlot(
-    locale: RwSignal<Locale>,
-    editor_layout_mode: RwSignal<bool>,
-    ide_menu_bar_bridge: RwSignal<Option<IdeMenuBarBridge>>,
-) -> impl IntoView {
-    view! {
-        <div
-            class="shell-topbar-file-status"
-            class:shell-topbar-file-status--active=move || editor_layout_mode.get()
-            data-testid="shell-topbar-file-status"
-        >
-            <Show when=move || editor_layout_mode.get()>
-                {move || match ide_menu_bar_bridge.get() {
-                    Some(bridge) => {
-                        let ide_path = bridge.signals.ide_path;
-                        let ide_text = bridge.signals.ide_text;
-                        let ide_baseline = bridge.signals.ide_baseline;
-                        view! {
-                            <Show when=move || ide_text.get() != ide_baseline.get()>
-                                <span class="ide-dirty-dot" aria-hidden="true">"●"</span>
-                                <span class="sr-only">
-                                    {move || i18n::ide_tab_unsaved_aria(locale.get())}
-                                </span>
-                            </Show>
-                            <span class="shell-topbar-file-path">
-                                {move || ide_path.get().unwrap_or_default()}
-                            </span>
-                        }
-                        .into_any()
-                    }
-                    None => ().into_any(),
-                }}
-            </Show>
-        </div>
-    }
-}
-
 /// 顶栏 leading 槽：IDE / 会话菜单（按 editor 模式二选一）。
 ///
 /// 布局切换不在顶栏：它与 TUI 一致地放在状态栈里（`view` chip），
@@ -181,11 +143,6 @@ pub fn mobile_shell_header_view(signals: MobileShellHeaderSignals) -> impl IntoV
                         })
                     />
                 </Show>
-                <ShellTopbarFileStatusSlot
-                    locale=locale
-                    editor_layout_mode=editor_layout_mode
-                    ide_menu_bar_bridge=ide_menu_bar_bridge
-                />
                 <div class="shell-topbar-end">
                     <Show when=move || {
                         // 桌面无边框壳才要最小化/最大化/关闭；Android 远程壳不显示
