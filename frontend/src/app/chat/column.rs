@@ -569,6 +569,11 @@ fn ChatComposerPane(signals: ChatComposerPaneSignals) -> impl IntoView {
     view! {
         <div
             class="composer composer-ds"
+            // 编辑器布局下输入区收起，但**这两件事**要留住：澄清问卷（阻塞门）与在途回合
+            // （「停止」按钮在输入区里，收起来就没法停）。
+            class:composer--keep=move || {
+                pending_clarification.get().is_some() || stream_turn_busy_ui.get()
+            }
             class:composer-drop-active=move || drop_hl.is_active()
             on:dragenter=move |ev: web_sys::DragEvent| {
                 drop_hl.on_drag_enter(&ev);
@@ -657,7 +662,10 @@ fn ChatComposerPane(signals: ChatComposerPaneSignals) -> impl IntoView {
 ///
 /// `ide_body` 由壳层传入（`IdeSession::body` 的信号束）。两层都**常驻挂载**、只切显隐：
 /// 卸载会把 CodeMirror 句柄与已打开的标签一起丢掉，也会让 transcript 的滚动锚点归零。
-/// composer 不进主区——与 TUI 的 `/editor` 视图同一个口径（切视图不打断正在跑的回合）。
+/// 编辑器布局下**输入区整块让给文件列**（`chat-column--editor`，与 TUI 的 `/editor` 视图同一
+/// 口径：视图占满那一列、键盘归编辑器）。两个例外（`.composer--keep` 仍显示）：**澄清问卷**
+/// （阻塞门，藏起来等于把人卡住）与**在途回合**（「停止」按钮只在输入区里，收起来就没法停）。
+/// 回合仍照常流式（transcript 那层只是 hidden）。
 pub fn chat_column_view(shell: ChatColumnShell, ide_body: AnyView) -> impl IntoView {
     let editor_open = shell.app.shell_ui.editor_layout_mode;
     // Home/End 归对话主区：编辑器打开时整列让位（见 `keydown_handler_when_chat_visible`）。
@@ -667,6 +675,7 @@ pub fn chat_column_view(shell: ChatColumnShell, ide_body: AnyView) -> impl IntoV
     view! {
                 <div
                     class="chat-column"
+                    class:chat-column--editor=move || editor_open.get()
                     data-testid="chat-column"
                     on:keydown:capture=home_end_nav
                 >
