@@ -672,7 +672,7 @@ fn push_merged(
 
 /// 底部读数行：查找输入态 / 编辑态读数 / 查找命中 + 两类截断说明（**不写快捷键清单** ——
 /// 整列预览里那串字每帧都在又最长，键位的权威是 `/help` 与 `hotkey_docs`）。
-fn hint_line(ed: &EditorState, width: usize, pal: &Palette) -> Line<'static> {
+pub(super) fn hint_line(ed: &EditorState, width: usize, pal: &Palette) -> Line<'static> {
     // 查找输入态：整行让给它。此刻每个键都归查找，底下再写「Esc 返回聊天」只会让人误以为
     // Esc 是退视图（那是输入框为空时的事；查找态里 Esc 只关查找）。
     if let Some(prompt) = ed.find.prompt() {
@@ -687,9 +687,18 @@ fn hint_line(ed: &EditorState, width: usize, pal: &Palette) -> Line<'static> {
             Style::default().fg(pal.hit),
         ));
     }
-    // 命中读数排在**最前**：它是查找唯一的反馈（视图占着主区，写进 transcript 也看不见），
-    // 而窄终端只会从尾部裁。
-    let mut hint = ed.find.inline_note().unwrap_or_default();
+    // 只读态底部**常驻** `-- 只读 --`：与编辑态的 `-- INSERT --` / `-- NORMAL --` 对着看，
+    // 一眼知道自己在哪。以前这一行在只读态大多是空的 —— 按 `i` 没反应时屏幕上没有任何
+    // 东西解释为什么（键盘归编辑器独占，键被吞了）。
+    let mut hint = "-- 只读 --".to_string();
+    if let Some(note) = ed.edit.note.as_deref() {
+        push_reading(&mut hint, note);
+    }
+    // 命中读数排在**最前**（紧随状态）：它是查找唯一的反馈（视图占着主区，写进
+    // transcript 也看不见），而窄终端只会从尾部裁。
+    if let Some(note) = ed.find.inline_note() {
+        push_reading(&mut hint, &note);
+    }
     if ed.truncated {
         push_reading(&mut hint, "已截断");
     }

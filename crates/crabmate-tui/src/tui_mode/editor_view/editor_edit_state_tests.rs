@@ -102,3 +102,29 @@ fn esc_leaves_the_editor_view_even_with_a_draft() {
         );
     });
 }
+
+/// 只读态底部常驻 `-- 只读 --`；按 `i` 不再是静默 no-op —— 说出为什么，且**不进**编辑态。
+///
+/// 这条抓的是「键盘归编辑器独占」带来的那类误会：键被吞掉 + 屏幕无解释 = 看起来键坏了。
+#[test]
+fn the_read_only_footer_names_the_state_and_i_explains_why() {
+    app(|a| {
+        a.st.editor.open_file("src/lib.rs", 0);
+        a.st.editor.accept_limited("fn main() {}\n", 100);
+        let footer = |a: &mut LaneApp<'_>| {
+            crate::tui_mode::editor_view::hint_line(&a.st.editor, 80, &a.st.palette)
+                .spans
+                .iter()
+                .map(|s| s.content.as_ref())
+                .collect::<String>()
+        };
+        let before = footer(a);
+        assert!(before.contains("-- 只读 --"), "只读态要写出状态：{before}");
+
+        a.on_key(k(KeyCode::Char('i'), KeyModifiers::NONE));
+        assert!(!a.st.editor.editing(), "只读态按 i 不该偷偷进编辑态");
+        let after = footer(a);
+        assert!(after.contains("-- 只读 --"), "读完还得是只读：{after}");
+        assert!(after.contains("--edit"), "按 i 要给一句为什么：{after}");
+    });
+}

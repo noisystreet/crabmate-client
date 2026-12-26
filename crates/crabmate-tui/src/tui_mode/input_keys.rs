@@ -146,6 +146,13 @@ impl LaneApp<'_> {
                 self.focus_workspace();
                 true
             }
+            // 只读态按 `i` / `a` / `o`（及大写的同类）：以前是**静默** no-op —— 键盘归编辑器
+            // 独占，键被吞掉而屏幕上没有任何解释，看起来就是「键坏了」。这里只把原因写进
+            // 底部读数，**不**偷偷进编辑（`--edit` 那道门是有意的：保存会改文件）。
+            KeyCode::Char(c) if !self.st.editor.editing() && is_insert_entry(c) => {
+                self.st.editor.edit.note = Some("只读：/editor --edit <路径> 才能编辑".to_string());
+                true
+            }
             _ => false,
         }
     }
@@ -234,6 +241,13 @@ impl LaneApp<'_> {
             ed.reveal_row(row, visible);
         }
     }
+}
+
+/// 只读文件视图里「想进插入模式」的那几个 vim 键（`i` `a` `o` 与大写同类）。
+///
+/// 只读态根本没有 vim 上下文，这几个键唯一的用处就是告诉人「你按错门了」。
+fn is_insert_entry(c: char) -> bool {
+    matches!(c, 'i' | 'a' | 'o' | 'I' | 'A' | 'O')
 }
 
 #[cfg(test)]

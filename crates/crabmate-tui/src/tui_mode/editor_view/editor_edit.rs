@@ -488,6 +488,9 @@ impl EditorState {
         self.edit.mode = VimMode::Normal;
         self.edit.pending = None;
         self.edit.cmdline = None;
+        // 退出编辑态后底部回到 `-- 只读 --`：上一道模式的读数（`已修改` / `:w 保存`）留着
+        // 就变成了在只读态里说编辑态的话。
+        self.edit.note = None;
     }
 
     /// 把一个键交给 vim 内核；内容变了就重建渲染行 + 作废缓存，并让视口跟上光标。
