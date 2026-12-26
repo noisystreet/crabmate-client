@@ -125,7 +125,7 @@ pub fn nav_hide_search_panel_aria(l: Locale) -> &'static str {
     nav_hide_search_panel(l)
 }
 
-/// 品牌行「筛选」按钮：打开筛选与搜索面板。
+/// 会话列表头「筛选」按钮（issue #847 起在列表头，不再在品牌行）：打开筛选与搜索面板。
 pub fn nav_show_search_panel(l: Locale) -> &'static str {
     match l {
         Locale::ZhHans => "筛选与搜索",
@@ -144,9 +144,9 @@ pub fn nav_toggle_search_panel_aria(l: Locale, open: bool) -> &'static str {
 /// 悬停于会话列表区时的提示：如何打开管理会话 / 筛选 / 搜索。
 pub fn nav_rail_scroll_search_hint(l: Locale) -> &'static str {
     match l {
-        Locale::ZhHans => "点顶部筛选按钮，或在列表空白处右键可管理会话、筛选与搜索",
+        Locale::ZhHans => "点「会话」行右边的搜索按钮，或在列表空白处右键可管理会话、筛选与搜索",
         Locale::En => {
-            "Use the filter button above, or right-click empty area for manage / filter / search"
+            "Use the search button at the end of the sessions row, or right-click empty area for manage / filter / search"
         }
     }
 }

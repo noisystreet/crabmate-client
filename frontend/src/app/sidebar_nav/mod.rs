@@ -25,7 +25,7 @@ use debounce::{
     GLOBAL_MESSAGE_SEARCH_DEBOUNCE_MS, SIDEBAR_SESSION_FILTER_DEBOUNCE_MS,
     debounce_signal_to_effect, rail_context_menu_target_is_session_row_or_hit,
 };
-use mode_actions::NavRailBrandActions;
+use mode_actions::{NavRailBrandActions, NavRailSearchToggle};
 use search_panel::nav_rail_search_panel;
 use session_rail::{NavRailSessionScrollSignals, nav_rail_session_scroll_inner};
 
@@ -83,15 +83,8 @@ pub fn sidebar_nav_view(signals: SidebarNavSignals) -> impl IntoView {
                     new_session=new_session.clone()
                     mobile_nav_open=mobile_nav_open
                     sidebar_rail_collapsed=sidebar_rail_collapsed
-                    sidebar_search_panel_open=sidebar_search_panel_open
                 />
             </div>
-            {nav_rail_search_panel(
-                locale,
-                sidebar_search_panel_open,
-                sidebar_session_query,
-                global_message_query,
-            )}
             <div
                 class="nav-rail-scroll"
                 prop:title=move || crate::i18n::nav_rail_scroll_search_hint(locale.get())
@@ -106,7 +99,26 @@ pub fn sidebar_nav_view(signals: SidebarNavSignals) -> impl IntoView {
                     sidebar_rail_ctx_menu.set(Some((x, y)));
                 }
             >
-                <div class="nav-rail-scroll-label">{move || crate::i18n::nav_recent(locale.get())}</div>
+                // 列表头（会话标签 + 筛选/搜索开关 + 展开的面板）整块吸顶（issue #847）：
+                // 它在 `.nav-rail-scroll` 里，不吸顶的话滚到长列表下半就再也找不到筛选入口；
+                // 面板不跟着吸顶的话它的「收起」按钮也会滚走。
+                <div class="nav-rail-scroll-head">
+                    <div class="nav-rail-scroll-head-row">
+                        <div class="nav-rail-scroll-label">
+                            {move || crate::i18n::nav_recent(locale.get())}
+                        </div>
+                        <NavRailSearchToggle
+                            locale=locale
+                            sidebar_search_panel_open=sidebar_search_panel_open
+                        />
+                    </div>
+                    {nav_rail_search_panel(
+                        locale,
+                        sidebar_search_panel_open,
+                        sidebar_session_query,
+                        global_message_query,
+                    )}
+                </div>
                 {nav_rail_session_scroll_inner(NavRailSessionScrollSignals {
                     locale,
                     sidebar_search_panel_open,
