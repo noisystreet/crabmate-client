@@ -13,6 +13,8 @@ On release: move `[Unreleased]` entries into a new version section and tag (e.g.
 
 - **TUI `/editor` hides the composer and takes the whole column; the view owns the keys.** (#656)
 
+- **TUI `/editor` drops the keybinding hint footer; only find / truncation readings stay.** (#656)
+
 - **TUI `/editor` can edit and save a file, in vim mode (`--edit`, `:w`).** (#656)
 
 - **shadcn-dark: visible borders, lifted ramp; fonts ship with dist (no Google Fonts).** (#689)

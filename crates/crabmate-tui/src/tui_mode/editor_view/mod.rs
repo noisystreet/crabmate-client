@@ -681,7 +681,8 @@ fn push_merged(
     }
 }
 
-/// 提示行：查找态 / 滚动键位 + 返回方式 + 切模式 + 两类截断说明。
+/// 底部读数行：查找输入态 / 编辑态读数 / 查找命中 + 两类截断说明（**不写快捷键清单** ——
+/// 整列预览里那串字每帧都在又最长，键位的权威是 `/help` 与 `hotkey_docs`）。
 fn hint_line(ed: &EditorState, width: usize, pal: &Palette) -> Line<'static> {
     // 查找输入态：整行让给它。此刻每个键都归查找，底下再写「Esc 返回聊天」只会让人误以为
     // Esc 是退视图（那是输入框为空时的事；查找态里 Esc 只关查找）。
@@ -700,28 +701,27 @@ fn hint_line(ed: &EditorState, width: usize, pal: &Palette) -> Line<'static> {
     // 命中读数排在**最前**：它是查找唯一的反馈（视图占着主区，写进 transcript 也看不见），
     // 而窄终端只会从尾部裁。
     let mut hint = ed.find.inline_note().unwrap_or_default();
-    hint.push_str(match ed.mode {
-        EditorMode::Source => {
-            "PgUp/PgDn · 滚轮/Alt+↑↓ 滚动 · Ctrl+F 查找 · Ctrl+Y 复制路径 · Ctrl+T 或 Esc 回聊天 · /editor --md 预览 · --edit 编辑"
-        }
-        EditorMode::Markdown => {
-            "md 预览 · PgUp/PgDn · 滚轮/Alt+↑↓ 滚动 · Ctrl+F 查找 · Ctrl+Y 复制路径 · Ctrl+T 或 Esc 回聊天 · /editor --src 看源码"
-        }
-    });
     if ed.truncated {
-        hint.push_str(" · 已截断");
+        push_reading(&mut hint, "已截断");
     }
     // 预览自己的上限（[`super::editor_md::MD_MAX_SOURCE_LINES`]）：截断了就得说出来，
     // 否则「文档就这么长」和「只解析了前面一段」在屏幕上长得一样。
     if ed.mode == EditorMode::Markdown
         && let Some(cut) = ed.md_cache.as_ref().filter(|c| c.is_cut())
     {
-        hint.push_str(&format!(" · 仅前 {} 行", cut.source_lines));
+        push_reading(&mut hint, &format!("仅前 {} 行", cut.source_lines));
     }
     Line::from(Span::styled(
         clip(&hint, width),
         Style::default().fg(pal.muted),
     ))
+}
+
+fn push_reading(buf: &mut String, part: &str) {
+    if !buf.is_empty() {
+        buf.push_str(" · ");
+    }
+    buf.push_str(part);
 }
 
 impl LaneApp<'_> {
