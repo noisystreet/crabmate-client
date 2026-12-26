@@ -299,11 +299,22 @@ pub fn set_readonly_tool_ttl_cache_follow_server_in_memory(follow: bool) {
 pub fn persist_readonly_tool_ttl_cache_follow_server(follow: bool, loc: Locale) {
     set_readonly_tool_ttl_cache_follow_server_in_memory(follow);
     leptos::task::spawn_local(async move {
-        let Ok(mut prefs) = super::user_data::fetch_user_data_prefs(loc).await else {
-            return;
-        };
-        prefs.disable_readonly_tool_ttl_cache = Some(!follow);
-        let _ = super::user_data::put_user_data_prefs(&prefs, loc).await;
+        use crabmate_client_api::user_data_write::UserDataWriteOutcome;
+        // 最多两次：这是「一个开关」，值就一个 —— 409 之后再读一次写一次就够了，
+        // 不值得上 `user_prefs_sync` 那条「基线合并 + 退避重试」的链。
+        for _ in 0..2 {
+            let Ok(mut prefs) = super::user_data::fetch_user_data_prefs(loc).await else {
+                return;
+            };
+            // GET 到的 `revision` 就是这次写的依据（`#851`）；`None`（老 serve）= 无条件写。
+            let if_match = prefs.revision;
+            prefs.disable_readonly_tool_ttl_cache = Some(!follow);
+            match super::user_data::put_user_data_prefs(&prefs, if_match, loc).await {
+                // 别的窗口刚写过：重读一次再写（下一次循环的 GET 会带上新 revision）。
+                Ok(UserDataWriteOutcome::Conflict) => continue,
+                _ => return,
+            }
+        }
     });
 }
 

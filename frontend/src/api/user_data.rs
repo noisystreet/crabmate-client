@@ -1,6 +1,7 @@
 //! `GET` / `PUT` / `POST` **`/user-data/*`**（本机用户数据目录，见 `docs/design/user_data_dir.md`）。
 
 use crabmate_client_api::paths;
+use crabmate_client_api::user_data_write::{UserDataWriteOutcome, classify_user_data_write};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use wasm_bindgen::JsCast;
@@ -17,6 +18,12 @@ use super::connection_scope::{self, ScopeHolder};
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 pub struct UserPrefsDto {
+    /// 写版本（`#851` / Server #1621 乐观锁）：`GET` 回的值，`PUT` 时作为 `If-Match: "<n>"`。
+    ///
+    /// `Option` 而不是 `u64`：**`None` = 老 serve 没有这个字段** ⇒ 不带 `If-Match`
+    /// （行为与之前一致）。用 `0` 表示「没拿到」会把「新 serve 的初始 revision 0」一起吞掉。
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub revision: Option<u64>,
     #[serde(default)]
     pub last_workspace_root: Option<String>,
     /// 最近打开的工作区根（新在前；与 `last_workspace_root` 同步为首项）。
@@ -181,7 +188,7 @@ async fn fetch_json<T: for<'de> Deserialize<'de>>(
     fetch_json_on(&connection_scope::active_holder(), method, url, loc).await
 }
 
-/// PUT 失败：尽力读服务器错误体并组装「HTTP {status}[: detail]」消息。
+/// PUT 失败：尽力读服务器错误体，文案交给 [`put_error_text`]（两处 PUT 用同一份拼法）。
 async fn put_no_content_error(resp: Response, loc: Locale) -> Result<String, String> {
     let status = resp.status();
     let detail = JsFuture::from(resp.text().map_err(|e| format!("text: {e:?}"))?)
@@ -189,16 +196,7 @@ async fn put_no_content_error(resp: Response, loc: Locale) -> Result<String, Str
         .ok()
         .and_then(|t| t.as_string())
         .unwrap_or_default();
-    let msg = if detail.trim().is_empty() {
-        format!("{} ({status})", crate::i18n::api_err_request_failed(loc))
-    } else {
-        format!(
-            "{} ({status}): {}",
-            crate::i18n::api_err_request_failed(loc),
-            detail.trim()
-        )
-    };
-    Ok(msg)
+    Ok(put_error_text(status, &detail, loc))
 }
 
 /// 带**显式作用域**的 JSON PUT（#569）；`keepalive` 供流结束边界与页面离开时使用。
@@ -240,26 +238,131 @@ async fn put_json_no_content_with_keepalive_on(
     }
 }
 
-async fn put_json_no_content_on(
-    scope: &ScopeHolder,
+/// 零参壳（读前台 lane 的作用域）：**条件** `PUT`，回 `(status, ETag 头, body 文本)`。
+///
+/// 本文件只有这一处「零参 + 读作用域」的入口（`scripts/active_scope_budget.txt` 的
+/// ratchet）：[`put_json_no_content`] 与 [`put_user_data_prefs_value`] 都从这里走，
+/// 不再各自读一次 `active_holder()`。
+async fn put_json_conditional(
     url: &str,
     body: &str,
+    if_match: Option<u64>,
     loc: Locale,
-) -> Result<(), String> {
-    put_json_no_content_with_keepalive_on(scope, url, body, loc, false).await
+) -> Result<(u16, Option<String>, String), String> {
+    put_json_conditional_on(&connection_scope::active_holder(), url, body, if_match, loc).await
 }
 
 async fn put_json_no_content(url: &str, body: &str, loc: Locale) -> Result<(), String> {
-    put_json_no_content_on(&connection_scope::active_holder(), url, body, loc).await
+    let (status, _, detail) = put_json_conditional(url, body, None, loc).await?;
+    if (200..300).contains(&status) {
+        Ok(())
+    } else {
+        Err(put_error_text(status, &detail, loc))
+    }
+}
+
+/// 非 2xx 的文案：「{请求失败} ({status})[: detail]」—— 与 [`put_no_content_error`] 同形。
+fn put_error_text(status: u16, detail: &str, loc: Locale) -> String {
+    let base = crate::i18n::api_err_request_failed(loc);
+    let detail = detail.trim();
+    if detail.is_empty() {
+        format!("{base} ({status})")
+    } else {
+        format!("{base} ({status}): {detail}")
+    }
 }
 
 pub async fn fetch_user_data_prefs(loc: Locale) -> Result<UserPrefsDto, String> {
     fetch_json("GET", paths::USER_DATA_PREFS, loc).await
 }
 
-pub async fn put_user_data_prefs(prefs: &UserPrefsDto, loc: Locale) -> Result<(), String> {
-    let body = serde_json::to_string(prefs).map_err(|e| e.to_string())?;
-    put_json_no_content(paths::USER_DATA_PREFS, &body, loc).await
+/// **条件** `PUT`（`#851`）：可带 `If-Match: "<n>"`，且**不**把非 2xx 当 `Err` ——
+/// 回 `(status, ETag 头, body 文本)`，判定交给 `client_api::user_data_write`。
+///
+/// 为什么不复用 [`put_json_no_content_with_keepalive_on`]：那边把非 2xx 压成一个
+/// 「HTTP {status}: {body}」字符串，`USER_DATA_CONFLICT` 那个 code 与写后 revision 的
+/// `ETag` 就都没了 —— 而「冲突要重读重合并重试」正是靠这两个值判定的。
+///
+/// `if_match: None` = 不带该头 = 无条件写（老 serve / 旧行为）。
+async fn put_json_conditional_on(
+    scope: &ScopeHolder,
+    url: &str,
+    body: &str,
+    if_match: Option<u64>,
+    loc: Locale,
+) -> Result<(u16, Option<String>, String), String> {
+    let init = RequestInit::new();
+    init.set_method("PUT");
+    prepare_api_auth_on(scope, &init).await;
+    let h = auth_headers_for(scope);
+    let _ = h.set("Content-Type", "application/json");
+    if let Some(revision) = if_match {
+        // 只发单个强 ETag：Server 对弱 ETag / 列表回 400 `INVALID_IF_MATCH`。
+        let _ = h.set("If-Match", &format!("\"{revision}\""));
+    }
+    init.set_headers(&h);
+    init.set_body(&wasm_bindgen::JsValue::from_str(body));
+    let url = api_url_on(scope, url);
+    let req = Request::new_with_str_and_init(&url, &init).map_err(|e| format!("request: {e:?}"))?;
+    let w = window().ok_or_else(|| crate::i18n::api_err_no_window(loc).to_string())?;
+    let resp_val = JsFuture::from(w.fetch_with_request(&req))
+        .await
+        .map_err(|e| format!("fetch: {e:?}"))?;
+    let resp: Response = resp_val
+        .dyn_into()
+        .map_err(|_| crate::i18n::api_err_response_type(loc))?;
+    let status = resp.status();
+    // `ETag` 只有在 Server 的 CORS `expose_headers` 里列了才读得到（Server #1621 已加）；
+    // 读不到就是 `None` —— 下一个版本的 If-Match 只能靠重读拿。
+    let etag = resp
+        .headers()
+        .get("etag")
+        .ok()
+        .flatten()
+        .map(|s| s.trim().to_string())
+        .filter(|s| !s.is_empty());
+    let text = JsFuture::from(resp.text().map_err(|e| format!("text: {e:?}"))?)
+        .await
+        .ok()
+        .and_then(|t| t.as_string())
+        .unwrap_or_default();
+    Ok((status, etag, text))
+}
+
+/// `PUT /user-data/prefs`（body 已是 JSON 值，**条件写**：`#851`）。
+///
+/// `if_match` 必须是紧邻那次 `GET`（或上一次成功写）的 `revision`：两者同源，冲突才会
+/// 当场暴露成 409 而不是静默覆盖别人的改动。`revision` 只走请求头 —— body 里会被摘掉。
+///
+/// 收 JSON 值而不是 DTO：冲突重试的 body 是「只把本地改过的键叠到重读结果上」的合并值
+/// （`client_api::user_data_write::overlay_local_changes`），未必能还原成一份 DTO。
+pub async fn put_user_data_prefs_value(
+    body: &serde_json::Value,
+    if_match: Option<u64>,
+    loc: Locale,
+) -> Result<UserDataWriteOutcome, String> {
+    let mut body = body.clone();
+    if let Some(obj) = body.as_object_mut() {
+        obj.remove("revision");
+    }
+    let text = body.to_string();
+    let (status, etag, resp_body) =
+        put_json_conditional(paths::USER_DATA_PREFS, &text, if_match, loc).await?;
+    Ok(classify_user_data_write(
+        status,
+        etag.as_deref(),
+        &resp_body,
+    ))
+}
+
+/// `PUT /user-data/prefs`（全量 DTO；见 [`put_user_data_prefs_value`]）。
+pub async fn put_user_data_prefs(
+    prefs: &UserPrefsDto,
+    if_match: Option<u64>,
+    loc: Locale,
+) -> Result<UserDataWriteOutcome, String> {
+    let body = serde_json::to_value(prefs).map_err(|e| e.to_string())?;
+    put_user_data_prefs_value(&body, if_match, loc).await
 }
 
 pub async fn fetch_llm_overrides(loc: Locale) -> Result<LlmOverridesDto, String> {
@@ -470,6 +573,11 @@ pub async fn fetch_current_web_sessions_on(
 /// 一份借用表，得先在 `with_untracked` 里序列化完再 `await`。改用 `get_untracked()` 跨 `await`
 /// 会把整份会话表（全部消息正文）深拷贝一遍 —— 那次拷贝只为跟过 `await`。
 /// `keepalive` 供流结束边界与页面离开时使用（页面立即刷新也能把快照发完）。
+///
+/// **不带 `If-Match`**（有意，`#851` 的决定）：`sessions` 是整表数组 + `active_session_id`，
+/// 没有可用的逐键合并；revision 还按工作区桶走（`current`），切桶后旧 revision 必 409，
+/// 拿它重试会把旧桶的表写进新桶；而且这三个写点都是 fire-and-forget，409 没有可见错误位。
+/// 口径与理由见 `crabmate_client_api::user_data_write` 的模块文档。
 pub(crate) async fn put_current_web_sessions_json(
     json: &str,
     keepalive: bool,

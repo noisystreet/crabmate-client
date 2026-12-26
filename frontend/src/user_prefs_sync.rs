@@ -1,6 +1,9 @@
 //! 壳层偏好经 **`/user-data/prefs`** 读写（不再使用 `localStorage`）。
 
 use crabmate_client_api::session_mode::is_known_mode;
+use crabmate_client_api::user_data_write::{
+    RetryAction, UserDataWriteOutcome, next_retry, overlay_local_changes,
+};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
 
@@ -8,7 +11,7 @@ use gloo_timers::future::TimeoutFuture;
 use leptos::prelude::*;
 use leptos::task::spawn_local;
 
-use crate::api::user_data::{UserPrefsDto, fetch_user_data_prefs, put_user_data_prefs};
+use crate::api::user_data::{UserPrefsDto, fetch_user_data_prefs, put_user_data_prefs_value};
 use crate::app::app_signals::AppSignals;
 use crate::app_prefs::SidePanelView;
 use crate::i18n::Locale;
@@ -64,6 +67,9 @@ pub fn build_prefs_dto(app: &AppSignals) -> UserPrefsDto {
         app.shell_ui.side_panel_view.get_untracked(),
     );
     UserPrefsDto {
+        // 本地构造的 DTO 不带版本凭据：`If-Match` 走的是「对齐过的那一版」的 `revision`
+        // （见 `persist_prefs_with_retry`），`revision` 也从不随 body 写回去（`#851`）。
+        revision: None,
         locale: Some(
             app.shell_ui
                 .locale
@@ -260,6 +266,86 @@ fn apply_prefs_dto(
     apply_llm_prefs_dto(app, dto, prefs_session_mode_present);
 }
 
+/// prefs DTO → JSON 值（**摘掉 `revision`**：它是版本凭据不是数据，`#851`）。
+///
+/// 基线与本地两边都走这个函数，逐键比较才对得上 —— 否则「只有基线有 `revision`」会被
+/// 算成「本地改过这个键」，合并结果就带上一份陈旧的版本号。
+fn prefs_dto_value(dto: &UserPrefsDto) -> serde_json::Value {
+    let mut v = serde_json::to_value(dto).unwrap_or(serde_json::Value::Null);
+    if let Some(obj) = v.as_object_mut() {
+        obj.remove("revision");
+    }
+    v
+}
+
+fn prefs_write_failed_text(status: u16, code: Option<&str>, loc: Locale) -> String {
+    let base = crate::i18n::api_err_request_failed(loc);
+    match code {
+        Some(c) => format!("{base} ({status} / {c})"),
+        None => format!("{base} ({status})"),
+    }
+}
+
+/// 把本地 prefs 写回服务端（带 `If-Match` 的乐观写，`#851`）。
+///
+/// - 首次：本地整份 DTO + 「对齐过的那一版」的 `revision`；`revision` 为 `None`
+///   （老 serve / 还没对齐过）就不带 `If-Match` —— 与之前的行为一致。
+/// - `409 USER_DATA_CONFLICT`：这次写与上次对齐之间**别的窗口写过** ⇒ 重读，再用
+///   [`overlay_local_changes`]（base = 对齐过的那版、local = 本地现在、fresh = 刚读到）
+///   只把**本地改过的键**叠上去，然后带新 `revision` 重试（上限与退避见 `next_retry`）。
+/// - 成功：对齐点推成「刚写下去的那份 + 写后 `revision`」（响应头 `ETag`）；若这次是
+///   合并写（走过 409），还要让加载路径把服务端那份拉回界面（见下面 `attempts > 0`）。
+///
+/// 为什么非要 base：本地是全量构造（[`build_prefs_dto`]），没有 base 就只能整份覆盖 ——
+/// 那只是把一次 409 换成一次**静默覆盖**别人的改动。
+async fn persist_prefs_with_retry(app: &AppSignals, loc: Locale) -> Result<(), String> {
+    let head = app.workspace.user_prefs_server_head.get_untracked();
+    let mut body = prefs_dto_value(&build_prefs_dto(app));
+    let mut if_match = head.as_ref().map(|(_, rev)| *rev);
+    let mut attempts = 0u8;
+    loop {
+        match put_user_data_prefs_value(&body, if_match, loc).await? {
+            UserDataWriteOutcome::Ok { revision } => {
+                // 写后 revision 从响应头 `ETag` 来；拿不到（老 serve）就把对齐点清掉。
+                app.workspace
+                    .user_prefs_server_head
+                    .set(revision.map(|rev| (body, rev)));
+                if attempts > 0 {
+                    // 这次是**合并写**（走过 409）：服务端那份是「别人的改动 + 我的改动」，
+                    // 但本地信号里那些别人改过的键还是旧值。不拉回来，下一次本地改动就会
+                    // 把它们按「本地改过」写回去 —— 等于晚一拍覆盖。走既有加载路径
+                    // （GET → apply_prefs_dto → 同时把对齐点也校准成服务端那份）。
+                    app.workspace
+                        .user_prefs_reload_nonce
+                        .update(|n| *n = n.wrapping_add(1));
+                }
+                return Ok(());
+            }
+            UserDataWriteOutcome::Conflict => match next_retry(attempts) {
+                RetryAction::GiveUp => {
+                    return Err(crate::i18n::api_err_prefs_conflict_exhausted(loc).to_string());
+                }
+                RetryAction::Retry { after_ms } => {
+                    attempts = attempts.saturating_add(1);
+                    TimeoutFuture::new(after_ms).await;
+                    let fresh = fetch_user_data_prefs(loc).await?;
+                    let fresh_value = prefs_dto_value(&fresh);
+                    if_match = fresh.revision;
+                    let local = prefs_dto_value(&build_prefs_dto(app));
+                    body = match &head {
+                        Some((base, _)) => overlay_local_changes(base, &local, &fresh_value),
+                        // 没有基线不该走到这里（409 只在带了 `If-Match` 时才有）：退回本地整份。
+                        None => local,
+                    };
+                }
+            },
+            UserDataWriteOutcome::Failed { status, code } => {
+                return Err(prefs_write_failed_text(status, code.as_deref(), loc));
+            }
+        }
+    }
+}
+
 /// 从服务端拉取偏好并写入信号（由 `user_prefs_reload_nonce` 触发）。
 fn spawn_user_prefs_load(app: &AppSignals, prefs_session_mode_present: StoredValue<bool>) {
     if app.workspace.user_prefs_sync_phase.get_untracked() == UserPrefsSyncPhase::Loading {
@@ -274,6 +360,11 @@ fn spawn_user_prefs_load(app: &AppSignals, prefs_session_mode_present: StoredVal
         let loc = app.shell_ui.locale.get_untracked();
         match fetch_user_data_prefs(loc).await {
             Ok(dto) => {
+                // 对齐点（`#851`）：这一版的值 + `revision` 是之后 `If-Match` 的依据。
+                // 老 serve 的 body 没有 `revision` ⇒ `None`，之后的写就不带 `If-Match`。
+                app.workspace
+                    .user_prefs_server_head
+                    .set(dto.revision.map(|rev| (prefs_dto_value(&dto), rev)));
                 apply_prefs_dto(&app, &dto, prefs_session_mode_present);
                 crate::app::shell::prefs_storage::apply_loaded_prefs_to_dom(&app);
                 app.workspace.user_prefs_load_err.set(None);
@@ -399,8 +490,7 @@ pub fn wire_persist_user_prefs_to_server(app: AppSignals) {
                 return;
             }
             let loc = app2.shell_ui.locale.get_untracked();
-            let dto = build_prefs_dto(&app2);
-            match put_user_data_prefs(&dto, loc).await {
+            match persist_prefs_with_retry(&app2, loc).await {
                 Ok(()) => {
                     app2.workspace.user_prefs_save_err.set(None);
                     if app2.workspace.user_prefs_sync_phase.get_untracked()
@@ -426,6 +516,22 @@ pub fn wire_persist_user_prefs_to_server(app: AppSignals) {
 mod tests {
     use super::side_panel_from_slug;
     use crate::app_prefs::SidePanelView;
+
+    /// `revision` 不进基线的值里：它是版本凭据，留在值里会被逐键比较算成「本地改过」。
+    #[test]
+    fn prefs_value_drops_the_revision_credential() {
+        use super::prefs_dto_value;
+        use crate::api::user_data::UserPrefsDto;
+
+        let dto = UserPrefsDto {
+            theme: Some("dark".into()),
+            revision: Some(7),
+            ..Default::default()
+        };
+        let v = prefs_dto_value(&dto);
+        assert!(v.get("revision").is_none(), "revision 不是 prefs 的数据");
+        assert_eq!(v.get("theme").unwrap(), "dark");
+    }
 
     #[test]
     fn side_panel_hidden_slugs_map_to_none() {

@@ -402,7 +402,8 @@ pub async fn apply_web_session_op(
         &IndexStamp::now(),
     )?;
     // 没改东西就不写：索引是「GET → 改 → 全量 PUT」，没有版本号 / CAS，每次写入都有一个
-    // 覆盖别的端写入的窗口。`EnsureListed` 每轮都会试一次、`SetTitleByServer` 找不到行
+    // 覆盖别的端写入的窗口。（`#851` 的决定：这一条路由**有意不纳** `If-Match` —— 整表数组
+    // 没有逐键合并，且 revision 按工作区桶走；见 `client_api::user_data_write` 模块文档。）`EnsureListed` 每轮都会试一次、`SetTitleByServer` 找不到行
     // 也是空操作，无条件 PUT 会把这类空写变成常态。这里比的是 PUT 体本身，所以「行已存在 /
     // 标题已是真名 / 已是那条空白行」都会落到这条分支上。
     let body = put_sessions_body(&applied);

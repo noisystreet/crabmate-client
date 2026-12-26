@@ -39,6 +39,12 @@ pub struct WorkspaceSignals {
     pub user_prefs_save_err: RwSignal<Option<String>>,
     /// 递增以触发 `GET /user-data/prefs`（首启为 1；失败重试时 +1）。
     pub user_prefs_reload_nonce: RwSignal<u64>,
+    /// 与服务端对齐过的那一版 prefs（JSON 值 + 它的 `revision`，`#851`）。
+    ///
+    /// 409 重读时要靠它回答「本地改了什么」——`overlay_local_changes` 的 `base`。
+    /// 没有它，重试只能整份本地覆盖，等于把一次 409 换成一次静默覆盖别人的改动。
+    /// `None` = 还没成功 GET 过，或老 serve 没有 `revision`（此时不带 `If-Match`）。
+    pub user_prefs_server_head: RwSignal<Option<(serde_json::Value, u64)>>,
     pub workspace_context_menu:
         RwSignal<Option<crate::app::workspace::context_menu::WorkspaceContextAnchor>>,
     pub workspace_pending_create:
@@ -72,6 +78,7 @@ impl WorkspaceSignals {
             user_prefs_load_err: RwSignal::new(None),
             user_prefs_save_err: RwSignal::new(None),
             user_prefs_reload_nonce: RwSignal::new(1),
+            user_prefs_server_head: RwSignal::new(None),
             workspace_context_menu: RwSignal::new(None),
             workspace_pending_create: RwSignal::new(None),
             lane_fetch: StoredValue::new(LaneFetch::new(scope.clone())),
