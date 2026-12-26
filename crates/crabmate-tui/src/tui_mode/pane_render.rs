@@ -67,7 +67,9 @@ fn paint_edge(frame: &mut Frame, area: Rect, borders: Borders, pal: &Palette) {
     frame.render_widget(block, area);
 }
 
-/// 聊天列：上为主区（transcript 或只读文件视图），底部为 composer 输入区。
+/// 聊天列：上为主区（transcript 或文件视图），底部为 composer 输入区。
+///
+/// **编辑器视图例外**：它占满整列（不画 composer）—— 见函数体开头那段注释。
 ///
 /// 从 `render.rs` 搬来（issue #418）：编辑器视图让这里多出一条分支，而那个文件贴着 920 行
 /// 门禁。搬的是**布局**，主区内部与 composer 的画法仍在 `render.rs` —— 浮层与补全菜单的
@@ -81,26 +83,27 @@ pub(super) fn render_chat_column(
     spin: Option<usize>,
     pal: &Palette,
 ) {
+    // 编辑器视图**占满整列**（不再有 composer）：进了编辑态之后整列键盘都归编辑器
+    // （字符进 vim / 查找词，不再是草稿），留着一个收不到键的输入框只是误导；腾出来的
+    // 行数（空草稿 3 行、多行最多 6 行）全给正文。退出走 `Ctrl+T` 或只读态的 `Esc`，
+    // `/chat` 与 `/editor <另一个文件>` 回聊天视图再敲 —— 提示行写明了这条。
+    if st.editor.open {
+        frame.render_widget(Block::default().style(Style::new().bg(pal.bg)), area);
+        let lines = super::editor_view::view_lines(
+            &mut st.editor,
+            st.workspace_path.as_deref(),
+            area.width as usize,
+            area.height as usize,
+            pal,
+        );
+        frame.render_widget(Paragraph::new(lines), area);
+        return;
+    }
     // composer 含上下边框；至少给聊天区留 1 行，极小终端下不把 transcript 挤没。
     let rows = super::render::composer_outer_rows(st)
         .min(area.height.saturating_sub(1))
         .max(1);
     let parts = Layout::vertical([Constraint::Min(1), Constraint::Length(rows)]).split(area);
-    let body_area = parts[0];
-    // 编辑器视图只替换主区：composer 留着，`/chat` 与 `/editor <另一个文件>` 才能直接敲，
-    // 该 lane 的在途回合也照常可见（切视图不打断回合）。
-    if st.editor.open {
-        frame.render_widget(Block::default().style(Style::new().bg(pal.bg)), body_area);
-        let lines = super::editor_view::view_lines(
-            &mut st.editor,
-            st.workspace_path.as_deref(),
-            body_area.width as usize,
-            body_area.height as usize,
-            pal,
-        );
-        frame.render_widget(Paragraph::new(lines), body_area);
-    } else {
-        super::render::render_body_and_overlays(frame, st, body_area, prepared, spin);
-    }
+    super::render::render_body_and_overlays(frame, st, parts[0], prepared, spin);
     super::render::render_input(frame, st, parts[1], cursor_allowed);
 }
