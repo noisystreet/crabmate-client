@@ -659,6 +659,16 @@ CHANGELOG 从阶段 4 起才需要条目（用户可见行为从这里开始）�
    实施细节，不再是待决问题。
 6. **后台审批暂不补第三处提示**：只靠左栏 `▲` + 系统通知。这是 owner 的价值判断
    （通用性分析只回答了「若加，加在哪」）；遗留风险与将来的落点写在 §8.4。
+7. **`user_prefs_sync` 的同步状态也是窗口级一份（2026-12-26，#856）**。值（`shell_ui` 的
+   主题 / 语言 / 列宽）本来就是窗口级，而同步状态曾随 lane 各持一份：两条 lane 共用同一
+   批值、各挂一个写回 `Effect`、都往「当前前台」写，**互相顶掉 `revision`**；新建 lane 的
+   那一刻前台还是旧那条，它的对齐点（`user_prefs_server_head` = 值 + `revision`）干脆来自
+   **另一台 serve** —— 于是 PUT 打 B 台却戴着 A 台的 `If-Match`（新 serve 409；老 serve 连
+   这个预检头都不放行，`fetch` 直接 reject）。现在：状态收进 `WindowSignals::prefs_sync`
+   （经 `WorkspaceSignals.user_prefs_*` 转发，读法不变），**只有前台那条 lane** 读 / 写，
+   对齐点按连接指纹归属（`aligned_head`，不同源就当没有 ⇒ 先读一次再写），切 lane 由
+   `LaneSet::set_active` 递增 `reload_nonce` 触发重读。`user_prefs_sync` 里那两处 prefs
+   请求也改成显式传本 lane 的 scope（`*_on(&app.scope, …)`），不再读 `ACTIVE`。
 
 ### 仍需答复
 

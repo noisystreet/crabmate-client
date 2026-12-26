@@ -272,8 +272,31 @@ fn put_error_text(status: u16, detail: &str, loc: Locale) -> String {
     }
 }
 
+/// `GET /user-data/prefs`（前台口径：设置页 / `client_llm_storage` 这些「用户正在前台
+/// 操作」的路径）。
 pub async fn fetch_user_data_prefs(loc: Locale) -> Result<UserPrefsDto, String> {
     fetch_json("GET", paths::USER_DATA_PREFS, loc).await
+}
+
+/// `GET /user-data/prefs` 的**显式作用域**版本（`#856`）。
+///
+/// prefs 同步（`user_prefs_sync`）必须用它：那条链路有自己的状态机（门闸 / 对齐点），
+/// 打哪台 serve 由它自己的 lane 决定，不能读「此刻的前台」—— 新建 lane 的那一刻前台
+/// 还是旧那条，读到的 `revision` 会被拿去写另一台 serve。
+pub async fn fetch_user_data_prefs_on(
+    scope: &ScopeHolder,
+    loc: Locale,
+) -> Result<UserPrefsDto, String> {
+    fetch_json_on(scope, "GET", paths::USER_DATA_PREFS, loc).await
+}
+
+/// 这条连接的身份（基址指纹）—— prefs 的对齐点按它归属（`#856`）。
+///
+/// 对齐点里的 `revision` 只对**同一台 serve** 有效：换一台就必须先读一次，否则
+/// `If-Match` 要么 409（新 serve），要么连预检头都不被放行（老 serve ⇒ `fetch` reject）。
+#[must_use]
+pub(crate) fn prefs_conn_key(scope: &ScopeHolder) -> String {
+    super::browser::current_conn_fp_on(scope)
 }
 
 /// **条件** `PUT`（`#851`）：可带 `If-Match: "<n>"`，且**不**把非 2xx 当 `Err` ——
@@ -341,13 +364,36 @@ pub async fn put_user_data_prefs_value(
     if_match: Option<u64>,
     loc: Locale,
 ) -> Result<UserDataWriteOutcome, String> {
+    let text = prefs_put_text(body);
+    let (status, etag, resp_body) =
+        put_json_conditional(paths::USER_DATA_PREFS, &text, if_match, loc).await?;
+    Ok(classify_user_data_write(
+        status,
+        etag.as_deref(),
+        &resp_body,
+    ))
+}
+
+/// 写回 body 的文本形态：`revision` 是版本凭据不是数据，只走 `If-Match` 头（`#851`）。
+fn prefs_put_text(body: &serde_json::Value) -> String {
     let mut body = body.clone();
     if let Some(obj) = body.as_object_mut() {
         obj.remove("revision");
     }
-    let text = body.to_string();
+    body.to_string()
+}
+
+/// [`put_user_data_prefs_value`] 的**显式作用域**版本（`#856`）：`If-Match` 必须与
+/// 「这一发请求打的 serve」同源，prefs 同步因此要传自己那条 lane 的 scope。
+pub async fn put_user_data_prefs_value_on(
+    scope: &ScopeHolder,
+    body: &serde_json::Value,
+    if_match: Option<u64>,
+    loc: Locale,
+) -> Result<UserDataWriteOutcome, String> {
+    let text = prefs_put_text(body);
     let (status, etag, resp_body) =
-        put_json_conditional(paths::USER_DATA_PREFS, &text, if_match, loc).await?;
+        put_json_conditional_on(scope, paths::USER_DATA_PREFS, &text, if_match, loc).await?;
     Ok(classify_user_data_write(
         status,
         etag.as_deref(),
