@@ -49,8 +49,9 @@ impl UiState {
     pub fn reset_transcript(&mut self) {
         self.lines.clear();
         self.tool_pending.clear();
-        // 详情侧表同样按行号寻址：行都没了，留着就是指向别人的键。
+        // 详情侧表与行内开合表都按行的 uid 作键：行都没了，留着就是指向别人的键。
         self.tool_details.clear();
+        self.inline_open.clear();
         self.detail_chars = 0;
         self.detail = None;
         self.view_offset = 0;

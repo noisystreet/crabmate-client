@@ -56,6 +56,9 @@ pub use status_view::StatusInfo;
 mod body_row;
 pub use body_row::BodyRow;
 
+// 工具行的行内展开（issue #849）：同样为 920 行理由单独成文件。
+mod inline;
+
 // 前缀（文本 / 显示列数 / 配色）单独成文件：前缀文本同时是折行预算的一部分，三件事
 // 必须一起改。与 `overlay` 同一布局（`#[path]` 子模块），`mod.rs` 不必为此多一行 ——
 // 它已贴着 920 行文件门禁。
@@ -195,6 +198,7 @@ pub(crate) fn build_body_rows(st: &UiState, width: usize) -> Vec<BodyRow> {
             matched,
             target == Some(idx),
             pal,
+            st.inline_detail(log),
         ));
         prev = Some((log.kind(), prefix_w));
     }
@@ -215,6 +219,8 @@ pub(crate) fn line_rows(
     matched: bool,
     anchor: bool,
     pal: &Palette,
+    // 行内展开的详情文本（issue #849）：`Some` 时贴在这一行下面。
+    inline: Option<&str>,
 ) -> Vec<BodyRow> {
     // 被折进过程摘要的行：一个物理行都不出（issue #369）。折叠 / 展开只改 `hidden`，
     // 缓存靠 `rev` 失效那一行，其余行不受影响。
@@ -242,11 +248,16 @@ pub(crate) fn line_rows(
         anchor_log: matched && anchor,
         pal,
     };
-    if log.kind() == LineKind::Assistant {
+    let mut rows = if log.kind() == LineKind::Assistant {
         assistant_body_rows(&cx)
     } else {
         plain_body_rows(&cx)
+    };
+    // 行内展开（issue #849）：小的工具输出贴在那一行下面（大的走浮层，见 `detail.rs`）。
+    if let Some(text) = inline {
+        rows.extend(inline::inline_rows(idx, text, width, pal));
     }
+    rows
 }
 
 /// 工具行内容色：成功走 `ok`、失败档（见 [`ToolOutcome::is_failure_like`]）走 `err` + BOLD

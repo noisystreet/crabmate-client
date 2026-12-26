@@ -271,7 +271,7 @@ fn clicking_a_summary_toggles_it_and_takes_the_keyboard_from_the_sidebar() {
     });
 }
 
-/// 点工具行 = 打开它的详情（issue #849），并像点摘要那样把键盘一起接过来。
+/// 点工具行 = 展开它的详情（小输出走行内，issue #849），并像点摘要那样把键盘一起接过来。
 #[test]
 fn clicking_a_tool_row_opens_its_detail_and_takes_the_keyboard() {
     with_wide_app(|app| {
@@ -293,10 +293,9 @@ fn clicking_a_tool_row_opens_its_detail_and_takes_the_keyboard() {
 
         assert_eq!(app.st.fold_cursor, Some(0), "光标落在这一行");
         assert_eq!(app.st.focus, Focus::Input, "键路必须跟光标一起过来");
-        assert_eq!(
-            app.st.detail.as_ref().map(|d| d.uid),
-            Some(uid),
-            "点哪一行就开那一行的详情"
+        assert!(
+            app.st.inline_open.is_open(&uid),
+            "小输出：点一下就在这一行下面展开（与大输出开浮层同一入口，阈值在共享层）"
         );
     });
 }

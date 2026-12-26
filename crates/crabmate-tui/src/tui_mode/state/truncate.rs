@@ -42,7 +42,7 @@ impl UiState {
     ///
     /// - `tool_pending` 的值是行号：只丢指向被删行的那些，否则后续 `TOOL_CALL_RESULT`
     ///   会去改写一个已经不存在的位置（表现是「工具结果消失」）；
-    /// - 详情侧表（`tool_details` / `detail_chars` / 浮层）整表作废：它是进程内只读旁路，
+    /// - 详情侧表（`tool_details` / `inline_open` / `detail_chars` / 浮层）整表作废：它是进程内只读旁路，
     ///   逐条减配额只多一个记账偏移的机会；
     /// - 折叠光标 / 行命中表 / 链接热区都指向具体行，一并作废（下一帧渲染会重建）；
     /// - 搜索词保留、命中整表重扫：`/find` 的锚点不能指到已经不存在的行上；
@@ -50,6 +50,7 @@ impl UiState {
     fn after_truncate(&mut self, idx: usize) {
         self.tool_pending.retain(|_, line| *line < idx);
         self.tool_details.clear();
+        self.inline_open.clear();
         self.detail_chars = 0;
         self.detail = None;
         self.view_offset = 0;

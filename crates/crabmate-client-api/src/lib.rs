@@ -19,6 +19,7 @@ pub mod context_axis;
 pub mod conversation_messages;
 pub mod conversation_state;
 pub mod ctl;
+pub mod expand;
 pub mod external_link;
 pub mod handoff;
 pub mod health;
