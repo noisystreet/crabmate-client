@@ -5,7 +5,7 @@ use unicode_width::UnicodeWidthStr;
 
 use super::super::palette::Palette;
 use super::super::test_support::{test_app, test_client, test_prefs};
-use super::{EditorState, LaneApp, MIN_VIEW_ROWS, WHEEL_LINES, basename, clip, normalize_rel};
+use super::{EditorState, LaneApp, MIN_VIEW_ROWS, WHEEL_LINES, clip, normalize_rel};
 use crate::serve::WorkspaceFile;
 
 /// 外壳层的最小夹具：编辑器状态与命令都在 `LaneApp` 上，只测 `EditorState` 会漏掉
@@ -111,7 +111,7 @@ fn a_bare_editor_command_opens_the_view_without_a_file() {
         a.editor_command(None);
         assert!(a.st.editor.open, "只输入 /editor 也要进视图");
         assert!(a.st.editor.rel.is_none(), "没有文件就不该编一个路径出来");
-        let rows = super::view_lines(&mut a.st.editor, None, 60, 20, &a.st.palette);
+        let rows = super::view_lines(&mut a.st.editor, 60, 20, &a.st.palette);
         let text = rows
             .iter()
             .map(std::string::ToString::to_string)
@@ -201,16 +201,9 @@ fn clip_keeps_wide_chars_whole() {
     assert_eq!(clip("笔记说明", 4), "笔…");
 }
 
-#[test]
-fn basename_matches_the_right_pane_title() {
-    assert_eq!(basename("/home/u/proj"), "proj");
-    assert_eq!(basename("/home/u/proj/"), "proj");
-    assert_eq!(basename("proj"), "proj");
-}
-
 /// 渲染后的整段文本（标题、行号、提示行都在里面）。
 fn view_text(a: &mut LaneApp<'_>, width: usize, height: usize) -> String {
-    super::view_lines(&mut a.st.editor, None, width, height, &a.st.palette)
+    super::view_lines(&mut a.st.editor, width, height, &a.st.palette)
         .iter()
         .map(std::string::ToString::to_string)
         .collect::<Vec<_>>()
@@ -263,14 +256,14 @@ fn view_rows_never_collapse_below_one() {
     assert_eq!(EditorState::visible_rows(10), 8);
 }
 
-/// 多 lane 时第二行标题补 `lane <名字>`；单 lane 不写（恒等于「当前这条」，只占宽度）。
+/// 多 lane 时文件名后面补 `lane <名字>`；单 lane 不写（恒等于「当前这条」，只占宽度）。
 #[test]
 fn the_title_names_the_lane_only_when_there_are_several() {
     app(|a| {
         a.st.editor.open_file("src/lib.rs", 0);
         a.st.editor.accept_limited("fn main() {}\n", 100);
         let render = |a: &mut LaneApp<'_>| {
-            super::view_lines(&mut a.st.editor, Some("/ws/proj"), 80, 10, &a.st.palette)
+            super::view_lines(&mut a.st.editor, 80, 10, &a.st.palette)
                 .iter()
                 .map(std::string::ToString::to_string)
                 .collect::<Vec<_>>()
@@ -279,12 +272,12 @@ fn the_title_names_the_lane_only_when_there_are_several() {
 
         // `lane_label` 由外壳每帧按 lane 快照写入（单 lane 是 `None`）。
         let one = render(a);
-        assert!(one.contains("工作区 proj · 源码"), "{one}");
+        assert!(one.contains("src/lib.rs  · 源码"), "{one}");
         assert!(!one.contains("lane "), "单 lane 不该占这段宽度：{one}");
 
         a.st.editor.lane_label = Some("staging".to_string());
         let two = render(a);
-        assert!(two.contains("工作区 proj · 源码 · lane staging"), "{two}");
+        assert!(two.contains("src/lib.rs  · 源码 · lane staging"), "{two}");
     });
 }
 
@@ -356,24 +349,24 @@ fn find_highlights_reach_the_spans() {
         for ch in "alpha".chars() {
             a.st.editor.find.push(ch);
         }
-        let rows = super::view_lines(&mut a.st.editor, None, 60, 10, &a.st.palette);
+        let rows = super::view_lines(&mut a.st.editor, 60, 10, &a.st.palette);
         let hit = a.st.palette.hit;
         let fg = a.st.palette.fg;
 
-        // 标题两行 + 三条源码行 + 提示行；每行 span = [行号, "│ ", 正文]。
-        assert_eq!(rows.len(), 6, "{rows:?}");
+        // 文件名行 + 三条源码行 + 底部读数行；每行 span = [行号, "│ ", 正文]。
+        assert_eq!(rows.len(), 5, "{rows:?}");
         assert_eq!(
-            rows[2].spans[2].style.bg,
+            rows[1].spans[2].style.bg,
             Some(hit),
             "锚定行整行反色：{:?}",
-            rows[2].spans[2]
+            rows[1].spans[2]
         );
         assert_eq!(
-            rows[4].spans[2].style.fg,
+            rows[3].spans[2].style.fg,
             Some(hit),
             "其余命中行改 hit 前景"
         );
-        assert_eq!(rows[3].spans[2].style.fg, Some(fg), "未命中行保持正文色");
+        assert_eq!(rows[2].spans[2].style.fg, Some(fg), "未命中行保持正文色");
     });
 }
 
@@ -391,10 +384,10 @@ fn source_view_colours_keywords_and_comments() {
     app(|a| {
         a.st.editor.open_file("src/lib.rs", 0);
         a.st.editor.accept_limited("let x = 1; // note\n", 100);
-        let rows = super::view_lines(&mut a.st.editor, None, 60, 10, &a.st.palette);
+        let rows = super::view_lines(&mut a.st.editor, 60, 10, &a.st.palette);
         let pal = a.st.palette;
         // span 0 = 行号、1 = 「│ 」、其余是正文分段。
-        let body = &rows[2].spans[2..];
+        let body = &rows[1].spans[2..];
         let text: String = body.iter().map(|s| s.content.as_ref()).collect();
         assert_eq!(text, "let x = 1; // note", "分段不能吞字：{body:?}");
         assert_eq!(body[0].content.as_ref(), "let");
@@ -419,10 +412,10 @@ fn source_view_block_comment_continues_on_the_next_line() {
         a.st.editor.open_file("src/lib.rs", 0);
         a.st.editor
             .accept_limited("let a = 1;\n/* open\nstill */ let b = 2;\n", 100);
-        let rows = super::view_lines(&mut a.st.editor, None, 60, 12, &a.st.palette);
+        let rows = super::view_lines(&mut a.st.editor, 60, 12, &a.st.palette);
         let pal = a.st.palette;
-        // 两条标题占 `rows[0..2]`，源码行 i → `rows[2 + i]`；跨行注释的第二行是 i = 2。
-        let body = &rows[4].spans[2..];
+        // 文件名行占 `rows[0]`，源码行 i → `rows[1 + i]`；跨行注释的第二行是 i = 2。
+        let body = &rows[3].spans[2..];
         assert_eq!(body[0].content.as_ref(), "still */");
         assert_eq!(
             body[0].style.fg,
@@ -444,8 +437,8 @@ fn source_view_clips_wide_characters_by_display_width() {
         a.st.editor
             .accept_limited("// 汉字汉字汉字汉字汉字汉字\n", 100);
         // 视口 20、行号栏占 3 + 1 + 2 = 6 列 → 正文可用 14 列（裁切时给 `…` 留一列）。
-        let rows = super::view_lines(&mut a.st.editor, None, 20, 10, &a.st.palette);
-        let body = &rows[2].spans[2..];
+        let rows = super::view_lines(&mut a.st.editor, 20, 10, &a.st.palette);
+        let body = &rows[1].spans[2..];
         let text: String = body.iter().map(|s| s.content.as_ref()).collect();
         assert!(text.ends_with('…'), "超宽行要补省略号：{text:?}");
         assert!(text.width() <= 14, "{text:?} 宽 {}", text.width());
@@ -459,12 +452,12 @@ fn syntax_cache_rebuilds_when_the_content_changes() {
     app(|a| {
         a.st.editor.open_file("src/lib.rs", 0);
         a.st.editor.accept_limited("let a = 1;\n", 100);
-        let _ = super::view_lines(&mut a.st.editor, None, 60, 10, &a.st.palette);
+        let _ = super::view_lines(&mut a.st.editor, 60, 10, &a.st.palette);
         let first = a.st.editor.hl.as_ref().expect("首次渲染建缓存").rev;
         assert_eq!(first, a.st.editor.text_rev, "缓存键跟进内容版本");
 
         a.st.editor.accept_limited("// 只有注释\n", 100);
-        let _ = super::view_lines(&mut a.st.editor, None, 60, 10, &a.st.palette);
+        let _ = super::view_lines(&mut a.st.editor, 60, 10, &a.st.palette);
         let second = a.st.editor.hl.as_ref().expect("重建").rev;
         assert_ne!(second, first, "内容变了要重建");
         assert_eq!(second, a.st.editor.text_rev);
@@ -477,9 +470,9 @@ fn unknown_extension_stays_plain() {
     app(|a| {
         a.st.editor.open_file("notes.xyz", 0);
         a.st.editor.accept_limited("let x = 1; // note\n", 100);
-        let rows = super::view_lines(&mut a.st.editor, None, 60, 10, &a.st.palette);
+        let rows = super::view_lines(&mut a.st.editor, 60, 10, &a.st.palette);
         let pal = a.st.palette;
-        let body = &rows[2].spans[2..];
+        let body = &rows[1].spans[2..];
         assert_eq!(body.len(), 1, "不上色时整行一段：{body:?}");
         assert_eq!(body[0].style.fg, Some(pal.fg));
     });
@@ -497,9 +490,9 @@ fn find_highlight_wins_over_syntax_colour() {
         for ch in "alpha".chars() {
             a.st.editor.find.push(ch);
         }
-        let rows = super::view_lines(&mut a.st.editor, None, 60, 10, &a.st.palette);
+        let rows = super::view_lines(&mut a.st.editor, 60, 10, &a.st.palette);
         let pal = a.st.palette;
-        let body = &rows[2].spans[2..];
+        let body = &rows[1].spans[2..];
         let first = body[0].style;
         assert!(
             body.iter().all(|s| s.style == first),
@@ -546,8 +539,8 @@ fn source_rows_never_exceed_the_viewport_width() {
         a.st.editor.accept_limited("let abc = 12345;\n", 100);
         let chrome = 3 + 3;
         for width in chrome..=(chrome + 16 + 3) {
-            let rows = super::view_lines(&mut a.st.editor, None, width, 10, &a.st.palette);
-            let total: usize = rows[2]
+            let rows = super::view_lines(&mut a.st.editor, width, 10, &a.st.palette);
+            let total: usize = rows[1]
                 .spans
                 .iter()
                 .map(|s| UnicodeWidthStr::width(s.content.as_ref()))
@@ -555,7 +548,7 @@ fn source_rows_never_exceed_the_viewport_width() {
             assert!(
                 total <= width,
                 "视口宽 {width} 时该行占 {total} 列：{:?}",
-                rows[2]
+                rows[1]
             );
         }
     });
@@ -571,16 +564,16 @@ fn no_ellipsis_when_the_body_has_no_room() {
         a.st.editor.accept_limited("let abc = 12345;\n", 100);
         // 0..=6 都让正文预算归零（行号栏 6 列），只该剩行号与 `│ `。
         for width in [0usize, 1, 5, 6] {
-            let rows = super::view_lines(&mut a.st.editor, None, width, 10, &a.st.palette);
+            let rows = super::view_lines(&mut a.st.editor, width, 10, &a.st.palette);
             assert_eq!(
-                rows[2].spans.len(),
+                rows[1].spans.len(),
                 2,
                 "视口宽 {width}：只该有行号与 `│ `，实际 {:?}",
-                rows[2]
+                rows[1]
             );
         }
         // 刚好放下一列：这一列给 `…`，正文依然不出现。
-        let rows = super::view_lines(&mut a.st.editor, None, 7, 10, &a.st.palette);
-        assert_eq!(rows[2].spans.last().unwrap().content.as_ref(), "…");
+        let rows = super::view_lines(&mut a.st.editor, 7, 10, &a.st.palette);
+        assert_eq!(rows[1].spans.last().unwrap().content.as_ref(), "…");
     });
 }

@@ -15,6 +15,8 @@ On release: move `[Unreleased]` entries into a new version section and tag (e.g.
 
 - **TUI `/editor` drops the keybinding hint footer; only find / truncation readings stay.** (#656)
 
+- **TUI `/editor`: the workspace title line is gone; mode and lane fold into the file row.** (#656)
+
 - **TUI `/editor` can edit and save a file, in vim mode (`--edit`, `:w`).** (#656)
 
 - **shadcn-dark: visible borders, lifted ramp; fonts ship with dist (no Google Fonts).** (#689)

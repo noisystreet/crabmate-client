@@ -134,7 +134,7 @@ mod tests {
 
     /// 视图的整段文本（标题 / 内容 / 提示都在里面）。
     fn view_text(a: &mut LaneApp<'_>, width: usize, height: usize) -> String {
-        super::super::editor_view::view_lines(&mut a.st.editor, None, width, height, &a.st.palette)
+        super::super::editor_view::view_lines(&mut a.st.editor, width, height, &a.st.palette)
             .iter()
             .map(std::string::ToString::to_string)
             .collect::<Vec<_>>()
