@@ -22,12 +22,13 @@ use ratatui::style::{Modifier, Style};
 use ratatui::text::{Line, Span};
 use ratatui::widgets::{Block, Borders, Clear, Paragraph};
 
+use crabmate_client_api::expand::inline_ok;
 use crabmate_tool_card::{DetailSegment, DiffLineKind, split_detail_segments};
 
 use super::LaneApp;
 use super::render::overlay::centered;
 use super::render::{paint_bg, truncate_display};
-use super::state::{DetailOverlay, LineKind, UiState};
+use super::state::{DetailOverlay, LineKind, LogLine, UiState};
 use super::text::wrap_display;
 
 /// 浮层四周留白（与审批展开档同一档）。
@@ -284,28 +285,43 @@ impl UiState {
             self.push_line(LineKind::System, &msg);
             return;
         }
-        self.open_detail_at(rows[n - 1]);
+        let idx = rows[n - 1];
+        // `/detail n` 是「我要看全文」的显式命令：跳过行内那一档，直接开浮层。
+        let Some((uid, title)) = tool_row_of(&self.lines, idx) else {
+            return;
+        };
+        self.open_detail_overlay(uid, title);
     }
 
-    /// 打开**某一行**的工具详情：`Ctrl+G` 行光标的 `Enter` 与左键点工具行都走这里（issue #849）。
+    /// 展开**某一行**的工具详情：`Ctrl+G` 行光标的 `Enter` 与左键点工具行都走这里（issue #849）。
+    ///
+    /// **小输出走行内**（`crabmate_client_api::expand::inline_ok`，再按一次收起），大的仍开
+    /// 浮层 —— 判据与阈值在共享层，这里不各写一个数。`/detail n` 走另一个入口（那是
+    /// 「我要看全文」的显式命令，永远开浮层）。
     ///
     /// 行不是工具行（或越界）时什么都不做；是工具行但没有详情（输出为空 / 被总量预算淘汰 /
     /// 被 TUI 上限截断）时给一句原因 —— 静默等于「按了没反应」。
     pub fn open_detail_at(&mut self, idx: usize) {
-        let Some((uid, title)) = self
-            .lines
-            .get(idx)
-            .and_then(|l| (l.kind() == LineKind::Tool).then(|| (l.uid(), l.text().to_string())))
-        else {
+        let Some((uid, title)) = tool_row_of(&self.lines, idx) else {
             return;
         };
-        if !self.tool_details.contains_key(&uid) {
+        // 「多大算大」在共享层判（阈值单源，不在这里现算一个数）。
+        let Some(inline) = self.tool_details.get(&uid).map(|d| inline_ok(&d.text)) else {
             self.push_line(
                 LineKind::System,
                 "这个工具没有可展开的详情（输出为空，或已被 TUI 上限淘汰）",
             );
             return;
+        };
+        if inline {
+            self.toggle_inline_detail(idx);
+            return;
         }
+        self.open_detail_overlay(uid, title);
+    }
+
+    /// 开浮层：`/detail n` 与被判为「大输出」的那一类走这里。
+    fn open_detail_overlay(&mut self, uid: u64, title: String) {
         // 与 `/help` 互斥（那边打开时也清 detail）：两个都占主区，叠着画会互相盖住。
         self.help = None;
         self.detail = Some(DetailOverlay {
@@ -316,6 +332,16 @@ impl UiState {
         // 搜索锚点让位：浮层开着时 ↑↓ 是滚动，画面不该还被 `/find` 钉在命中行上。
         self.search_cursor = None;
     }
+}
+
+/// 第 `idx` 行是工具行时给它的 `(uid, 那一行的文本)`；别的行（或越界）给 `None`。
+///
+/// 两个入口（`/detail n` 与按行展开）都要这一对，抽出来免得一边改了另一边忘。
+fn tool_row_of(lines: &[LogLine], idx: usize) -> Option<(u64, String)> {
+    lines
+        .get(idx)
+        .filter(|l| l.kind() == LineKind::Tool)
+        .map(|l| (l.uid(), l.text().to_string()))
 }
 
 /// 该键是否关闭浮层：`Esc`，或**裸** `q`（带 `Ctrl` 的 `q` 留给进程级退出语义，

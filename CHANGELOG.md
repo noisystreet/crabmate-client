@@ -11,6 +11,8 @@ On release: move `[Unreleased]` entries into a new version section and tag (e.g.
 
 ## [Unreleased]
 
+- **TUI: small tool outputs expand inline under the row (shared `inline_ok`).** (#849)
+
 - **Sidebar: the filter/search toggle moves onto the session list header row.** (#847)
 
 - **TUI: Enter or a click on a tool row opens its detail; `/detail` keys by row uid.** (#849)

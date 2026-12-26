@@ -28,26 +28,58 @@ fn push_tool(st: &mut UiState, detail: Option<&str>) -> u64 {
     uid
 }
 
-/// 光标停在带详情的工具行上按 `Enter`：打开的是**那一行**的详情。
+/// 光标停在**小输出**的工具行上按 `Enter`：开的是**行内**那一档（再按一次收起），
+/// 不动浮层（issue #849 第二半）。
 #[test]
-fn enter_on_a_tool_row_opens_its_detail() {
+fn enter_on_a_small_tool_row_toggles_the_inline_block() {
     let mut st = UiState::new();
     let a = push_tool(&mut st, Some("a-out"));
     let b = push_tool(&mut st, Some("b-out"));
 
     st.fold_cursor = Some(0);
     assert!(st.fold_nav_key(&key(KeyCode::Enter)));
-    assert_eq!(
-        st.detail.as_ref().map(|d| d.uid),
-        Some(a),
-        "打开的是光标那一行，不是最近一条"
-    );
+    assert!(st.inline_open.is_open(&a), "开的是光标那一行");
+    assert!(!st.inline_open.is_open(&b), "不是最近一条");
+    assert!(st.detail.is_none(), "小输出不该开浮层");
 
-    // 再挪到下面那条，Enter 换一条。
+    // 再按一次：收起。
+    assert!(st.fold_nav_key(&key(KeyCode::Enter)));
+    assert!(!st.inline_open.is_open(&a), "再按一次收起");
+
+    // 换一条：开的是那一行。
     st.fold_cursor = Some(1);
     assert!(st.fold_nav_key(&key(KeyCode::Enter)));
-    assert_eq!(st.detail.as_ref().map(|d| d.uid), Some(b));
+    assert!(st.inline_open.is_open(&b));
 }
+
+/// **大输出**（超过共享阈值 `inline_ok`）仍开浮层 —— 判定在共享层，不在这里现算。
+#[test]
+fn enter_on_a_big_tool_row_still_opens_the_overlay() {
+    let mut st = UiState::new();
+    let big = ["字"; BIG_LINES].join("\n");
+    push_tool(&mut st, Some(&big));
+
+    st.fold_cursor = Some(0);
+    assert!(st.fold_nav_key(&key(KeyCode::Enter)));
+
+    assert!(st.detail.is_some(), "大输出开浮层");
+    assert!(st.inline_open.is_empty(), "不该同时开行内");
+}
+
+/// `/detail n` 是「我要看全文」的显式命令：小输出也直接开浮层。
+#[test]
+fn the_detail_command_always_opens_the_overlay() {
+    let mut st = UiState::new();
+    push_tool(&mut st, Some("small"));
+
+    st.open_detail_command(None);
+
+    assert!(st.detail.is_some(), "/detail 不看阈值");
+    assert!(st.inline_open.is_empty());
+}
+
+/// 超过共享阈值那么多行（`INLINE_MAX_LINES + 1`）。
+pub(super) const BIG_LINES: usize = crabmate_client_api::expand::INLINE_MAX_LINES + 1;
 
 /// 光标停在**没有详情**的工具行上按 `Enter`：说一句原因，不开空壳。
 #[test]

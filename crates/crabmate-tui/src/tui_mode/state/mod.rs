@@ -19,6 +19,8 @@
 /// 画，于是结束的调用看起来还在跑。显式状态之后，两者不再互相冒充。
 pub use crabmate_client_api::message_card::ToolOutcome;
 
+use crabmate_client_api::expand::ExpandOpen;
+
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::mpsc::Sender;
@@ -59,6 +61,7 @@ mod tools;
 // `/detail` 的载荷类型（侧表值 + 浮层状态），仍从这里 re-export。
 mod detail_state;
 pub use detail_state::{DetailOverlay, ToolDetail};
+mod expand;
 
 // transcript 行本体（字段 + 方法）单独成文件：本文件贴着 920 行/文件门禁。
 mod line;
@@ -371,12 +374,16 @@ pub struct UiState {
     pub session_rows: super::sidebar_window::SessionRows,
     /// 工具调用 id → transcript 行号（结果到达时原位更新摘要行）。
     tool_pending: HashMap<String, usize>,
-    /// 工具行行号 → 输出全文（`/detail`，issue #428 第 3 条）。
+    /// 行的 uid → 输出全文（`/detail`，issue #428 第 3 条）。
     ///
-    /// 键是**行号**而不是 `tool_call_id`：结果到达时 `tool_pending` 正好持有那一行的行号，
-    /// 且「行号跟着前插平移」已有现成一处（`state_history::prepend_replayed`）。`BTreeMap`
-    /// 而不是 `HashMap`：从底部数第 n 条与总量淘汰都要按行号顺序取。
+    /// 键是**行的 uid**（不是行号，也不是 `tool_call_id`，issue #849）：`/older` 前插会让
+    /// 行号整体平移，uid 不动 —— 侧表因此不用跟着平移。
     pub(super) tool_details: BTreeMap<u64, ToolDetail>,
+    /// **行内展开**开着的工具行（键是行的 uid，issue #849 第二半）。
+    ///
+    /// 与 [`Self::detail`] 分工：小的输出直接贴在那一行下面（行内），大的仍走浮层 ——
+    /// 「多大算大」是共享层的 `crabmate_client_api::expand::inline_ok`，阈值单源。
+    pub(super) inline_open: ExpandOpen<u64>,
     /// `tool_details` 当前占用的字符数（与被截断的那个量同口径：**字符**，不是字节）。
     pub(super) detail_chars: usize,
     /// `/detail` 浮层（`Some` 时占住主区，按键只认滚动与关闭）。

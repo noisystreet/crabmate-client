@@ -174,7 +174,15 @@ impl BodyCache {
             if let Some((_, prev_indent)) = prev.filter(|(k, _)| *k != log.kind()) {
                 self.flat.push(BodyRow::separator(width, prev_indent, pal));
             }
-            let rows = line_rows(log, i, width, matched, is_anchor, pal);
+            let rows = line_rows(
+                log,
+                i,
+                width,
+                matched,
+                is_anchor,
+                pal,
+                st.inline_detail(log),
+            );
             self.flat.extend(rows);
             let prefix_w = prefix_width(prefix_for(log));
             self.lines.push(CachedLine {
@@ -433,6 +441,22 @@ mod tests {
         assert_same_as_full_rebuild(&st, &mut cache, 80);
 
         st.tool_end("id", "read_file", Some(true), Some("ok"), None);
+        assert_same_as_full_rebuild(&st, &mut cache, 80);
+    }
+
+    /// 行内展开翻一下要能被缓存发现：`toggle_inline_detail` 顶了那一行的 `rev`（issue #849）。
+    #[test]
+    fn toggling_inline_detail_is_noticed_by_the_cache() {
+        let mut st = UiState::new();
+        st.tool_start("id", "read_file", Some("a.txt"));
+        st.tool_end("id", "read_file", Some(true), Some("ok"), Some("a\nb"));
+        let mut cache = BodyCache::default();
+        assert_same_as_full_rebuild(&st, &mut cache, 80);
+
+        assert!(st.toggle_inline_detail(0), "第一次是展开");
+        assert_same_as_full_rebuild(&st, &mut cache, 80);
+
+        assert!(!st.toggle_inline_detail(0), "再翻一次收起");
         assert_same_as_full_rebuild(&st, &mut cache, 80);
     }
 
