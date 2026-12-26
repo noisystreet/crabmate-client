@@ -45,7 +45,7 @@ pub use shell_ui::ShellUISignals;
 pub use sidebar::SidebarSignals;
 pub use status::StatusSignals;
 pub use stream_control::StreamControlSignals;
-pub use window_signals::WindowSignals;
+pub use window_signals::{PrefsSyncSignals, WindowSignals};
 pub use workspace::WorkspaceSignals;
 
 pub use super::workspace::panel_state::WorkspacePanelSignals;
@@ -120,7 +120,7 @@ impl AppSignals {
         // 先建 lane 内容、再取窗口级句柄：两边都会碰 `localStorage`（`ConnSignals::new`
         // 读基址分域键，`ShellUISignals::new` 读 shell prefs），但**键不重叠、顺序无关**。
         // 若将来某一边开始读对方的键，这里就要重新排。
-        let lane = LaneSignals::new(&scope);
+        let lane = LaneSignals::new(&scope, window.prefs_sync);
         Self {
             initialized: RwSignal::new(false),
             shell_ui: window.shell_ui,

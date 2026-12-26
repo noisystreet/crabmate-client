@@ -35,8 +35,8 @@ use leptos::prelude::*;
 use crate::api::connection_scope;
 
 use super::{
-    ApprovalSignals, ChatComposerSignals, ConnSignals, LLMSettingsSignals, StatusSignals,
-    StreamControlSignals, WorkspaceSignals,
+    ApprovalSignals, ChatComposerSignals, ConnSignals, LLMSettingsSignals, PrefsSyncSignals,
+    StatusSignals, StreamControlSignals, WorkspaceSignals,
 };
 use crate::app::session::sync::SessionSyncState;
 use crate::chat_session_state::ChatSessionSignals;
@@ -64,7 +64,10 @@ pub struct LaneSignals {
 impl LaneSignals {
     /// `scope` 是这条 lane 的连接作用域（#558 项 1b）：8 个字段里唯一读它的是
     /// [`ConnSignals::new`]，其余 lane 级字段与连接作用域无关。
-    pub fn new(scope: &connection_scope::ScopeHolder) -> Self {
+    ///
+    /// `prefs` 是**窗口级**的 prefs 同步状态（`#856`）：它不是 lane 级字段，只是借
+    /// [`WorkspaceSignals`] 转发给各 lane —— 见 [`PrefsSyncSignals`] 的注释。
+    pub fn new(scope: &connection_scope::ScopeHolder, prefs: PrefsSyncSignals) -> Self {
         let session_sync = RwSignal::new(SessionSyncState::local_only());
         Self {
             connection: ConnSignals::new(scope),
@@ -98,7 +101,7 @@ impl LaneSignals {
             chat_composer: ChatComposerSignals::new(),
             approval: ApprovalSignals::new(),
             stream: StreamControlSignals::new(),
-            workspace: WorkspaceSignals::new(scope),
+            workspace: WorkspaceSignals::new(scope, prefs),
             status: StatusSignals::new(),
             llm_settings: LLMSettingsSignals::new(),
             // 新建的 lane 就是用户正要看的那条（`LanePhase::default()` = Foreground）。
@@ -109,6 +112,9 @@ impl LaneSignals {
 
 impl Default for LaneSignals {
     fn default() -> Self {
-        Self::new(&connection_scope::active_holder())
+        Self::new(
+            &connection_scope::active_holder(),
+            PrefsSyncSignals::default(),
+        )
     }
 }

@@ -1,5 +1,22 @@
 //! 壳层偏好经 **`/user-data/prefs`** 读写（不再使用 `localStorage`）。
+//!
+//! # 三条不变式（`#856`，多 lane 窗口）
+//!
+//! 1. **状态是窗口级一份**（`WindowSignals::prefs_sync`）：值与同步状态（phase / 对齐点 /
+//!    nonce）都描述「窗口这份偏好和服务端对齐到哪一版」。每 lane 各持一份会变成两条写入者
+//!    共用同一批值、互相顶掉 `revision`。
+//! 2. **只有前台那条 lane 读 / 写**（`LanePhase::Foreground` 门控）：后台 lane 读了会把
+//!    另一台 serve 的 prefs 写进窗口信号；写了就是往别人的 serve 写。
+//! 3. **对齐点按连接归属**（[`PrefsServerHead`] + [`aligned_head`]）：`revision` 只对同一台
+//!    serve 有效。借用别台的 `revision` 会让 `If-Match` 撞 409，或在**老 serve**（CORS 不
+//!    放行 `If-Match`）被预检直接拒掉 —— 浏览器只给一个不透明 `TypeError`，右下角就是
+//!    `偏好保存失败：fetch: JsValue(...)`。
+//!
+//! 切 lane 由 `LaneSet::set_active` 递增 `user_prefs_reload_nonce` 触发重读（前台那份 scope
+//! 真的换了才递增）；所有 prefs 请求都显式带本 lane 的 `scope`（`*_on(&app.scope, …)`），
+//! 不读 `ACTIVE`。
 
+use crabmate_client_api::lane_phase::LanePhase;
 use crabmate_client_api::session_mode::is_known_mode;
 use crabmate_client_api::user_data_write::{
     RetryAction, UserDataWriteOutcome, next_retry, overlay_local_changes,
@@ -11,12 +28,15 @@ use gloo_timers::future::TimeoutFuture;
 use leptos::prelude::*;
 use leptos::task::spawn_local;
 
-use crate::api::user_data::{UserPrefsDto, fetch_user_data_prefs, put_user_data_prefs_value};
+use crate::api::user_data::{
+    UserPrefsDto, fetch_user_data_prefs_on, prefs_conn_key, put_user_data_prefs_value_on,
+};
 use crate::app::app_signals::AppSignals;
 use crate::app_prefs::SidePanelView;
 use crate::i18n::Locale;
 use crate::user_prefs_sync_state::{
-    UserPrefsSyncPhase, user_prefs_allows_persist, user_prefs_load_attempt_finished,
+    PrefsServerHead, UserPrefsSyncPhase, aligned_head, head_after_write, user_prefs_allows_persist,
+    user_prefs_load_attempt_finished,
 };
 const PERSIST_DEBOUNCE_MS: u32 = 400;
 
@@ -286,30 +306,61 @@ fn prefs_write_failed_text(status: u16, code: Option<&str>, loc: Locale) -> Stri
     }
 }
 
-/// 把本地 prefs 写回服务端（带 `If-Match` 的乐观写，`#851`）。
+/// 与**这条连接**对齐的起点：`(基线值, If-Match 的 revision)`。
 ///
-/// - 首次：本地整份 DTO + 「对齐过的那一版」的 `revision`；`revision` 为 `None`
+/// 对齐点（`user_prefs_server_head`）属于别台 serve、或根本没有时，先读一次这台 serve
+/// 的 prefs 拿 `revision`（`#856`）：
+/// - 拿别台 serve 的 `revision` 去撞：新 serve 回 409（白跑一轮重读合并），老 serve 连
+///   `If-Match` 这个预检头都不放行 ⇒ `fetch` 直接 reject（右下角 `偏好保存失败`）；
+/// - 干脆不带 `If-Match`：等于回到无条件整份覆盖，会把对方刚写的偏好静默盖掉。
+///
+/// 先读一次 = 两条都不占：基线是刚读到的这一版，`If-Match` 与它同源。
+///
+/// 对齐点在时不再读：老 serve 的对齐点 `revision` 是 `None`（见 [`PrefsServerHead`]），
+/// 那样写回照旧是不带 `If-Match` 的无条件写，但**不必每次写前白读一次**。
+async fn aligned_prefs_base(
+    app: &AppSignals,
+    conn: &str,
+    loc: Locale,
+) -> Result<(serde_json::Value, Option<u64>), String> {
+    if let Some(h) = aligned_head(app.workspace.user_prefs_server_head.get_untracked(), conn) {
+        return Ok((h.value, h.revision));
+    }
+    let fresh = fetch_user_data_prefs_on(&app.scope, loc).await?;
+    Ok((prefs_dto_value(&fresh), fresh.revision))
+}
+
+/// 把本地 prefs 写回服务端（带 `If-Match` 的乐观写，`#851`；作用域按**本 lane**取，`#856`）。
+///
+/// - 起点：与这条连接对齐过的那一版（值 + `revision`）；没对齐过就先读一次
+///   （[`aligned_prefs_base`]）—— 判断按**连接指纹**，不是按「这一版在不在」。
+/// - 首次：本地整份 DTO + 对齐点的 `revision`；`revision` 为 `None`
 ///   （老 serve / 还没对齐过）就不带 `If-Match` —— 与之前的行为一致。
 /// - `409 USER_DATA_CONFLICT`：这次写与上次对齐之间**别的窗口写过** ⇒ 重读，再用
 ///   [`overlay_local_changes`]（base = 对齐过的那版、local = 本地现在、fresh = 刚读到）
 ///   只把**本地改过的键**叠上去，然后带新 `revision` 重试（上限与退避见 `next_retry`）。
-/// - 成功：对齐点推成「刚写下去的那份 + 写后 `revision`」（响应头 `ETag`）；若这次是
+/// - 成功：对齐点交给 [`head_after_write`]（刚写下去的那份 + 写后 `revision` + 这条连接；
+///   写后读不到 `ETag` 时按「这 serve 有没有 revision」分两种处置）；若这次是
 ///   合并写（走过 409），还要让加载路径把服务端那份拉回界面（见下面 `attempts > 0`）。
 ///
 /// 为什么非要 base：本地是全量构造（[`build_prefs_dto`]），没有 base 就只能整份覆盖 ——
 /// 那只是把一次 409 换成一次**静默覆盖**别人的改动。
 async fn persist_prefs_with_retry(app: &AppSignals, loc: Locale) -> Result<(), String> {
-    let head = app.workspace.user_prefs_server_head.get_untracked();
+    let conn = prefs_conn_key(&app.scope);
+    let (base, mut if_match) = aligned_prefs_base(app, &conn, loc).await?;
     let mut body = prefs_dto_value(&build_prefs_dto(app));
-    let mut if_match = head.as_ref().map(|(_, rev)| *rev);
     let mut attempts = 0u8;
     loop {
-        match put_user_data_prefs_value(&body, if_match, loc).await? {
+        match put_user_data_prefs_value_on(&app.scope, &body, if_match, loc).await? {
             UserDataWriteOutcome::Ok { revision } => {
-                // 写后 revision 从响应头 `ETag` 来；拿不到（老 serve）就把对齐点清掉。
-                app.workspace
-                    .user_prefs_server_head
-                    .set(revision.map(|rev| (body, rev)));
+                // 对齐点：写后 `revision` 来自响应头 `ETag`；读不到时由
+                // [`head_after_write`] 决定是清掉（有 revision 的 serve）还是照存（老 serve）。
+                app.workspace.user_prefs_server_head.set(head_after_write(
+                    &conn,
+                    body,
+                    revision,
+                    if_match.is_some(),
+                ));
                 if attempts > 0 {
                     // 这次是**合并写**（走过 409）：服务端那份是「别人的改动 + 我的改动」，
                     // 但本地信号里那些别人改过的键还是旧值。不拉回来，下一次本地改动就会
@@ -328,15 +379,11 @@ async fn persist_prefs_with_retry(app: &AppSignals, loc: Locale) -> Result<(), S
                 RetryAction::Retry { after_ms } => {
                     attempts = attempts.saturating_add(1);
                     TimeoutFuture::new(after_ms).await;
-                    let fresh = fetch_user_data_prefs(loc).await?;
+                    let fresh = fetch_user_data_prefs_on(&app.scope, loc).await?;
                     let fresh_value = prefs_dto_value(&fresh);
                     if_match = fresh.revision;
                     let local = prefs_dto_value(&build_prefs_dto(app));
-                    body = match &head {
-                        Some((base, _)) => overlay_local_changes(base, &local, &fresh_value),
-                        // 没有基线不该走到这里（409 只在带了 `If-Match` 时才有）：退回本地整份。
-                        None => local,
-                    };
+                    body = overlay_local_changes(&base, &local, &fresh_value);
                 }
             },
             UserDataWriteOutcome::Failed { status, code } => {
@@ -347,6 +394,9 @@ async fn persist_prefs_with_retry(app: &AppSignals, loc: Locale) -> Result<(), S
 }
 
 /// 从服务端拉取偏好并写入信号（由 `user_prefs_reload_nonce` 触发）。
+///
+/// 只由**前台那条 lane** 调用（门控见 [`wire_load_user_prefs_from_server`]）：prefs 的
+/// 值与同步状态都是**窗口级**的，后台 lane 跟着读只会把另一台 serve 的那份写进窗口。
 fn spawn_user_prefs_load(app: &AppSignals, prefs_session_mode_present: StoredValue<bool>) {
     if app.workspace.user_prefs_sync_phase.get_untracked() == UserPrefsSyncPhase::Loading {
         return;
@@ -356,15 +406,23 @@ fn spawn_user_prefs_load(app: &AppSignals, prefs_session_mode_present: StoredVal
         .set(UserPrefsSyncPhase::Loading);
     app.workspace.user_prefs_load_err.set(None);
     let app = app.clone();
+    let scope = app.scope.clone();
     spawn_local(async move {
         let loc = app.shell_ui.locale.get_untracked();
-        match fetch_user_data_prefs(loc).await {
+        match fetch_user_data_prefs_on(&scope, loc).await {
             Ok(dto) => {
-                // 对齐点（`#851`）：这一版的值 + `revision` 是之后 `If-Match` 的依据。
-                // 老 serve 的 body 没有 `revision` ⇒ `None`，之后的写就不带 `If-Match`。
+                // 对齐点（`#851`）：这一版的值 + `revision` 是之后 `If-Match` 的依据；
+                // `#856` 起还记下**它属于哪条连接**（读的是本 lane 的 scope）。
+                // 老 serve 的 body 没有 `revision` ⇒ 存 `None`（写的时候不带 `If-Match`），
+                // 但**仍然记下对齐点** —— 否则每次写前都要为「对齐」白读一次。
+                let conn = prefs_conn_key(&scope);
                 app.workspace
                     .user_prefs_server_head
-                    .set(dto.revision.map(|rev| (prefs_dto_value(&dto), rev)));
+                    .set(Some(PrefsServerHead {
+                        conn,
+                        value: prefs_dto_value(&dto),
+                        revision: dto.revision,
+                    }));
                 apply_prefs_dto(&app, &dto, prefs_session_mode_present);
                 crate::app::shell::prefs_storage::apply_loaded_prefs_to_dom(&app);
                 app.workspace.user_prefs_load_err.set(None);
@@ -390,6 +448,12 @@ pub fn wire_load_user_prefs_from_server(app: AppSignals) {
         let app = app.clone();
         move |_| {
             let _ = app.workspace.user_prefs_reload_nonce.get();
+            // 只有**前台那条 lane** 读（`#856`）：值与同步状态都是窗口级的，后台 lane
+            // 读了会把另一台 serve 的 prefs 写进窗口信号。切 lane 时 `set_active`
+            // 会把 nonce +1 并推进 `phase`，那时新前台的这条 Effect 才会重跑。
+            if app.phase.get() != LanePhase::Foreground {
+                return;
+            }
             spawn_user_prefs_load(&app, prefs_session_mode_present);
         }
     });
@@ -401,6 +465,12 @@ pub fn wire_load_user_prefs_from_server(app: AppSignals) {
 fn wire_user_prefs_auto_retry_on_init(app: AppSignals) {
     let auto_retried = StoredValue::new(false);
     Effect::new(move |_| {
+        // 只有前台那条 lane 补（`#856`）：phase 与 nonce 都是**窗口级**的，后台 lane 跟着
+        // 递增 nonce 只会让前台那条多发一次 GET（还可能先把 `auto_retried` 这个每 lane 的
+        // 额度烧掉）。
+        if app.phase.get() != LanePhase::Foreground {
+            return;
+        }
         if !app.initialized.get() {
             return;
         }
@@ -424,6 +494,11 @@ fn wire_role_default_session_mode_when_status_ready(
 ) {
     let applied = StoredValue::new(false);
     Effect::new(move |_| {
+        // 同 `#856` 的门控：读的是**窗口级**的 prefs phase（前台那条 lane 读来的那份），
+        // 后台 lane 不该拿它给自己的 `selected_session_mode` 定默认 —— 等它变前台再补。
+        if app.phase.get() != LanePhase::Foreground {
+            return;
+        }
         if !user_prefs_load_attempt_finished(app.workspace.user_prefs_sync_phase.get()) {
             return;
         }
@@ -454,6 +529,11 @@ pub fn wire_persist_user_prefs_to_server(app: AppSignals) {
     Effect::new(move |_| {
         // 须等首启 GET 成功（或此前已成功同步），否则空 `recent_workspace_roots` 会覆盖磁盘上的最近列表。
         if !user_prefs_allows_persist(app.workspace.user_prefs_sync_phase.get()) {
+            return;
+        }
+        // 只有**前台那条 lane** 写（`#856`）：后台 lane 一样订阅窗口级 `shell_ui`，
+        // 两条 lane 各写一次只会互相顶掉对方的 `revision`（冲突重试还会用尽）。
+        if app.phase.get() != LanePhase::Foreground {
             return;
         }
         let _ = app.shell_ui.theme.get();
@@ -487,6 +567,11 @@ pub fn wire_persist_user_prefs_to_server(app: AppSignals) {
                 return;
             }
             if !user_prefs_allows_persist(app2.workspace.user_prefs_sync_phase.get_untracked()) {
+                return;
+            }
+            // 防抖这 400ms 里可能已经切走了（`#856`）：那时候这条 lane 不再是前台，
+            // 写下去就成了「后台 lane 往别人的 serve 写」。
+            if app2.phase.get_untracked() != LanePhase::Foreground {
                 return;
             }
             let loc = app2.shell_ui.locale.get_untracked();

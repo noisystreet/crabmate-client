@@ -276,6 +276,75 @@ test("断开当前前台那一条：前台退回第 0 条（指针修位）", as
   });
 });
 
+/**
+ * 切到 lane-b 之后，prefs 的读写必须落到 **lane-b 自己**的 serve（`#856`）。
+ *
+ * 修之前：prefs 的同步状态是每条 lane 一份、请求却走 `ACTIVE`。新建 lane 的那一刻前台
+ * 还是 lane-a，所以 lane-b 那半的对齐点（值 + `revision`）来自 **lane-a**；切过去之后
+ * PUT 打 lane-b 却戴着 lane-a 的 `revision` —— 新 serve 回 409，老 serve 连 `If-Match`
+ * 这个预检头都不放行，`fetch` 直接 reject，右下角就是「偏好保存失败：fetch: JsValue」。
+ */
+test("切到第二条 lane 后 prefs 读它自己的 serve，If-Match 是它给的 revision（#856）", async ({
+  page,
+}) => {
+  const prefsGets: string[] = [];
+  const prefsPuts: (string | null)[] = [];
+  await routeLaneB(page, []);
+  // 后注册的 route 优先：lane-b 的 prefs 单独回一份带 revision 的 DTO。
+  await page.route(`${LANE_B_ORIGIN}/**`, async (route) => {
+    const req = route.request();
+    if (!new URL(req.url()).pathname.endsWith("/user-data/prefs")) {
+      await route.fallback();
+      return;
+    }
+    // 跨源 + 自定义头（`If-Match` / `Authorization`）要预检：不回答就根本发不出 PUT。
+    const cors = {
+      "access-control-allow-origin": req.headers()["origin"] ?? "*",
+      "access-control-allow-credentials": "true",
+      "access-control-allow-methods": "GET,PUT,OPTIONS",
+      "access-control-allow-headers":
+        req.headers()["access-control-request-headers"] ?? "*",
+      "access-control-expose-headers": "etag",
+    };
+    if (req.method() === "OPTIONS") {
+      await route.fulfill({ status: 204, headers: cors });
+      return;
+    }
+    if (req.method() === "PUT") {
+      prefsPuts.push(req.headers()["if-match"] ?? null);
+      await route.fulfill({
+        status: 204,
+        headers: { ...cors, etag: '"8"' },
+      });
+      return;
+    }
+    prefsGets.push(new URL(req.url()).pathname);
+    await route.fulfill({
+      status: 200,
+      contentType: "application/json",
+      headers: cors,
+      body: JSON.stringify({ revision: 7 }),
+    });
+  });
+
+  const { activeSlot, laneRows } = await openSecondLane(page);
+  await laneRows.nth(1).click();
+  await expect(activeSlot).toHaveAttribute("data-lane", "1", {
+    timeout: 15000,
+  });
+
+  // 切到前台要**重新读一次**、且打在 lane-b 的 origin 上：修之前这里恒为 0（lane-b 的
+  // prefs 在它还在后台时就由 lane-a 的 serve 读掉了，切前台不会补读）。
+  await expect
+    .poll(() => prefsGets.length, { timeout: 15000 })
+    .toBeGreaterThan(0);
+  // 随后的写回带的必须是 lane-b 刚给的那版 revision。
+  await expect
+    .poll(() => prefsPuts.length, { timeout: 15000 })
+    .toBeGreaterThan(0);
+  expect(prefsPuts[0]).toBe('"7"');
+});
+
 test("断开第 0 条后再新建一条并切换：不会两条 lane 同时可见", async ({
   page,
 }) => {

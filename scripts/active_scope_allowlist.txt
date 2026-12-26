@@ -13,6 +13,6 @@ api/browser.rs :: active_holder      # 零参包装 api_base_url / api_url / pre
 api/browser.rs :: bearer             # web_api_bearer_token() 读前台 Bearer（零参口，只有前台唯一调用方）
 api/browser.rs :: is_active          # current_conn_fp_on / 水合里判断「这份是不是前台那份」，据此决定要不要顺手水合
 api/http_scoped.rs :: active_holder  # fetch_json / fetch_json_with_body 是前台口径包装；跨 lane 走 fetch_json_on(holder)
-api/user_data.rs :: active_holder    # 用户数据 / 凭据读写由设置页与启动期直接触发，前台天然唯一
+api/user_data.rs :: active_holder    # 剩下的面是设置页 / 启动期直接触发的用户数据读写（前台天然唯一）；prefs 同步已改走显式 scope（#856）
 api/web_api_bearer_local.rs :: active_holder  # set/clear_web_api_bearer_token_async 的零参版本，注释已写明「设置页是前台唯一调用点」
 api/client_llm_cache.rs :: active_holder      # 已知待收窄：thinking mode 的分域键应按 lane 走，当前仍取前台（#558 项 4 残留）

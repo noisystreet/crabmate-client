@@ -487,7 +487,21 @@ impl LaneSet {
         for (phase, next) in phase_updates {
             phase.set(next);
         }
+        // 前台的 serve 换了（`#856`）：prefs 的对齐点与值都属于上一条连接，重新 GET 一次
+        // 才能把它们换成新那台的。`user_prefs_reload_nonce` 是**窗口级**信号（所有 lane
+        // 共用一份），只有刚变成前台的这条的加载 Effect 会过门控（见 `user_prefs_sync`）。
+        //
+        // 判据是「这份 scope 原来是不是前台那一份」，不是下标 —— 断开一条 lane 会让下标
+        // 左移，同一个下标可能已经换成另一条（那时 serve 确实换了，得重读）。
+        let serve_changed = !connection_scope::is_active(&target.signals.scope);
         connection_scope::activate(&target.signals.scope);
+        if serve_changed {
+            target
+                .signals
+                .workspace
+                .user_prefs_reload_nonce
+                .update(|n| *n = n.wrapping_add(1));
+        }
         self.active.set(index);
         true
     }
