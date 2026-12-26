@@ -457,7 +457,7 @@ impl EditorState {
     ///
     /// 拒绝的三条各有理由（都写进返回的文案，调用方原文转进 transcript）：
     /// 没开文件 / 还在读取 / 读取失败 / **已截断**（保存会把文件截短 —— 那是数据丢失）。
-    pub(super) fn begin_edit(&mut self) -> Result<(), String> {
+    pub(crate) fn begin_edit(&mut self) -> Result<(), String> {
         if self.rel.is_none() {
             return Err("先用 /editor <相对路径> 打开一个文件".to_string());
         }

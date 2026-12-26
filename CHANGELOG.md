@@ -11,6 +11,8 @@ On release: move `[Unreleased]` entries into a new version section and tag (e.g.
 
 ## [Unreleased]
 
+- **TUI `/editor`: `i` / `a` / `o` in the read-only view now enter edit mode directly.** (#656)
+
 - **TUI `/editor` hides the composer and takes the whole column; the view owns the keys.** (#656)
 
 - **TUI `/editor` drops the keybinding hint footer; only find / truncation readings stay.** (#656)
