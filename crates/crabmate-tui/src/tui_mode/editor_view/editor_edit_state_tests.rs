@@ -103,11 +103,9 @@ fn esc_leaves_the_editor_view_even_with_a_draft() {
     });
 }
 
-/// 只读态底部常驻 `-- 只读 --`；按 `i` 不再是静默 no-op —— 说出为什么，且**不进**编辑态。
-///
-/// 这条抓的是「键盘归编辑器独占」带来的那类误会：键被吞掉 + 屏幕无解释 = 看起来键坏了。
+/// 只读态底部常驻 `-- 只读 --`；按 `i` **直接进编辑并落到 Insert**（不必先 `/editor --edit`）。
 #[test]
-fn the_read_only_footer_names_the_state_and_i_explains_why() {
+fn the_read_only_footer_names_the_state_and_i_enters_edit() {
     app(|a| {
         a.st.editor.open_file("src/lib.rs", 0);
         a.st.editor.accept_limited("fn main() {}\n", 100);
@@ -122,9 +120,26 @@ fn the_read_only_footer_names_the_state_and_i_explains_why() {
         assert!(before.contains("-- 只读 --"), "只读态要写出状态：{before}");
 
         a.on_key(k(KeyCode::Char('i'), KeyModifiers::NONE));
-        assert!(!a.st.editor.editing(), "只读态按 i 不该偷偷进编辑态");
+        assert!(a.st.editor.editing(), "只读态按 i 该进编辑态");
         let after = footer(a);
-        assert!(after.contains("-- 只读 --"), "读完还得是只读：{after}");
-        assert!(after.contains("--edit"), "按 i 要给一句为什么：{after}");
+        assert!(
+            after.contains("-- INSERT --"),
+            "底部该切成编辑读数：{after}"
+        );
+    });
+}
+
+/// 进编辑的那几道门照样拦：**已截断**的文件按 `i` 不许进（保存会把文件截短），
+/// 拒绝原因写进底部读数，而不是静默什么都不做。
+#[test]
+fn a_truncated_file_keeps_i_out_of_edit_and_says_why() {
+    app(|a| {
+        a.st.editor.open_file("src/lib.rs", 0);
+        a.st.editor.accept_limited("one\ntwo\n", 1);
+        assert!(a.st.editor.truncated);
+        a.on_key(k(KeyCode::Char('i'), KeyModifiers::NONE));
+        assert!(!a.st.editor.editing(), "截断的文件不该进编辑态");
+        let note = a.st.editor.edit.note.clone().unwrap_or_default();
+        assert!(note.contains("截断"), "要说出为什么：{note}");
     });
 }
