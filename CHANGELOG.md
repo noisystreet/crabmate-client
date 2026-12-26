@@ -11,6 +11,8 @@ On release: move `[Unreleased]` entries into a new version section and tag (e.g.
 
 ## [Unreleased]
 
+- **Desktop editor layout no longer repeats the file path in the top bar (tabs show it).** (#656)
+
 - **Desktop editor layout hides the composer unless a turn runs or clarifies.** (#656)
 
 - **401 errors name the serve; "secret not saved" vs "secret rejected" get their own text.**
