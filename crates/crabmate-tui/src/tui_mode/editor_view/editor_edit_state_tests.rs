@@ -143,3 +143,33 @@ fn a_truncated_file_keeps_i_out_of_edit_and_says_why() {
         assert!(note.contains("截断"), "要说出为什么：{note}");
     });
 }
+
+/// 只读态按 `x` / `dd` 也直进编辑（不是只有进 Insert 那几个键）：进门之后**真的删**。
+#[test]
+fn x_and_dd_enter_edit_and_do_the_deletion() {
+    app(|a| {
+        a.st.editor.open_file("src/lib.rs", 0);
+        a.st.editor.accept_limited("let x = 1;\nlet y = 2;\n", 100);
+        a.on_key(k(KeyCode::Char('x'), KeyModifiers::NONE));
+        assert!(a.st.editor.editing(), "`x` 该直进编辑");
+        assert_eq!(
+            a.st.editor.edit.text(),
+            "et x = 1;\nlet y = 2;\n",
+            "`x` 进门后要真的删掉光标处那个字符"
+        );
+        a.on_key(k(KeyCode::Char('d'), KeyModifiers::NONE));
+        a.on_key(k(KeyCode::Char('d'), KeyModifiers::NONE));
+        assert_eq!(a.st.editor.edit.text(), "let y = 2;\n", "`dd` 删整行");
+    });
+}
+
+/// 纯移动（`j` / `G`）不该把人送进编辑态：只读那边自己滚。
+#[test]
+fn plain_motion_keys_stay_out_of_edit_mode() {
+    app(|a| {
+        a.st.editor.open_file("src/lib.rs", 0);
+        a.st.editor.accept_limited("one\ntwo\n", 100);
+        a.on_key(k(KeyCode::Char('j'), KeyModifiers::NONE));
+        assert!(!a.st.editor.editing(), "`j` 在只读态不是进编辑的键");
+    });
+}
