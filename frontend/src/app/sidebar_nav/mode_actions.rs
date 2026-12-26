@@ -1,4 +1,8 @@
-//! 侧栏品牌行右侧：筛选/搜索、新建对话、收起会话栏。
+//! 侧栏品牌行右侧：新建对话、收起会话栏。
+//!
+//! 筛选/搜索开关**不在这里**：它挪到了「会话」列表头（issue #847）——与它开出来的面板同处
+//! `.nav-rail-scroll-head`，跟着列表一起吸顶。`NavRailSearchToggle` 仍定义在本文件（与
+//! 品牌行那几个按钮同一批图标与焦点逻辑），由 `sidebar_nav::mod` 挂到列表头那一行。
 
 use std::rc::Rc;
 
@@ -27,9 +31,12 @@ fn focus_nav_session_filter() {
     });
 }
 
-/// 搜索开关按钮（active / aria / 焦点逻辑独立，降低 brand actions CCN）。
+/// 筛选/搜索开关按钮（active / aria / 焦点逻辑独立，降低所在那块的 CCN）。
+///
+/// 挂在「会话」列表头（`sidebar_nav::mod` 的 `.nav-rail-scroll-head-row`，issue #847）：
+/// 它开出来的面板里就是「筛选会话」+「搜索消息」，作用对象是下面那份列表。
 #[component]
-fn NavRailSearchToggle(
+pub(super) fn NavRailSearchToggle(
     locale: RwSignal<Locale>,
     sidebar_search_panel_open: RwSignal<bool>,
 ) -> impl IntoView {
@@ -78,7 +85,6 @@ pub(super) fn NavRailBrandActions(
     new_session: Rc<dyn Fn()>,
     mobile_nav_open: RwSignal<bool>,
     sidebar_rail_collapsed: RwSignal<bool>,
-    sidebar_search_panel_open: RwSignal<bool>,
 ) -> impl IntoView {
     let on_new_chat = {
         let new_session = Rc::clone(&new_session);
@@ -89,10 +95,6 @@ pub(super) fn NavRailBrandActions(
     };
     view! {
         <div class="nav-rail-brand-actions">
-            <NavRailSearchToggle
-                locale=locale
-                sidebar_search_panel_open=sidebar_search_panel_open
-            />
             <button
                 type="button"
                 class="btn btn-primary btn-icon btn-nav-new-chat"

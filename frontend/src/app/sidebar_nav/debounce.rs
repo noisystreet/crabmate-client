@@ -43,4 +43,8 @@ pub(super) fn rail_context_menu_target_is_session_row_or_hit(ev: &web_sys::Mouse
     };
     el.closest(".nav-session-item").ok().flatten().is_some()
         || el.closest(".nav-search-hit").ok().flatten().is_some()
+        // 列表头（会话标签 + 筛选/搜索开关 + 展开的面板，issue #847）：它在滚动容器里，
+        // 但右键不该变成「列表空白处」的菜单 —— 尤其面板里的输入框，`preventDefault()`
+        // 会把原生的粘贴菜单吃掉。
+        || el.closest(".nav-rail-scroll-head").ok().flatten().is_some()
 }

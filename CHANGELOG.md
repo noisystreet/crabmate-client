@@ -11,6 +11,8 @@ On release: move `[Unreleased]` entries into a new version section and tag (e.g.
 
 ## [Unreleased]
 
+- **Sidebar: the filter/search toggle moves onto the session list header row.** (#847)
+
 - **TUI `/editor`: unsaved edits block close / reload / another file; `:q!` discards.** (#844)
 
 - **TUI: an interrupted stream keeps `conversation_id` and auto-resumes twice.** (#844)

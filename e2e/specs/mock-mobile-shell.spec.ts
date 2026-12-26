@@ -108,6 +108,19 @@ test.describe("移动端壳层", () => {
       "true",
     );
 
+    // DOM 守卫（issue #847）：开关在「会话」列表头那一行（吸顶的 `.nav-rail-scroll-head`），
+    // 不再挂在品牌行 —— 它开出来的面板作用的就是下面那份列表。
+    await expect(
+      page
+        .locator(".nav-rail-scroll-head-row")
+        .getByTestId(TESTID.navToggleSearch),
+    ).toBeVisible();
+    await expect(
+      page
+        .locator(".nav-rail-brand-actions")
+        .getByTestId(TESTID.navToggleSearch),
+    ).toHaveCount(0);
+
     await page.getByTestId(TESTID.navToggleSearch).click();
     await expect(filter).toBeHidden();
   });
