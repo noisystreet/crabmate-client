@@ -97,6 +97,12 @@ impl LaneApp<'_> {
         if self.editor_find_alias_key(key) {
             return true;
         }
+        // 只读态的 vim 光标：`h` `j` `k` `l` `0` `$` `G` `gg` 只挪光标（视口跟着走），
+        // **不进**编辑态 —— 进编辑仍只认那批「要改文件」的键（见 `is_edit_entry`）。
+        // 查找输入态里不接：那时 `h` `j` `k` `l` 是查找词（`j` 会撞上 `j` 这个字母）。
+        if !self.st.editor.editing() && !self.st.editor.find.open && self.editor_nav_key(key) {
+            return true;
+        }
         // 编辑态（vim）先来：除滚动键之外的全部按键都归它（`Ctrl+F` 仍能开查找）。
         if self.st.editor.editing() && self.on_editor_edit_key(key) {
             return true;

@@ -86,3 +86,54 @@ fn slash_and_n_are_plain_characters_in_insert_mode() {
         assert_eq!(a.st.editor.edit.text(), "/nab\n", "两个键都该落成字符");
     });
 }
+
+/// 只读态 `j` `k` `l` `G` `gg` 挪的是**只读光标**（`nav`），**不进**编辑态。
+#[test]
+fn read_only_vim_motions_move_a_cursor_without_entering_edit() {
+    app(|a| {
+        a.st.editor.open_file("src/lib.rs", 0);
+        a.st.editor.accept_limited("abc\nde\nf\n", 100);
+        a.on_key(k(KeyCode::Char('j'), KeyModifiers::NONE));
+        assert_eq!(a.st.editor.nav, Some((1, 0)), "j 下移一行");
+        assert!(!a.st.editor.editing(), "挪光标不该进编辑态");
+        a.on_key(k(KeyCode::Char('l'), KeyModifiers::NONE));
+        a.on_key(k(KeyCode::Char('l'), KeyModifiers::NONE));
+        assert_eq!(a.st.editor.nav, Some((1, 1)), "l 夹在本行最后一个字符上");
+        a.on_key(k(KeyCode::Char('G'), KeyModifiers::NONE));
+        assert_eq!(a.st.editor.nav, Some((2, 0)), "G 到末行");
+        a.on_key(k(KeyCode::Char('g'), KeyModifiers::NONE));
+        a.on_key(k(KeyCode::Char('g'), KeyModifiers::NONE));
+        assert_eq!(a.st.editor.nav, Some((0, 0)), "gg 回第一行");
+    });
+}
+
+/// 保存往返期间又改了一笔：回包成功后**仍然**算脏 —— 基线是「发出去的那份」。
+#[test]
+fn a_save_reply_does_not_clear_edits_made_while_it_was_in_flight() {
+    let mut ed = EditorState::default();
+    ed.open_file("a.rs", 0);
+    ed.accept("abc\n");
+    assert!(ed.begin_edit().is_ok());
+    let press = |ed: &mut EditorState, c: char| {
+        let _ = ed.apply_vim_key(&KeyEvent::new(KeyCode::Char(c), KeyModifiers::NONE));
+    };
+    press(&mut ed, 'x'); // "bc\n"
+    ed.edit.begin_save(ed.edit.text()); // `:w` 发出去的就是这一份
+    press(&mut ed, 'x'); // 往返期间又删一个 → "c\n"
+    ed.on_editor_saved("a.rs", Ok(()), false);
+    assert!(ed.edit.dirty, "发出去之后又改的那一笔不能算已保存");
+    assert_eq!(ed.edit.text(), "c\n");
+}
+
+/// `:wq` 退回只读后底部仍留着「已保存」（`end_edit` 会清 `note`，这句要补回来）。
+#[test]
+fn save_and_quit_keeps_the_saved_note_in_the_read_only_footer() {
+    let mut ed = EditorState::default();
+    ed.open_file("a.rs", 0);
+    ed.accept("abc\n");
+    assert!(ed.begin_edit().is_ok());
+    ed.edit.begin_save("abc\n".to_string());
+    ed.on_editor_saved("a.rs", Ok(()), true);
+    assert!(!ed.editing(), ":wq 该退回只读");
+    assert_eq!(ed.edit.note.as_deref(), Some("已保存"));
+}

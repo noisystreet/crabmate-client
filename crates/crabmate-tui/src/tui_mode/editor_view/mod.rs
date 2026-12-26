@@ -32,6 +32,7 @@ pub(super) mod editor_hl;
 
 // vim 模式编辑（issue #656），理由同上：本文件贴着 920 行。
 pub(super) mod editor_edit;
+mod editor_nav;
 
 use self::editor_edit::EditorEdit;
 use self::editor_find::FindState;
@@ -142,6 +143,10 @@ pub(super) struct EditorState {
     pub find: FindState,
     /// vim 模式编辑（issue #656）：原文行 + 光标 + 模式 + 脏标。
     pub edit: EditorEdit,
+    /// 只读视图的 vim 光标 `(行, 字符列)`：`h` `j` `k` `l` `0` `$` `G` `gg` 动它，不进编辑态。
+    pub nav: Option<(usize, usize)>,
+    /// `gg` 的半个命令（上一个键是 `g`）。
+    pub nav_g: bool,
     /// 本 lane 的名字，`None` = 单 lane（或还没算出来）。
     ///
     /// 只给第二行标题用：多 lane 时「这是哪条连接」是唯一线索（同一个相对路径在两条 lane 里
@@ -164,6 +169,8 @@ impl EditorState {
         self.lines.clear();
         self.scroll = 0;
         self.md_scroll = 0;
+        self.nav = None;
+        self.nav_g = false;
         self.mode = mode.unwrap_or_else(|| EditorMode::for_path(rel));
         self.loading = true;
         self.error = None;
@@ -203,6 +210,8 @@ impl EditorState {
         self.edit.load(text, max_lines);
         self.scroll = 0;
         self.md_scroll = 0;
+        self.nav = None;
+        self.nav_g = false;
         self.invalidate_caches();
     }
 
@@ -520,11 +529,8 @@ fn source_body(
     let budget = width.saturating_sub(gutter + 3);
     // 语言与每行起始态都出自同一份缓存；`None` = 这个扩展名不上色。
     let lang = ed.hl.as_ref().and_then(|h| h.lang);
-    // 编辑态的光标：显示列 + 行号栏前缀宽（与 `budget` 同一算法算出那个前缀的值）。
-    let cursor = ed
-        .edit
-        .active
-        .then(|| (ed.edit.row, gutter + 3 + ed.edit.display_col()));
+    // 这一帧画光标的那一格：编辑态走 `edit` 的光标，只读态走 vim 光标（`nav`）。
+    let cursor = editor_nav::cursor_cell(ed, gutter);
     for (i, text) in ed.lines.iter().enumerate().skip(start).take(rows) {
         let no = format!("{:>gutter$} ", i + 1, gutter = gutter);
         // 高亮走聊天区同一套判据（`md::highlight_override`）：命中行改 `hit` 前景、

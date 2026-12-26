@@ -94,6 +94,9 @@ pub(crate) struct EditorEdit {
     shadow: Vec<String>,
     /// 刚发生过一次撤销（`handle` 别再把脏标一律置真）。
     just_undone: bool,
+    /// 已发出去那次保存的载荷：`mark_saved` 的基线取**它**（不是此刻的 `raw`）——
+    /// 保存往返期间又改了几笔时，`dirty` 不能被直接清成 `false`。
+    pending_save: Option<String>,
 }
 
 impl EditorEdit {
@@ -115,6 +118,7 @@ impl EditorEdit {
         self.undo.clear();
         self.shadow = self.raw.clone();
         self.just_undone = false;
+        self.pending_save = None;
         self.baseline = self.join();
         self.dirty = false;
         self.active = false;
@@ -129,12 +133,6 @@ impl EditorEdit {
     /// 保存载荷：原文按原来的换行风格拼回去。
     pub(crate) fn text(&self) -> String {
         self.join()
-    }
-
-    /// 保存成功：基线回到当前内容，脏标清掉。
-    pub(super) fn mark_saved(&mut self) {
-        self.baseline = self.join();
-        self.dirty = false;
     }
 
     /// 渲染用的行（tab 展开，与 `EditorState::lines` 同一口径）。
@@ -574,30 +572,6 @@ impl EditorState {
             s.push_str(&format!(" · {note}"));
         }
         Some(s)
-    }
-
-    /// 保存回包（`POST /workspace/file`）：成功清脏标，失败把 serve 的话放进提示行。
-    ///
-    /// 只认「当前视图这份文件」：在途期间换了文件，这条回包不属于它。
-    pub(crate) fn on_editor_saved(
-        &mut self,
-        rel: &str,
-        result: Result<(), String>,
-        quit_after: bool,
-    ) {
-        if self.rel.as_deref() != Some(rel) {
-            return;
-        }
-        match result {
-            Ok(()) => {
-                self.edit.mark_saved();
-                self.edit.note = Some("已保存".to_string());
-                if quit_after {
-                    self.end_edit();
-                }
-            }
-            Err(e) => self.edit.note = Some(format!("保存失败：{e}")),
-        }
     }
 }
 

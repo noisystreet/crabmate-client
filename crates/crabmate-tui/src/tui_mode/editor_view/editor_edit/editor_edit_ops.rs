@@ -4,6 +4,7 @@
 //! 口径与内核一致：改的是 `raw`（原文行），光标停在 `(row, col)` 的**字符**下标上。
 //! 这里的 `fn` 都是 `EditorEdit` 的方法，靠「子模块能看父模块的私有字段」直接改 `raw`。
 
+use super::super::EditorState;
 use super::EditorEdit;
 use super::VimMode;
 
@@ -125,5 +126,49 @@ impl EditorEdit {
             && self.mode == VimMode::Normal
             && self.cmdline.is_none()
             && self.pending.is_none()
+    }
+
+    /// `:w` 把载荷发出去**之前**先把它记下来：回包拿它当基线（见 `mark_saved`）。
+    pub(crate) fn begin_save(&mut self, payload: String) {
+        self.pending_save = Some(payload);
+    }
+
+    pub(super) fn mark_saved(&mut self) {
+        // 基线取**发出去的那份**（不是此刻的 `raw`）：保存往返期间又改了几笔时，`dirty`
+        // 要按「现在的原文 vs 发出去的那份」重算 —— 直接清成 `false` 会把那几笔说成已保存。
+        self.baseline = self.pending_save.take().unwrap_or_else(|| self.join());
+        self.dirty = self.join() != self.baseline;
+    }
+}
+
+impl EditorState {
+    /// 保存回包（`POST /workspace/file`）：成功清脏标，失败把 serve 的话放进提示行。
+    ///
+    /// 只认「当前视图这份文件」：在途期间换了文件，这条回包不属于它。
+    pub(crate) fn on_editor_saved(
+        &mut self,
+        rel: &str,
+        result: Result<(), String>,
+        quit_after: bool,
+    ) {
+        if self.rel.as_deref() != Some(rel) {
+            return;
+        }
+        match result {
+            Ok(()) => {
+                self.edit.mark_saved();
+                self.edit.note = Some("已保存".to_string());
+                if quit_after {
+                    self.end_edit();
+                    // `:wq` 之后人已经回到只读视图：`end_edit` 会清 `note`，「已保存」得留下
+                    // 一句在底部读数里 —— 不然保存成没成看不出来（只读态本来就只有 `-- 只读 --`）。
+                    self.edit.note = Some("已保存".to_string());
+                }
+            }
+            Err(e) => {
+                self.edit.pending_save = None;
+                self.edit.note = Some(format!("保存失败：{e}"));
+            }
+        }
     }
 }
