@@ -5,8 +5,9 @@ use unicode_width::UnicodeWidthStr;
 
 use super::super::palette::Palette;
 use super::super::test_support::{test_app, test_client, test_prefs};
-use super::{EditorState, LaneApp, MIN_VIEW_ROWS, WHEEL_LINES, clip, normalize_rel};
+use super::{EditorState, MIN_VIEW_ROWS, WHEEL_LINES, clip, normalize_rel};
 use crate::serve::WorkspaceFile;
+use crate::tui_mode::LaneApp;
 
 /// 外壳层的最小夹具：编辑器状态与命令都在 `LaneApp` 上，只测 `EditorState` 会漏掉
 /// 「命令到底有没有接上」这一层。

@@ -116,7 +116,7 @@ pub(super) fn render_pane(
 ///
 /// 失效维度分两层：
 /// - **结构**：宽度变了（截断点全变）或可见集合变了（过滤词改、会话增删）→ 整表重建；
-/// - **单行**：源字段（id / title / `>` / `*`）变了 → 只重建那一行。
+/// - **单行**：源字段（id / title / `>` / `*` / `●`）变了 → 只重建那一行。
 ///
 /// 因此每帧的常态成本是 O(n) 次短串比较（零分配）+ O(变化的行) 次分配。
 #[derive(Debug, Default)]
@@ -134,15 +134,43 @@ pub(super) struct SessionRows {
 /// 影响一行会话渲染的最小源字段。
 ///
 /// 契约类型 `SessionListRow` 来自上游 crate（不加 `PartialEq`），所以自己留一份；
-/// 只记渲染真正读到的四项，比较里不会误留「改了但看不出来」的字段。
+/// 只记渲染真正读到的字段，比较里不会误留「改了但看不出来」的东西。
 #[derive(Debug, PartialEq)]
 struct SessionSrc {
     id: String,
     title: String,
-    /// `>`：这一行就是本窗口正在聊的会话。
+    marks: Marks,
+}
+
+/// 一行的三个标记位：`>`（本窗口在聊）、`*`（serve 侧活跃）与 `●`（这一轮在生成，issue #844）。
+///
+/// 三个判据各只有一处定义（[`row_in_use`] / `active_session_id` / [`row_running`]）：
+/// 缓存与「全量重建」两条路都经 [`Marks::of`] 取，不会各判一份。
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub(super) struct Marks {
     in_use: bool,
-    /// `*`：serve 侧的活跃会话。
     active: bool,
+    running: bool,
+}
+
+impl Marks {
+    pub(super) fn of(
+        row: &crate::serve::SessionListRow,
+        conversation_id: Option<&str>,
+        active_session_id: Option<&str>,
+        running: bool,
+    ) -> Self {
+        Self {
+            in_use: row_in_use(row, conversation_id),
+            active: active_session_id == Some(row.id.as_str()),
+            running: row_running(row, conversation_id, running),
+        }
+    }
+
+    /// 这一行画出来的文本（唯一出口是 [`cell_text`]）。
+    pub(super) fn text(self, row: &crate::serve::SessionListRow, width: usize) -> String {
+        cell_text(row, self.in_use, self.active, self.running, width)
+    }
 }
 
 impl SessionRows {
@@ -156,50 +184,72 @@ impl SessionRows {
         sessions: &[crate::serve::SessionListRow],
         conversation_id: Option<&str>,
         active_session_id: Option<&str>,
+        running: bool,
         width: usize,
         visible: &[usize],
     ) -> &[String] {
-        let structural = self.width != width
-            || self.visible.len() != visible.len()
-            || self.visible.iter().zip(visible).any(|(a, b)| a != b);
-        if structural {
-            self.width = width;
-            self.visible = visible.to_vec();
-            self.texts.clear();
-            self.srcs.clear();
-            for &i in visible {
-                let row = &sessions[i];
-                let (in_use, active) = marks(row, conversation_id, active_session_id);
-                self.texts.push(cell_text(row, in_use, active, width));
-                self.srcs.push(SessionSrc {
-                    id: row.id.clone(),
-                    title: row.title.clone(),
-                    in_use,
-                    active,
-                });
-            }
-            return &self.texts;
+        let ids = (conversation_id, active_session_id);
+        if self.structural_change(width, visible) {
+            self.rebuild(sessions, ids, running, width, visible);
+        } else {
+            self.refresh(sessions, ids, running, width);
         }
+        &self.texts
+    }
+
+    /// 宽度或可见集合变了 → 整表重建（截断点全变，逐行比没有意义）。
+    fn structural_change(&self, width: usize, visible: &[usize]) -> bool {
+        self.width != width
+            || self.visible.len() != visible.len()
+            || self.visible.iter().zip(visible).any(|(a, b)| a != b)
+    }
+
+    fn rebuild(
+        &mut self,
+        sessions: &[crate::serve::SessionListRow],
+        ids: (Option<&str>, Option<&str>),
+        running: bool,
+        width: usize,
+        visible: &[usize],
+    ) {
+        self.width = width;
+        self.visible = visible.to_vec();
+        self.texts.clear();
+        self.srcs.clear();
+        for &i in visible {
+            let row = &sessions[i];
+            let marks = Marks::of(row, ids.0, ids.1, running);
+            self.texts.push(marks.text(row, width));
+            self.srcs.push(SessionSrc {
+                id: row.id.clone(),
+                title: row.title.clone(),
+                marks,
+            });
+        }
+    }
+
+    /// 逐行比：比较全是 `&str` 上的 `==`（零分配），只有真的变了才重拼那一行。
+    fn refresh(
+        &mut self,
+        sessions: &[crate::serve::SessionListRow],
+        ids: (Option<&str>, Option<&str>),
+        running: bool,
+        width: usize,
+    ) {
         for (slot, &i) in self.visible.iter().enumerate() {
             let row = &sessions[i];
-            let (in_use, active) = marks(row, conversation_id, active_session_id);
-            // 先比再建：比较全是 &str 上的 `==`（零分配），只有真的变了才拼字符串。
-            let stale = self.srcs[slot].id != row.id
-                || self.srcs[slot].title != row.title
-                || self.srcs[slot].in_use != in_use
-                || self.srcs[slot].active != active;
-            if !stale {
+            let marks = Marks::of(row, ids.0, ids.1, running);
+            let prev = &self.srcs[slot];
+            if prev.id == row.id && prev.title == row.title && prev.marks == marks {
                 continue;
             }
-            self.texts[slot] = cell_text(row, in_use, active, width);
+            self.texts[slot] = marks.text(row, width);
             self.srcs[slot] = SessionSrc {
                 id: row.id.clone(),
                 title: row.title.clone(),
-                in_use,
-                active,
+                marks,
             };
         }
-        &self.texts
     }
 }
 
@@ -215,14 +265,17 @@ pub(super) fn row_in_use(
     conversation_id.is_some_and(|c| row.server_conversation_id.as_deref() == Some(c))
 }
 
-/// 一行会话的两个标记位：`>`（本窗口在聊）与 `*`（serve 侧活跃）。
-fn marks(
+/// 这一行是不是「正在生成」的那条会话（`●`）。
+///
+/// 与 lane 行的 `●` 同形：切走之后只有切回去才看得到进度，所以会话行也要有它
+/// （issue #844）。判定只看「这一轮正在跑」+「当前绑定的会话 id」—— 还没绑上
+/// 会话的首轮本来就没有行可以标。
+pub(super) fn row_running(
     row: &crate::serve::SessionListRow,
     conversation_id: Option<&str>,
-    active_session_id: Option<&str>,
-) -> (bool, bool) {
-    let active = active_session_id == Some(row.id.as_str());
-    (row_in_use(row, conversation_id), active)
+    running: bool,
+) -> bool {
+    running && conversation_id.is_some_and(|c| row.server_conversation_id.as_deref() == Some(c))
 }
 
 /// 一行会话的渲染文本。**这是会话行文本的唯一定义**：缓存与「无条件重建」两条路都走它，
@@ -231,9 +284,12 @@ pub(super) fn cell_text(
     row: &crate::serve::SessionListRow,
     in_use: bool,
     active: bool,
+    running: bool,
     width: usize,
 ) -> String {
-    let mark = if in_use {
+    let mark = if running {
+        "●"
+    } else if in_use {
         ">"
     } else if active {
         "*"

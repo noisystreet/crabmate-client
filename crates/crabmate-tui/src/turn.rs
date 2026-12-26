@@ -10,9 +10,12 @@ use crate::serve::{
 use anyhow::Result;
 
 /// 传输层中断（[`TermError::InterruptedStream`]）后自动续流的最大次数（不含首次尝试）。
-const AUTO_RESUME_MAX_ATTEMPTS: u8 = 2;
+///
+/// `pub(crate)`：全屏 `tui` 的 worker 也用它（issue #844 起两边都会自动续流）——
+/// 各写一份就会漂。
+pub(crate) const AUTO_RESUME_MAX_ATTEMPTS: u8 = 2;
 /// 自动续流退避基数：第 n 次重试等待 `n × 基数`，给 serve 端 hub 消化断连的时间。
-const AUTO_RESUME_BACKOFF: Duration = Duration::from_millis(500);
+pub(crate) const AUTO_RESUME_BACKOFF: Duration = Duration::from_millis(500);
 
 /// 每轮附加配置：`client_llm` 覆盖 + agent role + 会话模式（由调用方从持久状态派生）。
 #[derive(Debug, Clone, Copy)]
@@ -77,7 +80,10 @@ pub async fn run_turn(
 }
 
 /// 自动续流策略：已达次数上限、或错误不是「已拿到 job 句柄的传输层中断」时返回 `None`。
-fn auto_resume_point(attempts: u8, err: &TermError) -> Option<StreamResume> {
+///
+/// `pub(crate)`：全屏 `tui` 的 worker 走同一份（issue #844）—— 那边只在外面多问一句
+/// 「用户是否已请求取消」，策略本身不复制第二份。
+pub(crate) fn auto_resume_point(attempts: u8, err: &TermError) -> Option<StreamResume> {
     if attempts >= AUTO_RESUME_MAX_ATTEMPTS {
         return None;
     }
@@ -100,6 +106,7 @@ mod tests {
         TermError::InterruptedStream {
             job_id: 7,
             after_seq: 42,
+            conversation_id: Some("c1".to_string()),
             cause: "connection reset".to_string(),
         }
     }

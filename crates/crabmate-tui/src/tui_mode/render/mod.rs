@@ -398,10 +398,14 @@ pub(super) fn sidebar_rows_rebuild(
     }
     for &i in visible {
         let row = &st.sessions[i];
-        let in_use = st.row_in_use(row);
-        let active = st.active_session_id.as_deref() == Some(row.id.as_str());
-        let text = super::sidebar_window::cell_text(row, in_use, active, width);
-        rows.push(selected_row(st, text, st.selected == i));
+        // 三个标记位走同一份判定（`Marks::of`）：这里与侧栏缓存两条路各算一遍就会漂。
+        let marks = super::sidebar_window::Marks::of(
+            row,
+            st.conversation_id.as_deref(),
+            st.active_session_id.as_deref(),
+            st.running,
+        );
+        rows.push(selected_row(st, marks.text(row, width), st.selected == i));
     }
     rows
 }

@@ -135,13 +135,17 @@ crates/
 
 ---
 
-## 9. 待办缺口（已知未做）
+## 9. 已收口的缺口（issue #844 已做）
 
-全屏 `tui` 的 `/resume` 落地时复核出的两处遗留，均**不阻塞**当前用法，按影响排序：
+全屏 `tui` 的 `/resume` 落地时复核出的两处遗留，均**不阻塞**用法；两条都在 issue #844 里做完了（留档备查）：
 
-1. **传输中断会丢掉 `conversation_id`**（`crates/crabmate-tui/src/tui_mode/worker.rs`）。`run_chat_stream_sink` 里 `consume_sse_response(...).await?` 用 `?` 直接抛出，而 `TermError::InterruptedStream` 只带 `job_id` / `after_seq`，那时已填好的 `conversation_id` 随 `ChatStreamOutcome` 一起丢弃（错误分支统一返回 `ChatStreamOutcome::default()`）。后果：首轮传输中断后 `st.conversation_id` 不会绑定、`bind_new_session` 不执行，左栏那行继续没有 server id，要到下一条消息才绑上，Web / Desktop 侧也看不到这一轮。修法要给 `TermError::InterruptedStream` 增加 `conversation_id`（或让 sink 返回部分
-outcome），会牵动 `src/turn.rs` 的自动续流与 repl，故单列一项。
-2. **全屏不自动续流**。`repl` / `chat` 在已拿到 job 句柄的传输中断上会静默重试 2 次（`0.5s × 第 n 次` 退避，见 §4 能力映射），全屏 `tui` 的事件循环没有重试结构，只能由用户敲 `/resume`。若要与行模式对齐，需在 worker 里补一层重试循环，并决定「正在重试」在状态栏如何呈现（现有 `✳ 取消中` 之外是否需要第四个状态）。
+1. **传输中断不再丢 `conversation_id`**。`TermError::InterruptedStream` 带上 `conversation_id`（取自响应头，
+       见 [`serve/chat_stream.rs`](../../crates/crabmate-tui/src/serve/chat_stream.rs) `stream_read_error`），
+       worker 的 `split_turn_result` 把它接回 `ChatStreamOutcome` —— 首轮中断也照样绑上会话，不必等下一条消息。
+2. **全屏自动续流**。worker 的 `run_turn_job` 补了与文本模式同源的重试循环（`AUTO_RESUME_MAX_ATTEMPTS` /
+       `AUTO_RESUME_BACKOFF` 从 `turn.rs` 共享，不各写一份）；退避期间用户已请求取消就不再重开
+       （`StreamCancel::cancel_requested`）。「正在重试」**不新增**状态栏形态 —— transcript 落一行系统提示
+       （`流中断，自动续流 n/2（job … · seq …）`），次数用尽后仍留 `/resume` 这个手动出口。
 
 ---
 

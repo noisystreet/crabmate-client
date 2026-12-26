@@ -12,6 +12,7 @@ fn interrupted_stream_error_records_resume_point() {
     let err = anyhow!(TermError::InterruptedStream {
         job_id: 11,
         after_seq: 5,
+        conversation_id: Some("c1".into()),
         cause: "connection reset".into(),
     });
     let mut resume = None;

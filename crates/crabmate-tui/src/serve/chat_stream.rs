@@ -177,6 +177,14 @@ impl StreamCancel {
         let _ = self.tx.send(n.saturating_add(1));
     }
 
+    /// 是否已经被请求取消（≥ 1 次）。
+    ///
+    /// 自动续流的退避期间用它决定还开不开下一趟（issue #844）：取消之后又重开一轮，
+    /// 用户看到的就是「按了 Ctrl+C 它还在跑」。
+    pub fn cancel_requested(&self) -> bool {
+        *self.rx.borrow() > 0
+    }
+
     /// 已请求的次数（1 = 取消当前回合，2 = 强退）。
     ///
     /// 只给 crate 内测试断言接线用（`/lane detach` 是否真的动了这条 lane 的取消句柄）：
@@ -380,11 +388,15 @@ fn parse_stream_job_id(raw: &str) -> Option<u64> {
 }
 
 /// 流读取失败：已拿到 job 句柄时带出续流点（供调用方 `/resume`）。
+///
+/// `conversation_id` 跟着走（issue #844）：它在响应头到达时就已经知道，中断时不能丢 ——
+/// 丢了这条，首轮结束在中断上就永远绑不上会话。
 fn stream_read_error(outcome: &ChatStreamOutcome, cause: &str) -> TermError {
     match outcome.job_id {
         Some(job_id) => TermError::InterruptedStream {
             job_id,
             after_seq: outcome.last_event_id,
+            conversation_id: outcome.conversation_id.clone(),
             cause: cause.to_string(),
         },
         None => TermError::Stream(cause.to_string()),

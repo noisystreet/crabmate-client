@@ -508,3 +508,37 @@ fn file_row_hint_mentions_insert() {
     let (_, _, hint) = workspace_content(&st, 60);
     assert!(hint.unwrap().to_string().contains("插路径"));
 }
+
+/// 正在生成的那条会话行用 `●` 标出来（与 lane 行同形，issue #844）：切走之后也看得见
+/// 「哪条会话还在跑」。
+#[test]
+fn the_running_session_row_shows_the_dot_mark() {
+    use super::super::sidebar_window::{cell_text, row_running};
+    use crate::serve::SessionListRow;
+
+    let row = SessionListRow {
+        id: "a".to_string(),
+        title: "Alpha".to_string(),
+        updated_at: 0,
+        pinned: false,
+        starred: false,
+        server_conversation_id: Some("c-a".to_string()),
+        server_revision: None,
+        workspace_root: None,
+    };
+    assert!(row_running(&row, Some("c-a"), true), "正在跑的那条要标");
+    assert!(!row_running(&row, Some("c-a"), false), "不跑了就不标");
+    assert!(
+        !row_running(&row, Some("c-other"), true),
+        "别的会话在跑，这一行不标"
+    );
+    assert!(
+        !row_running(&row, None, true),
+        "还没绑上会话 id 时没有行可标"
+    );
+
+    let running = cell_text(&row, true, false, true, 20);
+    assert!(running.starts_with('●'), "生成中：{running}");
+    let idle = cell_text(&row, true, false, false, 20);
+    assert!(idle.starts_with('>'), "闲下来回到 `>`：{idle}");
+}

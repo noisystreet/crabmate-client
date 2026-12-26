@@ -21,10 +21,14 @@ pub enum TermError {
     #[error("interrupted")]
     Interrupted,
     /// 流在完成前中断（网络/传输错误），且已拿到 job 句柄可续传。
+    ///
+    /// `conversation_id` 一并带出来（issue #844）：这个字段在**响应头到达时就已经填好**，
+    /// 但 `?` 把 `ChatStreamOutcome` 整个丢掉时它也一起没了 —— 首轮中断于是绑不上会话。
     #[error("stream interrupted at seq {after_seq} (job {job_id}): {cause}")]
     InterruptedStream {
         job_id: u64,
         after_seq: u64,
+        conversation_id: Option<String>,
         cause: String,
     },
     #[error("{0}")]

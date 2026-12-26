@@ -11,6 +11,12 @@ On release: move `[Unreleased]` entries into a new version section and tag (e.g.
 
 ## [Unreleased]
 
+- **TUI `/editor`: unsaved edits block close / reload / another file; `:q!` discards.** (#844)
+
+- **TUI: an interrupted stream keeps `conversation_id` and auto-resumes twice.** (#844)
+
+- **TUI: the sidebar session row shows `●` while that conversation is generating.** (#844)
+
 - **Workspace card: the refresh / changelog row stays pinned to the card bottom.**
 
 - **Desktop editor layout no longer repeats the file path in the top bar (tabs show it).** (#656)
