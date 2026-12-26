@@ -16,6 +16,19 @@ pub fn api_err_request_failed(l: Locale) -> &'static str {
     }
 }
 
+/// `/user-data/prefs` 的冲突重试用尽（`#851`）：别的窗口一直在写，这次没救回来。
+///
+/// 措辞要给「能做什么」（稍后重试），不要只说「冲突」—— 用户看见的是设置面板里的
+/// 保存失败提示，得知道**设置没有存进去**。
+pub fn api_err_prefs_conflict_exhausted(l: Locale) -> &'static str {
+    match l {
+        Locale::ZhHans => "偏好被其他窗口反复改写（冲突重试已用尽），请稍后重试",
+        Locale::En => {
+            "Preferences keep being changed by another window (conflict retries exhausted); retry later"
+        }
+    }
+}
+
 /// 401 文案的**连接上下文**：这条连接打的是哪台 serve、它的凭据槽里有没有值。
 ///
 /// 多连接（单窗口多 lane / 多窗口）时「去设置里填密钥」不够用：用户不知道该在**哪条**
@@ -624,6 +637,14 @@ mod tests {
                 path.contains(crate::i18n::settings_block_web_api_bearer(l)),
                 "{path}"
             );
+        }
+    }
+
+    /// 冲突文案两种语言都要有、且不能是空串（空串会让失败提示看起来像「没失败」）。
+    #[test]
+    fn prefs_conflict_text_exists_in_both_locales() {
+        for l in [Locale::ZhHans, Locale::En] {
+            assert!(!api_err_prefs_conflict_exhausted(l).trim().is_empty());
         }
     }
 

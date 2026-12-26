@@ -171,6 +171,7 @@ frontend/                # wasm fetch 适配器 + UI；S1–S4 已用 client-api
 | `permission`（S12） | 五档权限等级线格式词表（`LEVELS`）、默认档（`DEFAULT_LEVEL`）、钳制展示顺序（`CLAMP_ORDER`）与 `normalize_level` 归一；**不含**任何等级比较 / 钳制规则（判定在 serve） |
 | `keymap`（#649） | 跨端快捷键的**键位契约**：`Intent`（动作）/ `Scope`（在哪儿按，含「列表焦点」）/ `Surface`（哪些端）/ `Chord`（归一化键位，精确匹配修饰键）与 `BINDINGS` 表、`lookup` / `bindings_for`；**不含**事件类型（crossterm / `web-sys`）与措辞（各端自备 i18n），见 §12 |
 | `autolink`（#737 ①） | 裸 `http(s)://` 地址的**字节区间**（`next_http_url` / `http_url_end_at` / `scheme_len_at`）：链前门、host 首字符、黑名单停用符（含全角）、括号深度配平、尾随标点按配平剥；**不含**事件改写与渲染（Desktop pulldown 事件层 / TUI `PartChars` 留端），见 §4.23 |
+| `user_data_write`（#851） | `/user-data/prefs` 的**乐观写**判定：`parse_etag`（只认单个强 ETag 的引号数字）、`classify_user_data_write`（`Ok{revision}` / `Conflict`（**必须** 409 + `USER_DATA_CONFLICT`）/ `Failed{status,code}`）、`next_retry`（上限 2 + n×250ms 退避，两端同一个数）、`overlay_local_changes`（按基线算「本地改过哪些键」再叠到重读结果上）。**只覆盖 prefs**：`/user-data/workspaces/current/sessions`（整表数组 + 按工作区桶的 revision）**有意不纳**，理由见 #851 |
 
 ---
 

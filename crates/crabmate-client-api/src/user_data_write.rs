@@ -18,8 +18,23 @@
 //! 2. [`classify_user_data_write`]：一次 PUT 的响应 → [`UserDataWriteOutcome`]；
 //! 3. [`next_retry`]：冲突之后「再试 / 收手」——重试上限与退避单源，两端不各写一个数。
 //!
-//! 上游「怎么合并本地改动」不在这里：那是各端自己的事（`prefs` 可按字段、`sessions` 整表
-//! 没法安全合并）。这里只保证「什么算冲突、冲突之后还能不能再试」两端一致。
+//! 上游「怎么合并本地改动」的**策略**不在这里：`prefs` 的按字段合并由
+//! [`overlay_local_changes`] 提供（各端自己持有基线），这里只保证「什么算冲突、冲突之后
+//! 还能不能再试」两端一致。
+//!
+//! ## 范围：只有 `prefs`（`#851` 的决定）
+//!
+//! `PUT /user-data/workspaces/current/sessions` **有意不纳乐观锁**，三个理由：
+//!
+//! 1. **整表数组没有逐字段合并语义**：`sessions` 是数组 + `active_session_id`，能谈的只有
+//!    「按 `id` / `updated_at` 取新」这种行级策略 —— 那是要单独设计 + 测试的东西；
+//! 2. **revision 是按工作区桶的**（路径里的 `current` 由 serve 决定）：切工作区后手里的
+//!    revision 属于旧桶，必 409；拿它重试就是**把旧桶的会话表写进新桶**，比覆盖更危险；
+//! 3. **三个写点都是 fire-and-forget**（`session_storage.rs` 两处 + `root_actions.rs`，
+//!    其中流结束那条带 `keepalive`）：409 没有可落脚的可见错误位，悄悄失败只会让
+//!    「侧栏索引停止保存」比现在的覆盖更难查。
+//!
+//! 所以这几条路由维持无条件写；要动它先定上面三条的口径（见 issue #851）。
 
 use serde_json::Value;
 
@@ -110,6 +125,43 @@ pub fn classify_user_data_write(
         return UserDataWriteOutcome::Conflict;
     }
     UserDataWriteOutcome::Failed { status, code }
+}
+
+/// 把**本地改动**叠到刚重读到的值上（`#851`）—— 冲突重试要用的那一步合并。
+///
+/// - `base`：上次与服务端对齐的那一版（基线）；
+/// - `local`：本地现在的值；
+/// - `fresh`：409 之后重读到的值（别人的改动在里面）。
+///
+/// 逐键判定「本地改过没有」：`local[k] != base[k]` ⇒ 这个键是**本地改的**，用 `local[k]`；
+/// 否则用 `fresh[k]`（别人改的保留）。本地删掉的键（`base` 有、`local` 无）保持删除，
+/// 本地新加的键保留，本地没碰的键取 `fresh`。
+///
+/// 为什么必须有 `base`：没有它就只能「整份本地覆盖」，那你只是把一次 409 换成一次**静默
+/// 覆盖**（别人的改动照样没了）。`base` 就是「哪些键是我改的」这个问题的唯一答案。
+///
+/// 非对象（或任一侧不是对象）时退回 `local`：形状对不上就别猜字段级合并。
+#[must_use]
+pub fn overlay_local_changes(base: &Value, local: &Value, fresh: &Value) -> Value {
+    let (Value::Object(b), Value::Object(l), Value::Object(f)) = (base, local, fresh) else {
+        return local.clone();
+    };
+    let mut out = serde_json::Map::new();
+    let keys: std::collections::BTreeSet<&String> =
+        b.keys().chain(l.keys()).chain(f.keys()).collect();
+    for k in keys {
+        let local_v = l.get(k);
+        // 「本地改过」= 与基线不同（含「本地删了」「本地新加」两种边界）。
+        let merged = if local_v != b.get(k) {
+            local_v
+        } else {
+            f.get(k)
+        };
+        if let Some(v) = merged {
+            out.insert(k.clone(), v.clone());
+        }
+    }
+    Value::Object(out)
 }
 
 /// 冲突之后的动作。
@@ -238,6 +290,55 @@ mod tests {
                 status: 500,
                 code: None
             }
+        );
+    }
+
+    /// 合并只吃「本地改过」的键：别人改的（本地没碰）必须原样保住。
+    #[test]
+    fn overlay_keeps_the_other_writer_and_takes_only_local_changes() {
+        use super::overlay_local_changes;
+        use serde_json::json;
+        let base = json!({"theme": "dark", "locale": "en", "cm_role": "coder"});
+        // 本地只改了 theme；另一个窗口把 locale 改成了 zh、还加了 side_width。
+        let local = json!({"theme": "light", "locale": "en", "cm_role": "coder"});
+        let fresh = json!({"theme": "dark", "locale": "zh", "cm_role": "coder", "side_width": 320});
+        let merged = overlay_local_changes(&base, &local, &fresh);
+        assert_eq!(merged["theme"], "light", "本地改的键本地胜出");
+        assert_eq!(
+            merged["locale"], "zh",
+            "别人改的键要被保住（这正是 409 的意义）"
+        );
+        assert_eq!(merged["side_width"], 320, "别人新加的键保留");
+        assert_eq!(merged["cm_role"], "coder");
+    }
+
+    /// 本地删掉的键不能因为重读又冒出来；本地新加的键要保留。
+    #[test]
+    fn overlay_handles_local_deletes_and_additions() {
+        use super::overlay_local_changes;
+        use serde_json::json;
+        let base = json!({"theme": "dark", "side_panel_view": "tasks"});
+        // 本地把 side_panel_view 删了（置空 → 键不在），并新加了 bg_decor。
+        let local = json!({"theme": "dark", "bg_decor": true});
+        let fresh = json!({"theme": "dark", "side_panel_view": "tasks", "locale": "zh"});
+        let merged = overlay_local_changes(&base, &local, &fresh);
+        assert!(merged.get("side_panel_view").is_none(), "本地删的键不复活");
+        assert_eq!(merged["bg_decor"], true, "本地新加的键保留");
+        assert_eq!(merged["locale"], "zh", "本地没碰的键取 fresh");
+    }
+
+    /// 形状对不上（任一侧不是对象）就退回本地，别猜字段级合并。
+    #[test]
+    fn overlay_falls_back_to_local_when_shapes_differ() {
+        use super::overlay_local_changes;
+        use serde_json::json;
+        assert_eq!(
+            overlay_local_changes(&json!({"a": 1}), &json!([1, 2]), &json!({"a": 2})),
+            json!([1, 2])
+        );
+        assert_eq!(
+            overlay_local_changes(&json!("x"), &json!({"a": 1}), &json!({"a": 2})),
+            json!({"a": 1})
         );
     }
 
