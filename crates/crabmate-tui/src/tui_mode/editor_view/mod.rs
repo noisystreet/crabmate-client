@@ -395,45 +395,34 @@ fn clip(text: &str, width: usize) -> String {
     out
 }
 
-/// 路径末段（标题里显示 workspace 用，与右栏标题同一口径）。
-fn basename(path: &str) -> &str {
-    path.trim_end_matches('/')
-        .rsplit_once('/')
-        .map_or(path, |(_, tail)| tail)
-}
-
-/// 生成视图的整段行（含标题与提示行）。
+/// 生成视图的整段行（文件名行 + 正文 + 底部读数行）。**没有第二行标题**了。
 ///
-/// 标题里的 workspace 末段是**防串台的主要线索**：多 lane 各绑不同工作区，同一路径
-/// （比如 `src/main.rs`）在两条 lane 里是完全不同的文件，标题不写就看不出自己看的是哪份。
-/// 标题还必须写出**当前模式**：md 预览没有行号栏，不说明的话那看起来就是「行号坏了」。
+/// `· <模式>` 与（多 lane 才有的）`· lane <名字>` 折进**文件名那一行**：原来那行
+/// `工作区 <末段> · <模式>` 占掉整整一行，而单 lane 只有一个工作区（同一信息右栏标题
+/// 已在写），多 lane 的 `lane <名字>` 才是「这是哪条连接 / 哪份文件」的线索。模式仍要写：
+/// md 预览没有行号栏，不说明的话那看起来就是「行号坏了」。
 ///
 /// 取 `&mut` 是因为 md 预览要维护自己的渲染缓存（宽度 / 主题 / 内容版本作键）；源码视图
 /// 走不到那条路径，但这个签名让调用点只有一种形态。
 pub(super) fn view_lines(
     ed: &mut EditorState,
-    workspace: Option<&str>,
     width: usize,
     height: usize,
     pal: &Palette,
 ) -> Vec<Line<'static>> {
     let mut out: Vec<Line<'static>> = Vec::with_capacity(height.max(MIN_VIEW_ROWS));
     let file = ed.rel.as_deref().unwrap_or("（未选文件）");
-    let ws = workspace
-        .map(basename)
-        .filter(|s| !s.is_empty())
-        .unwrap_or("-");
     out.push(Line::from(vec![
         Span::styled("◧ ", Style::default().fg(pal.info)),
         Span::styled(
             clip(file, width.saturating_sub(2)),
             Style::default().fg(pal.fg).add_modifier(Modifier::BOLD),
         ),
+        Span::styled(
+            clip(&title_suffix(ed.mode, ed.lane_label.as_deref()), width),
+            Style::default().fg(pal.muted),
+        ),
     ]));
-    out.push(Line::from(Span::styled(
-        clip(&title_line(ed.mode, ws, ed.lane_label.as_deref()), width),
-        Style::default().fg(pal.muted),
-    )));
 
     out.extend(content_lines(ed, width, height, pal));
     // 提示行：告诉人「怎么回去」，以及**怎么切模式**（否则「没有行号」只能靠猜）。
@@ -441,17 +430,17 @@ pub(super) fn view_lines(
     out
 }
 
-/// 第二行标题：`工作区 <末段> · <模式>`，多 lane 时再补 `lane <名字>`。
+/// 文件名后面那截灰字：`  · <模式>`，多 lane 时再补 ` · lane <名字>`。
 ///
 /// lane 名只在**多 lane** 时出现：单 lane 时它恒等于「当前这条」，写上去只占宽度。多 lane
 /// 时它是「这是哪条连接」的唯一线索 —— 同一个相对路径在两条 lane 里是两个不同的文件
 /// （各绑各的 workspace），缺了它就看不出自己看的是哪一份。
-fn title_line(mode: EditorMode, ws: &str, lane: Option<&str>) -> String {
-    let mut title = format!("  工作区 {ws} · {}", mode.label());
+fn title_suffix(mode: EditorMode, lane: Option<&str>) -> String {
+    let mut suffix = format!("  · {}", mode.label());
     if let Some(lane) = lane {
-        title.push_str(&format!(" · lane {lane}"));
+        suffix.push_str(&format!(" · lane {lane}"));
     }
-    title
+    suffix
 }
 
 /// 内容区（标题与提示行之外）：读取态 / 未选文件 / 空文件 / 正文。

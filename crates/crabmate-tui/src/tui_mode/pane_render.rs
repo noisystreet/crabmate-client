@@ -91,7 +91,6 @@ pub(super) fn render_chat_column(
         frame.render_widget(Block::default().style(Style::new().bg(pal.bg)), area);
         let lines = super::editor_view::view_lines(
             &mut st.editor,
-            st.workspace_path.as_deref(),
             area.width as usize,
             area.height as usize,
             pal,
