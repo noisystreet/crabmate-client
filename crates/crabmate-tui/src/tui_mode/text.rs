@@ -74,6 +74,59 @@ pub(super) fn wrap_display(text: &str, width: usize) -> Vec<String> {
     out
 }
 
+/// 分项分隔符：设置面板的只读值与 `/help` 右列都按它分段，折行也只在这里断。
+pub(super) const ITEM_SEP: &str = " · ";
+
+/// 按 `sep` 分项**折行**：先贪心装行（一项不劈开），单项本身超宽再按显示列硬折。
+///
+/// 为什么不直接 [`wrap_display`]：`键 动作 · 键 动作` 这类正文的分段单位是「一项」，
+/// 从中间硬折会把 `Ctrl+W 进工作区目录树` 劈成两半，读的人得自己拼回去。设置面板的
+/// 只读值与 `/help` 右列共用这一条 —— 两边各写一份就会一边折得对、一边折得难看。
+pub(super) fn wrap_items(text: &str, sep: &str, width: usize) -> Vec<String> {
+    if width == 0 {
+        return vec![String::new()];
+    }
+    let mut out: Vec<String> = Vec::new();
+    let mut line = String::new();
+    for item in text.split(sep) {
+        let item = item.trim();
+        if item.is_empty() || push_item(&mut line, item, sep, width) {
+            continue;
+        }
+        // 这一项装不下：先把已装的这一行收尾，再把这一项（可能仍超宽）折开。
+        if !line.is_empty() {
+            out.push(std::mem::take(&mut line));
+        }
+        let mut chunks = wrap_display(item, width);
+        line = chunks.pop().unwrap_or_default();
+        out.append(&mut chunks);
+    }
+    if !line.is_empty() {
+        out.push(line);
+    }
+    if out.is_empty() {
+        out.push(String::new());
+    }
+    out
+}
+
+/// 试把一项追加到当前行（带分隔符 `sep`）；装得下返回 `true`。
+fn push_item(line: &mut String, item: &str, sep: &str, width: usize) -> bool {
+    let extra = if line.is_empty() {
+        UnicodeWidthStr::width(item)
+    } else {
+        UnicodeWidthStr::width(sep) + UnicodeWidthStr::width(item)
+    };
+    if UnicodeWidthStr::width(line.as_str()) + extra > width {
+        return false;
+    }
+    if !line.is_empty() {
+        line.push_str(sep);
+    }
+    line.push_str(item);
+    true
+}
+
 /// 水平滚动窗口：返回（可见起点显示列、光标在可见文本中的显示列）。
 ///
 /// **不变式：`start` 落在字符边界上，且 `shown_cursor < width`。** 两条都得成立：

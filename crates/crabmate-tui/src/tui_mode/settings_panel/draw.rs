@@ -6,7 +6,7 @@
 use super::super::hotkeys::{self, HotkeyGroup};
 use super::super::palette::FieldTone;
 use super::super::settings_panel_env::{self as env, EnvSwitch};
-use super::super::text::wrap_display;
+use super::super::text;
 use super::*;
 use crate::serve::BearerSource;
 
@@ -430,56 +430,13 @@ fn bearer_text(source: BearerSource) -> &'static str {
     }
 }
 
-/// 只读值的折行：先按 ` · ` 分项贪心装行，单项本身超宽再按显示列硬折。
+/// 只读值的折行：委托 `text::wrap_items`（` · ` 分项装行，单项超宽再按显示列硬折）。
 ///
 /// 只读栏的值**就是事实**（键位、开关的生效值）：80 列终端上被 `truncate_display`
 /// 截掉尾部的尾几个键，正是 #433 要消灭的东西，所以这列折行而不是截断。
+/// 与 `/help` 右列共用同一条（那边也是「一项一项」的键位 / 摘要）。
 pub(super) fn wrap_note(text: &str, width: usize) -> Vec<String> {
-    if width == 0 {
-        return vec![String::new()];
-    }
-    let mut out: Vec<String> = Vec::new();
-    let mut line = String::new();
-    for item in text.split(NOTE_SEP) {
-        let item = item.trim();
-        if item.is_empty() || push_item(&mut line, item, width) {
-            continue;
-        }
-        // 这一项装不下：先把已装的这一行收尾，再把这一项（可能仍超宽）折开。
-        if !line.is_empty() {
-            out.push(std::mem::take(&mut line));
-        }
-        let mut chunks = wrap_display(item, width);
-        line = chunks.pop().unwrap_or_default();
-        out.append(&mut chunks);
-    }
-    if !line.is_empty() {
-        out.push(line);
-    }
-    if out.is_empty() {
-        out.push(String::new());
-    }
-    out
-}
-
-/// 只读值的分项分隔符（面板行内统一用它分段，折行也只在这里断）。
-const NOTE_SEP: &str = " · ";
-
-/// 试把一项追加到当前行（带分隔符）；装得下返回 `true`。
-fn push_item(line: &mut String, item: &str, width: usize) -> bool {
-    let extra = if line.is_empty() {
-        UnicodeWidthStr::width(item)
-    } else {
-        UnicodeWidthStr::width(NOTE_SEP) + UnicodeWidthStr::width(item)
-    };
-    if UnicodeWidthStr::width(line.as_str()) + extra > width {
-        return false;
-    }
-    if !line.is_empty() {
-        line.push_str(NOTE_SEP);
-    }
-    line.push_str(item);
-    true
+    text::wrap_items(text, text::ITEM_SEP, width)
 }
 
 /// 二值开关的极简措辞（MCP 全局开关用）：`开` / `关`。
