@@ -60,3 +60,45 @@ fn edits_rebuild_the_render_lines_and_invalidate_caches() {
     assert_eq!(ed.edit.text(), "Y\tx\n", "保存载荷里 tab 没被展开");
     assert_ne!(ed.text_rev, before);
 }
+
+/// 外壳层最小夹具（与 `editor_view/tests.rs` 同款）：这两条考的是**按键归属**，
+/// 只测 `EditorState` 测不到「键到底有没有落进 composer」。
+fn app(f: impl FnOnce(&mut crate::tui_mode::LaneApp<'_>)) {
+    use crate::tui_mode::test_support::{test_app, test_client, test_prefs};
+    let client = test_client();
+    let mut prefs = test_prefs();
+    let (tx, rx) = std::sync::mpsc::channel();
+    let (job_tx, _job_rx) = std::sync::mpsc::channel();
+    let mut app = test_app(&client, &mut prefs, rx, tx, job_tx);
+    f(&mut app);
+}
+
+fn k(code: KeyCode, mods: KeyModifiers) -> KeyEvent {
+    KeyEvent::new(code, mods)
+}
+
+/// 编辑器视图**独占键盘**：只读视图下敲字符也不再进 composer（那一格已经不画了）。
+#[test]
+fn the_editor_view_swallows_characters_instead_of_the_composer() {
+    app(|a| {
+        a.st.editor.open = true;
+        a.on_key(k(KeyCode::Char('x'), KeyModifiers::NONE));
+        assert_eq!(a.st.input_snapshot(), "", "文件视图里敲的字符不该落进草稿");
+    });
+}
+
+/// `Esc` 回聊天不再被「草稿非空」挡住 —— 视图里没有输入框可清，它只能是**返回**。
+#[test]
+fn esc_leaves_the_editor_view_even_with_a_draft() {
+    app(|a| {
+        a.st.insert_char('d');
+        a.st.editor.open = true;
+        a.on_key(k(KeyCode::Esc, KeyModifiers::NONE));
+        assert!(!a.st.editor.open, "Esc 该把视图关掉");
+        assert!(
+            a.st.input_snapshot().contains('d'),
+            "草稿不该被 Esc 吃掉：{:?}",
+            a.st.input_snapshot()
+        );
+    });
+}

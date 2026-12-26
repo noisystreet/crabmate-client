@@ -702,10 +702,10 @@ fn hint_line(ed: &EditorState, width: usize, pal: &Palette) -> Line<'static> {
     let mut hint = ed.find.inline_note().unwrap_or_default();
     hint.push_str(match ed.mode {
         EditorMode::Source => {
-            "PgUp/PgDn · 滚轮/Alt+↑↓ 滚动 · Ctrl+F 查找 · Ctrl+Y 复制路径 · /chat 或 Esc 返回 · /editor --md 预览 · --edit 编辑"
+            "PgUp/PgDn · 滚轮/Alt+↑↓ 滚动 · Ctrl+F 查找 · Ctrl+Y 复制路径 · Ctrl+T 或 Esc 回聊天 · /editor --md 预览 · --edit 编辑"
         }
         EditorMode::Markdown => {
-            "md 预览 · PgUp/PgDn · 滚轮/Alt+↑↓ 滚动 · Ctrl+F 查找 · Ctrl+Y 复制路径 · /chat 或 Esc 返回 · /editor --src 看源码"
+            "md 预览 · PgUp/PgDn · 滚轮/Alt+↑↓ 滚动 · Ctrl+F 查找 · Ctrl+Y 复制路径 · Ctrl+T 或 Esc 回聊天 · /editor --src 看源码"
         }
     });
     if ed.truncated {
@@ -785,7 +785,7 @@ impl LaneApp<'_> {
     fn editor_usage(&mut self) {
         self.st.push_line(
             LineKind::System,
-            "用法：/editor [--md|--src] <工作区相对路径>",
+            "用法：/editor [--md|--src] [--edit|--ro] <工作区相对路径>",
         );
     }
 

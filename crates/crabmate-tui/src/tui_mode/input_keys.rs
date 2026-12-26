@@ -20,10 +20,11 @@ impl LaneApp<'_> {
     /// （`Ctrl+C` / `Ctrl+D` / `Ctrl+Z`）由事件循环层处理 —— 它们落到下面的 `_ => {}`
     /// 即可，因此不必为「吞掉它们」单开一个 or-pattern 臂。
     pub(super) fn on_input_key(&mut self, key: KeyEvent) {
-        // 编辑器视图先拿滚动键与 Esc：它们与 composer 的 PgUp / 方向键语义冲突，
-        // 不拦在最前面就会「滚了半页 transcript、文件纹丝不动」。
-        if self.st.editor.open && self.on_editor_key(&key) {
-            self.st.slash_after_input();
+        // 编辑器视图**独占键盘**：composer 不画了（见 `pane_render::render_chat_column`），
+        // 没被编辑器消费的键由这里直接丢掉 —— 漏给 composer 是有害的：编辑态里 `Ctrl+O`
+        // 会走 `on_submit`、`Ctrl+E` 会切 thinking，而屏幕上根本没有输入框可看。
+        if self.st.editor.open {
+            self.on_editor_key(&key);
             return;
         }
         match key.code {
@@ -83,11 +84,14 @@ impl LaneApp<'_> {
     /// 编辑器视图的按键（返回 `true` = 已消费）。
     ///
     /// 只接管与「滚 transcript / 移动光标」冲突的那些：`PgUp` / `PgDn` 滚一屏、
-    /// `Alt+↑/↓` 滚一行、`Ctrl+Home` / `Ctrl+End` 跳首尾、输入为空时 `Esc` 回聊天。
+    /// `Alt+↑/↓` 滚一行、`Ctrl+Home` / `Ctrl+End` 跳首尾、`Esc` 回聊天。
+    /// 再加两个「去别处」的键（`Tab` → 右栏树、`Ctrl+W` → 工作区树）—— 它们原来靠
+    /// 「没消费就落回 composer」那条路走，composer 不画之后得显式接住。
     ///
-    /// 其余字符照常进 composer —— `/chat` 与 `/editor <另一个文件>` 必须还能直接敲，
-    /// 否则「切回来」就只能靠记住快捷键。`Home` / `End` 不加修饰时仍归输入框（行首 / 行尾），
-    /// 因为编辑器里最常用的粗定位是 PgUp/PgDn，而不是这两个键。
+    /// 编辑器视图**独占**键盘：这里没消费的键由 `on_input_key` 直接丢掉（composer 不画）。
+    /// 返回的 `bool` 只表示「这条键我办了一件事」，早先它决定「要不要落回 composer」——
+    /// 那条路已经封死（漏回去的 `Ctrl+O` / `Ctrl+E` 是呆在别的层干活）。
+    /// `Home` / `End` 不加修饰时不归滚动：编辑器里最常用的粗定位是 PgUp/PgDn。
     fn on_editor_key(&mut self, key: &KeyEvent) -> bool {
         // 编辑态（vim）先来：除滚动键之外的全部按键都归它（`Ctrl+F` 仍能开查找）。
         if self.st.editor.editing() && self.on_editor_edit_key(key) {
@@ -99,7 +103,9 @@ impl LaneApp<'_> {
         }
         let page = self.st.page_rows.max(1) as isize;
         match key.code {
-            KeyCode::Esc if self.st.current_input().is_empty() => {
+            // 不再看「草稿是不是空的」：编辑器视图里没有输入框可清，`Esc` 就是**返回**。
+            // （旧判据是「先让 Esc 清掉草稿 / 关浮层」，可那两件事在视图里已经发生不了。）
+            KeyCode::Esc => {
                 self.editor_close();
                 true
             }
@@ -125,6 +131,19 @@ impl LaneApp<'_> {
             }
             KeyCode::End if key.modifiers.contains(KeyModifiers::CONTROL) => {
                 self.st.editor.scroll_to_bottom();
+                true
+            }
+            // 「去别处」的两个键：composer 不再收键之后它们没有落点了，但**只读**文件视图里
+            // 仍要能用 —— Tab 去右栏树挑别的文件、Ctrl+W 去工作区树。编辑态不接：那时键盘
+            // 归 vim（`Tab` 是 no-op、`Ctrl+W` 未绑定），别在改到一半时把人送去侧栏。
+            KeyCode::Tab if !self.st.editor.editing() => {
+                self.focus_sidebar_on_current();
+                true
+            }
+            KeyCode::Char('w')
+                if is_ctrl_w(key) && !self.st.editor.editing() && self.st.sidebar_visible =>
+            {
+                self.focus_workspace();
                 true
             }
             _ => false,
@@ -381,8 +400,9 @@ mod tests {
         app_with_two_runs(|app| {
             app.st.editor.open = true;
             app.st.editor.accept_limited("alpha\nbeta\n", 100);
-            // 先写一个字进 composer（编辑器视图里普通字符照旧进 composer）。
-            app.on_key(key(KeyCode::Char('d'), KeyModifiers::NONE));
+            // 先写一个字进 composer。**不再走按键**：编辑器视图现在独占键盘，普通字符
+            // 已经不落草稿（见 `the_editor_view_swallows_characters_instead_of_the_composer`）。
+            app.st.insert_char('d');
             app.on_key(key(KeyCode::Char('f'), KeyModifiers::CONTROL));
             assert!(app.st.editor.find.open);
 
