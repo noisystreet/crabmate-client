@@ -108,18 +108,7 @@ impl UiState {
         for idx in self.tool_pending.values_mut() {
             *idx += n;
         }
-        // 详情侧表同样是「行号 → 内容」，跟工具行映射一起平移：漏掉这条，前插一页之后
-        // `/detail` 打开的会是隔壁那行的输出（`/fold` 当年踩的正是同一类坑）。
-        if !self.tool_details.is_empty() {
-            let shifted = std::mem::take(&mut self.tool_details)
-                .into_iter()
-                .map(|(row, detail)| (row + n, detail))
-                .collect();
-            self.tool_details = shifted;
-        }
-        if let Some(open) = self.detail.as_mut() {
-            open.line += n;
-        }
+        // 详情侧表与浮层**不用平移**：它们按行的 uid 作键（issue #849），行号变了键不变。
         // 回放行带的详情（#733）：前插后的行号就是它在 `rows` 里的下标（`0..n`）。
         for (row, detail) in details {
             self.remember_detail(row, Some(&detail));
@@ -297,8 +286,9 @@ mod tests {
             Some(true),
             Some("详情正文"),
         );
+        let uid = st.lines[0].uid();
         assert_eq!(
-            st.tool_details.get(&0).map(|d| d.text.as_str()),
+            st.tool_details.get(&uid).map(|d| d.text.as_str()),
             Some("详情正文")
         );
     }
@@ -317,8 +307,9 @@ mod tests {
             ),
             (LineKind::Assistant, "旧回答".to_string(), None, None),
         ]);
+        let uid = st.lines[0].uid();
         assert_eq!(
-            st.tool_details.get(&0).map(|d| d.text.as_str()),
+            st.tool_details.get(&uid).map(|d| d.text.as_str()),
             Some("旧的详情"),
             "前插的详情挂在它自己的行上"
         );

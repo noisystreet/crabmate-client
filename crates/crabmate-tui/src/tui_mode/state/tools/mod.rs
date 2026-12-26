@@ -118,8 +118,13 @@ impl UiState {
         let Some(raw) = detail.filter(|t| !t.trim().is_empty()) else {
             return;
         };
+        // 键是**行的 uid**，不是行号（issue #849）：`/older` 前插一页会让所有行号 +
+        // n，uid 不动 —— 侧表因此不必跟着平移。
+        let Some(uid) = self.lines.get(row).map(LogLine::uid) else {
+            return;
+        };
         // 同一行再次到达（续流重发结果）时先扣掉旧值，否则预算会被同一段文本重复占用。
-        if let Some(prev) = self.tool_details.remove(&row) {
+        if let Some(prev) = self.tool_details.remove(&uid) {
             self.detail_chars = self.detail_chars.saturating_sub(prev.text.chars().count());
         }
         let total = raw.chars().count();
@@ -128,7 +133,7 @@ impl UiState {
         self.evict_details(kept);
         self.detail_chars += kept;
         self.tool_details.insert(
-            row,
+            uid,
             ToolDetail {
                 text,
                 truncated: total > kept,
@@ -137,9 +142,21 @@ impl UiState {
     }
 
     /// 腾出总量预算（口径见 [`DETAIL_TOTAL_CHARS`]）。
+    ///
+    /// 丢的顺序是「**行序最早的先丢**」。不能直接 `pop_first()`：`BTreeMap` 现在按 uid
+    /// 排，而 `/older` 前插进来的（更早的）行是后来构造的、uid 更大 —— 那样会先把本轮
+    /// 刚跑完的工具详情丢掉，正好反了。
     fn evict_details(&mut self, incoming: usize) {
         while self.detail_chars + incoming > DETAIL_TOTAL_CHARS {
-            let Some((_, dropped)) = self.tool_details.pop_first() else {
+            let Some(uid) = self
+                .lines
+                .iter()
+                .map(LogLine::uid)
+                .find(|uid| self.tool_details.contains_key(uid))
+            else {
+                break;
+            };
+            let Some(dropped) = self.tool_details.remove(&uid) else {
                 break;
             };
             self.detail_chars = self

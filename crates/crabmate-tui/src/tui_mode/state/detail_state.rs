@@ -18,10 +18,16 @@ pub struct ToolDetail {
 }
 
 /// `/detail` 浮层：把某次工具调用的输出原文铺在主区，可滚动、只读。
-#[derive(Debug, Clone, Copy)]
+///
+/// 按**行的 uid** 指认那一行（issue #849）：行号会在 `/older` 前插时平移，uid 不会。
+/// 标题在打开时从那一行抄一份 —— 之后行被折叠 / 前插 / 截断，浮层里的「这是哪一次调用」
+/// 也不跟着变。
+#[derive(Debug, Clone)]
 pub struct DetailOverlay {
-    /// 被展开的 transcript 逻辑行号（`LineKind::Tool`）。
-    pub line: usize,
+    /// 被展开那一行的 uid（`LineKind::Tool`）。
+    pub uid: u64,
+    /// 打开时那一行的文本（浮层标题用）。
+    pub title: String,
     /// 折行后的滚动起点（渲染侧按可用高度再夹一次上界）。
     pub scroll: usize,
 }

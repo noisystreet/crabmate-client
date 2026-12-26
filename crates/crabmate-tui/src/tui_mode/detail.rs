@@ -4,7 +4,8 @@
 //! 这一个只读一行现成的文本 —— 不改 transcript、不新增第二套折叠状态机、`sticky` 也与它
 //! 无关。关闭浮层是**无痕**的：屏幕上回到打开之前的样子。
 //!
-//! 数据来自 `UiState::tool_details`（行号 → 全文）：实时结果帧由 `state_tools::tool_end`
+//! 数据来自 `UiState::tool_details`（**行 uid** → 全文，issue #849：行号会在 `/older` 前插时
+//! 平移，uid 不会）：实时结果帧由 `state_tools::tool_end`
 //! 写入，**历史回放行**由 `state::history_page` 写入（#733 起回放也带详情）。侧表被预算
 //! 淘汰或行被截断时这里找不到条目 —— 不能假装找到了。
 //!
@@ -124,10 +125,10 @@ fn detail_line_style(pal: &super::palette::Palette, kind: Option<DiffLineKind>) 
 /// `End` 必须能停在最后一页、`↑` 要能从那里往回走 —— 只靠渲染时截断做不到
 /// （`scroll` 会停在越界值上，看起来像按键失灵）。
 pub(super) fn detail_scroll_bounds(area: Rect, st: &UiState) -> (usize, usize) {
-    let Some(open) = st.detail else {
+    let Some(open) = st.detail.as_ref() else {
         return (0, 0);
     };
-    let Some(detail) = st.tool_details.get(&open.line) else {
+    let Some(detail) = st.tool_details.get(&open.uid) else {
         return (0, 0);
     };
     let layout = detail_layout(area, &detail.text);
@@ -141,12 +142,12 @@ pub(super) fn detail_scroll_bounds(area: Rect, st: &UiState) -> (usize, usize) {
 
 /// 浮层画在聊天主体上：`Clear` 清残留 → 铺浮层底色 → 边框 + 标题 → 正文 → 尾行。
 pub(super) fn render_detail_overlay(frame: &mut Frame, st: &UiState, area: Rect) {
-    let Some(open) = st.detail else {
+    let Some(open) = st.detail.as_ref() else {
         return;
     };
     // 侧表里没有这一行（被总量预算淘汰 / 行被截断）：不画空壳，
     // 让用户看到的仍是 transcript —— 「打开了却一片空白」比什么都不做更困惑。
-    let Some(detail) = st.tool_details.get(&open.line) else {
+    let Some(detail) = st.tool_details.get(&open.uid) else {
         return;
     };
     let layout = detail_layout(area, &detail.text);
@@ -157,7 +158,7 @@ pub(super) fn render_detail_overlay(frame: &mut Frame, st: &UiState, area: Rect)
     frame.render_widget(Clear, layout.rect);
     paint_bg(frame, layout.rect, pal.overlay_bg);
 
-    let block = detail_block(pal, st, open.line);
+    let block = detail_block(pal, &open.title);
     let inner = block.inner(layout.rect);
     frame.render_widget(block, layout.rect);
 
@@ -193,13 +194,10 @@ pub(super) fn render_detail_overlay(frame: &mut Frame, st: &UiState, area: Rect)
     );
 }
 
-/// 边框与标题：标题里带**工具行文本**，否则同时开过两条之后就看不出这是哪一次调用。
-fn detail_block(pal: &super::palette::Palette, st: &UiState, line: usize) -> Block<'static> {
-    let name = st
-        .lines
-        .get(line)
-        .map(|l| truncate_display(l.text(), DETAIL_TITLE_COLS))
-        .unwrap_or_default();
+/// 边框与标题：标题里带**工具行文本**（打开时抄下的那份，见 [`DetailOverlay::title`]），
+/// 否则同时开过两条之后就看不出这是哪一次调用。
+fn detail_block(pal: &super::palette::Palette, title: &str) -> Block<'static> {
+    let name = truncate_display(title, DETAIL_TITLE_COLS);
     Block::default()
         .borders(Borders::ALL)
         .border_style(Style::new().fg(pal.border))
@@ -264,26 +262,57 @@ impl UiState {
                 return;
             }
         };
-        if self.tool_details.is_empty() {
+        // 「有几条」与「取哪一条」必须同一份来源（都扫 `lines`）：侧表的键是 uid，
+        // 拿 `tool_details.len()` 计数在「键还在、行没了」时会比实际能开的多一条。
+        let rows: Vec<usize> = self
+            .lines
+            .iter()
+            .enumerate()
+            .rev()
+            .filter(|(_, l)| self.tool_details.contains_key(&l.uid()))
+            .map(|(i, _)| i)
+            .collect();
+        if rows.is_empty() {
             self.push_line(
                 LineKind::System,
                 "没有可展开的工具详情：实时结果与历史回放都没带出可展开的内容",
             );
             return;
         }
-        let total = self.tool_details.len();
-        if n == 0 || n > total {
-            let msg = format!("只有 {total} 条工具详情（n 从底部数，1 起）");
+        if n == 0 || n > rows.len() {
+            let msg = format!("只有 {} 条工具详情（n 从底部数，1 起）", rows.len());
             self.push_line(LineKind::System, &msg);
             return;
         }
-        // `BTreeMap` 的迭代顺序就是行号顺序，`rev().nth(n-1)` 即「从底部数第 n 条」。
-        let Some((&line, _)) = self.tool_details.iter().rev().nth(n - 1) else {
+        self.open_detail_at(rows[n - 1]);
+    }
+
+    /// 打开**某一行**的工具详情：`Ctrl+G` 行光标的 `Enter` 与左键点工具行都走这里（issue #849）。
+    ///
+    /// 行不是工具行（或越界）时什么都不做；是工具行但没有详情（输出为空 / 被总量预算淘汰 /
+    /// 被 TUI 上限截断）时给一句原因 —— 静默等于「按了没反应」。
+    pub fn open_detail_at(&mut self, idx: usize) {
+        let Some((uid, title)) = self
+            .lines
+            .get(idx)
+            .and_then(|l| (l.kind() == LineKind::Tool).then(|| (l.uid(), l.text().to_string())))
+        else {
             return;
         };
+        if !self.tool_details.contains_key(&uid) {
+            self.push_line(
+                LineKind::System,
+                "这个工具没有可展开的详情（输出为空，或已被 TUI 上限淘汰）",
+            );
+            return;
+        }
         // 与 `/help` 互斥（那边打开时也清 detail）：两个都占主区，叠着画会互相盖住。
         self.help = None;
-        self.detail = Some(DetailOverlay { line, scroll: 0 });
+        self.detail = Some(DetailOverlay {
+            uid,
+            title,
+            scroll: 0,
+        });
         // 搜索锚点让位：浮层开着时 ↑↓ 是滚动，画面不该还被 `/find` 钉在命中行上。
         self.search_cursor = None;
     }
@@ -365,3 +394,7 @@ impl<'a> LaneApp<'a> {
 #[cfg(test)]
 #[path = "detail_tests.rs"]
 mod detail_tests;
+
+#[cfg(test)]
+#[path = "detail_open_tests.rs"]
+mod detail_open_tests;

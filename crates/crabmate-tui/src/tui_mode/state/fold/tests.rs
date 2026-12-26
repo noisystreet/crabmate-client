@@ -463,7 +463,7 @@ fn fold_nav_without_any_summary_only_explains_itself() {
     assert_eq!(st.fold_cursor, None, "没东西可导航");
     assert_eq!(
         st.lines.last().expect("提示行").text(),
-        "没有可展开的执行过程"
+        "没有可导航的过程摘要或工具行"
     );
 }
 
