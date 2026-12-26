@@ -88,6 +88,12 @@ pub(crate) struct EditorEdit {
     cmdline: Option<String>,
     /// 给提示行的一句话（未进编辑的原因 / 保存失败 / 已保存 / 未知命令）。
     pub note: Option<String>,
+    /// 撤销栈：每项是**改动前**的原文（上限 [`editor_edit_ops::UNDO_MAX`] 条）。
+    undo: Vec<Vec<String>>,
+    /// 上一次改动前那份原文（推栈用：省得每个按键都整份克隆）。
+    shadow: Vec<String>,
+    /// 刚发生过一次撤销（`handle` 别再把脏标一律置真）。
+    just_undone: bool,
 }
 
 impl EditorEdit {
@@ -106,6 +112,9 @@ impl EditorEdit {
         }
         raw.truncate(max_lines.max(1));
         self.raw = raw;
+        self.undo.clear();
+        self.shadow = self.raw.clone();
+        self.just_undone = false;
         self.baseline = self.join();
         self.dirty = false;
         self.active = false;
@@ -182,7 +191,7 @@ impl EditorEdit {
             VimMode::Normal => self.normal_key(key),
         };
         if changed {
-            self.dirty = true;
+            self.mark_changed();
         }
         self.clamp();
         (VimOutcome::None, changed)
@@ -333,6 +342,7 @@ impl EditorEdit {
             }
             KeyCode::Char('D') => self.delete_to_eol(),
             KeyCode::Char('~') => self.toggle_case(),
+            KeyCode::Char('u') => self.undo_pop(),
             KeyCode::Char('J') => self.join_next_line(),
             // `r<c>`：等第二个键（`pending` 里那个 `r`）。
             KeyCode::Char('r') => {
@@ -898,3 +908,7 @@ mod tests {
 #[cfg(test)]
 #[path = "editor_edit_state_tests.rs"]
 mod state_tests;
+
+#[cfg(test)]
+#[path = "editor_edit_keys_tests.rs"]
+mod keys_tests;
