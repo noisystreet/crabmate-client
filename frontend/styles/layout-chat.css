@@ -1650,6 +1650,12 @@ html[lang="zh-CN"] .md-code-block__copy-zh {
   box-shadow: var(--composer-bar-box-shadow);
 }
 
+/* 编辑器布局：输入区整块让给文件列（与 TUI 的 `/editor` 同一口径）。
+   例外（`.composer--keep` 仍显示）：澄清问卷（阻塞门）与在途回合（「停止」按钮在输入区里）。 */
+.chat-column--editor .composer:not(.composer--keep) {
+  display: none;
+}
+
 .composer-input {
   flex: 1 1 auto;
   min-width: 0;

@@ -11,6 +11,8 @@ On release: move `[Unreleased]` entries into a new version section and tag (e.g.
 
 ## [Unreleased]
 
+- **Desktop editor layout hides the composer unless a turn runs or clarifies.** (#656)
+
 - **401 errors name the serve; "secret not saved" vs "secret rejected" get their own text.**
 
 - **TUI `/editor`: read-only vim cursor (`h` `j` `k` `l` `G` `gg`); `:w` baseline fix.** (#656)

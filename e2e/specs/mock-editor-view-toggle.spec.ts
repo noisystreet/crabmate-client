@@ -2,11 +2,11 @@
  * Mock 端到端测试：编辑器只替换聊天列主区（状态栈 `view` chip 切换）。
  *
  * 目的：钉住「切视图只动主区」这条分界——旧实现是把会话侧栏与整个聊天列藏在全窗口的
- * IDE 叠层后面，现在编辑器只占聊天列 body，右列 / 会话侧栏 / composer 全部常驻。
+ * IDE 叠层后面，现在编辑器只占聊天列 body，右列 / 会话侧栏常驻；**输入区让给文件列**（编辑器布局下收起）。
  *
  * 断言点：
  *   1. 初始：transcript 可见、编辑器 pane 不可见、composer 与侧栏在位；
- *   2. 点 `view` chip → 编辑器 pane 可见、transcript 不可见，而 composer / 侧栏仍在
+ *   2. 点 `view` chip → 编辑器 pane 可见、transcript 不可见，composer **收起**、侧栏仍在
  *      （这条就是本次改动与旧整屏 IDE 的分界）；
  *   3. 再点回对话：编辑器 pane 上留的探针标记还在 —— 两层是**常驻挂载只切显隐**，
  *      卸载会连带丢掉 CodeMirror 句柄、已打开标签与 transcript 的滚动锚点。
@@ -67,7 +67,7 @@ test.describe("编辑器视图切换", () => {
     await expect(composer).toBeVisible();
     await expect(page.locator(".nav-rail")).toBeVisible();
 
-    // 2. 切到编辑器：主区互换，列内的 composer 与侧栏不动。
+    // 2. 切到编辑器：主区互换，输入区收起（整列让给文件），侧栏不动。
     await expect(chip).toBeVisible();
     await expect(chip).toHaveClass(/status-chip-view/);
     await chip.click();
@@ -75,7 +75,7 @@ test.describe("编辑器视图切换", () => {
     await expect(editorPane).toBeVisible();
     await expect(page.getByTestId(TESTID.ideEditorBody)).toBeVisible();
     await expect(transcript).toBeHidden();
-    await expect(composer).toBeVisible();
+    await expect(composer).toBeHidden();
     await expect(page.locator(".nav-rail")).toBeVisible();
 
     // 3. 切回对话：两层仍挂在同一处（探针还在），只是显隐互换。
