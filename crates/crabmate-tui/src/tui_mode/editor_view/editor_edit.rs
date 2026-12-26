@@ -7,6 +7,8 @@
 //!    保存时照原样拼回去（不把 CRLF 文件改成 LF）。
 //! 2. **只做 `Normal` / `Insert` 两道模式**。寄存器 / 宏 / 可视 / `:s` 都不做；`:` 只认
 //!    `w` / `q` / `wq` / `q!`。普通模式里未绑定的键**静默 no-op**（不落进缓冲）。
+//!    `Normal` 的 `Esc` 回**只读**（与 `:q` 同一条路，脏标照样拦）；`Insert` 的 `Esc`
+//!    只回 `Normal`。改键：`x` `X` `s` `S` `D` `C` `~` `J` `r<c>` `dd` `o` `O`。
 //! 3. **纯逻辑**：`handle` 只吃 `KeyEvent`、只改 `raw` 与光标，host 上直接可测。
 //!
 //! 单独成文件的理由与 `editor_find` 相同：`editor_view/mod.rs` 贴着 920 行/文件门禁。
@@ -15,6 +17,8 @@ use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 use ratatui::style::{Modifier, Style};
 use ratatui::text::Span;
 use unicode_width::{UnicodeWidthChar, UnicodeWidthStr};
+
+mod editor_edit_ops;
 
 use super::super::LaneApp;
 use super::super::state::LineKind;
@@ -166,6 +170,13 @@ impl EditorEdit {
         if self.cmdline.is_some() {
             return (self.cmdline_key(key), false);
         }
+        // Normal 里的 `Esc` 回**只读**（与 `:q` 同一条路：有未保存改动照样被拦下并给提示）。
+        // Insert 的 `Esc` 仍是「回 Normal」（在 `insert_key` 里）—— 两步分开，别一步到位。
+        if self.mode == VimMode::Normal && key.code == KeyCode::Esc {
+            // `d` / `g` / `r` 的半个命令也一并作废（否则被拦下后那一键还挂着）。
+            self.pending = None;
+            return (VimOutcome::Quit, false);
+        }
         let changed = match self.mode {
             VimMode::Insert => self.insert_key(key),
             VimMode::Normal => self.normal_key(key),
@@ -303,6 +314,31 @@ impl EditorEdit {
                 false
             }
             KeyCode::Char('x') | KeyCode::Delete => self.delete_forward(),
+            KeyCode::Char('X') => self.delete_backward(),
+            // `s` / `S` / `C`：先删再进 Insert（vim 同款：这一步是「改」不是「换模式」）。
+            KeyCode::Char('s') => {
+                let changed = self.delete_forward();
+                self.mode = VimMode::Insert;
+                changed
+            }
+            KeyCode::Char('S') => {
+                let changed = self.clear_line();
+                self.mode = VimMode::Insert;
+                changed
+            }
+            KeyCode::Char('C') => {
+                let changed = self.delete_to_eol();
+                self.mode = VimMode::Insert;
+                changed
+            }
+            KeyCode::Char('D') => self.delete_to_eol(),
+            KeyCode::Char('~') => self.toggle_case(),
+            KeyCode::Char('J') => self.join_next_line(),
+            // `r<c>`：等第二个键（`pending` 里那个 `r`）。
+            KeyCode::Char('r') => {
+                self.pending = Some('r');
+                false
+            }
             KeyCode::Char('h') | KeyCode::Left => {
                 self.col = self.col.saturating_sub(1);
                 false
@@ -345,6 +381,7 @@ impl EditorEdit {
                 self.col = 0;
                 false
             }
+            ('r', KeyCode::Char(c)) => self.replace_char(c),
             _ => false,
         }
     }

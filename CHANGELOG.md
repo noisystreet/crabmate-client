@@ -11,7 +11,7 @@ On release: move `[Unreleased]` entries into a new version section and tag (e.g.
 
 ## [Unreleased]
 
-- **TUI `/editor`: edit keys (`i` `a` `o` `x` `dd`) now enter edit mode from read-only.** (#656)
+- **TUI `/editor`: more vim edit keys (`X` `s` `S` `D` `C` `~` `J` `r` `:`); `Esc` quits.** (#656)
 
 - **TUI `/editor` hides the composer and takes the whole column; the view owns the keys.** (#656)
 
