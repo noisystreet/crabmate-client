@@ -22,6 +22,7 @@ use crabmate_client_api::chat_branch::{BranchFailure, user_ordinal_of_last_turn}
 use crabmate_client_api::chat_export::{ExportFormat, export_messages};
 use crabmate_client_api::paths;
 use crabmate_client_api::permission::PermissionView;
+use crabmate_client_api::user_data_write::{RetryAction, UserDataWriteOutcome, next_retry};
 
 use super::serve_defaults::ServeDefaults;
 use super::settings::{
@@ -35,7 +36,7 @@ use crate::serve::{
     ServeClient, SessionIndexOp, TermError, apply_web_session_op, fetch_all_pages,
     fetch_conversation_messages, fetch_llm_overrides, fetch_mcp_servers, fetch_user_data_prefs,
     fetch_web_sessions, fetch_workspace, fetch_workspace_dir, fetch_workspace_projects,
-    post_chat_branch, put_llm_overrides, put_mcp_servers, put_user_data_prefs,
+    post_chat_branch, put_llm_overrides, put_mcp_servers, put_user_data_prefs_conditional,
     set_session_conversation_store, set_workspace, switch_workspace_project,
     write_permission_level,
 };
@@ -426,17 +427,50 @@ pub(super) async fn job_save_llm(client: &ServeClient, save: LlmSave, out: &Lane
     let _ = out.send(UiEvent::SavedLlm(result));
 }
 
-/// 保存 prefs：先 GET 现值，只改 `cm_role/session_mode/disable_readonly_tool_ttl_cache`
-/// 再全量 PUT（合并保真，不覆盖 `locale/theme/布局/IDE` 等字段）。
+/// 保存 prefs：先 GET 现值（**连同它的 `revision`**），只改
+/// `cm_role/session_mode/disable_readonly_tool_ttl_cache/theme`，再带 `If-Match` 全量 PUT
+/// （合并保真，不覆盖 `locale/布局/IDE` 等字段）。
+///
+/// `409 USER_DATA_CONFLICT` 表示「这次 GET 与 PUT 之间别的窗口写过」（`#851`）：
+/// **重读 → 用同一份 [`PrefsSave`] 重合并 → 重试**。能这么重试的前提是「本地改了什么」是
+/// 确定的（就是 `PrefsSave` 里那几个键），重合并才不会吞掉别人的字段；反过来若把整份 DTO
+/// 当本地改动，重试只是把一次 409 换成一次静默覆盖。次数用尽（`next_retry` 收手）就把
+/// 冲突如实报给用户。
 pub(super) async fn job_save_prefs(client: &ServeClient, save: PrefsSave, out: &LaneTx) {
     let result: Result<PrefsSave, String> = async {
-        let dto = fetch_user_data_prefs(client)
-            .await
-            .map_err(|e| e.to_string())?;
-        put_user_data_prefs(client, &merge_prefs_save(dto, &save))
-            .await
-            .map_err(|e| e.to_string())?;
-        Ok(save)
+        let mut attempts = 0u8;
+        loop {
+            let dto = fetch_user_data_prefs(client)
+                .await
+                .map_err(|e| e.to_string())?;
+            // `If-Match` 必须与这次 GET 同源；`None` = 老 serve 没有 `revision` → 无条件写。
+            let if_match = dto.revision;
+            let body = merge_prefs_save(dto, &save);
+            match put_user_data_prefs_conditional(client, &body, if_match)
+                .await
+                .map_err(|e| e.to_string())?
+            {
+                UserDataWriteOutcome::Ok { .. } => return Ok(save.clone()),
+                UserDataWriteOutcome::Conflict => match next_retry(attempts) {
+                    RetryAction::Retry { after_ms } => {
+                        attempts = attempts.saturating_add(1);
+                        tokio::time::sleep(std::time::Duration::from_millis(u64::from(after_ms)))
+                            .await;
+                    }
+                    RetryAction::GiveUp => {
+                        return Err(
+                            "prefs 被其他窗口反复改写（冲突重试已用尽），请稍后重试".to_string()
+                        );
+                    }
+                },
+                UserDataWriteOutcome::Failed { status, code } => {
+                    return Err(match code {
+                        Some(c) => format!("保存 prefs 失败：HTTP {status}（{c}）"),
+                        None => format!("保存 prefs 失败：HTTP {status}"),
+                    });
+                }
+            }
+        }
     }
     .await;
     let _ = out.send(UiEvent::SavedPrefs(result));

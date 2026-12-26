@@ -1,6 +1,6 @@
 //! 通用 JSON GET/POST（Bearer 与 health/approval 同源鉴权）。
 
-use reqwest::header::{CONTENT_TYPE, HeaderValue};
+use reqwest::header::{CONTENT_TYPE, ETAG, HeaderValue, IF_MATCH};
 use serde::de::DeserializeOwned;
 use serde_json::Value;
 
@@ -85,6 +85,50 @@ impl ServeClient {
         let status = resp.status();
         let text = resp.text().await.unwrap_or_default();
         self.ensure_ok(status, &text)
+    }
+
+    /// **条件** `PUT`（`#851` 乐观锁）：可带 `If-Match: "<revision>"`，且**不**把非 2xx
+    /// 当错误抛出 —— 回 `(status, ETag 头, body 文本)`。
+    ///
+    /// 为什么不像 [`Self::put_json_no_content`] 那样 `ensure_ok`：那会把 409 压成一个
+    /// `TermError::Message` 文本，`USER_DATA_CONFLICT` 那个 code 与「写后 revision」的
+    /// `ETag` 就都拿不到了 —— 而「冲突要重读重试」正是靠这两个值判定的。判定交给
+    /// `crabmate_client_api::user_data_write::classify_user_data_write`。
+    ///
+    /// `if_match: None` = 不带该头 = 无条件写（老 serve 与本仓旧行为一致）。
+    pub async fn put_json_conditional(
+        &self,
+        path: &str,
+        body: &Value,
+        if_match: Option<u64>,
+    ) -> Result<(u16, Option<String>, String), TermError> {
+        let url = self.url(path)?;
+        let mut headers = self.auth_headers()?;
+        headers.insert(CONTENT_TYPE, HeaderValue::from_static("application/json"));
+        if let Some(revision) = if_match {
+            // 只发单个强 ETag：Server 对弱 ETag / 列表回 400 `INVALID_IF_MATCH`
+            // （那份 400 还会把「版本必须相等」这层保护变成一次失败写）。
+            let value = HeaderValue::from_str(&format!("\"{revision}\""))
+                .map_err(|e| TermError::Message(format!("If-Match 头非法：{e}")))?;
+            headers.insert(IF_MATCH, value);
+        }
+        let resp = self
+            .http()
+            .put(&url)
+            .headers(headers)
+            .json(body)
+            .timeout(REQUEST_TIMEOUT)
+            .send()
+            .await?;
+        let status = resp.status().as_u16();
+        // 先取头再 `text()`：后者消费掉 `resp`。
+        let etag = resp
+            .headers()
+            .get(ETAG)
+            .and_then(|v| v.to_str().ok())
+            .map(str::to_string);
+        let text = resp.text().await.unwrap_or_default();
+        Ok((status, etag, text))
     }
 
     /// `DELETE` 无内容响应端点（如 `/conversation/{id}` 幂等 204）：2xx 即成功，不解析 body。

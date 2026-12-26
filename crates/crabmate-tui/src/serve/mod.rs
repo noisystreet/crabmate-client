@@ -58,7 +58,7 @@ pub use sessions::{
 };
 pub use user_data::{
     LlmOverridesDto, McpServersFileDto, UserPrefsDto, fetch_llm_overrides, fetch_mcp_servers,
-    fetch_user_data_prefs, put_llm_overrides, put_mcp_servers, put_user_data_prefs,
+    fetch_user_data_prefs, put_llm_overrides, put_mcp_servers, put_user_data_prefs_conditional,
 };
 pub use workspace::{
     FILE_VIEW_MAX_LINES, WorkspaceDirData, WorkspaceDirEntry, WorkspaceFile, WorkspaceProjectsData,
