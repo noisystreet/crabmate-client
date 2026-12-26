@@ -35,6 +35,7 @@ use crate::serve::{
     StreamResume, TermError, WebSessionsList, WorkspaceDirData, WorkspaceFile,
     WorkspaceProjectsData, WorkspaceSetError, run_chat_stream_sink,
 };
+use crate::turn::{AUTO_RESUME_BACKOFF, AUTO_RESUME_MAX_ATTEMPTS, auto_resume_point};
 
 use self::dispatch::dispatch;
 // `pub(super)`：`interrupt.rs` 与 `cancel.rs` 都靠 `super::InterruptKey` 取它。
@@ -572,14 +573,26 @@ fn run_turn_job(
                 wait: APPROVAL_WAIT,
             })
         };
-        run_chat_stream_sink(
-            client,
-            &job.opts,
-            &mut sink,
-            gate.as_mut(),
-            Some(&job.cancel),
-        )
-        .await
+        // 传输层中断自动续流（issue #844）：策略与文本模式同源（`turn.rs` 的那两个常量），
+        // 此前全屏只能由用户敲 `/resume`。
+        let mut opts = job.opts.clone();
+        let mut attempts = 0u8;
+        loop {
+            let res =
+                run_chat_stream_sink(client, &opts, &mut sink, gate.as_mut(), Some(&job.cancel))
+                    .await;
+            let Some(point) = auto_resume_after(attempts, &res, job.cancel.cancel_requested())
+            else {
+                break res;
+            };
+            attempts += 1;
+            opts.stream_resume = Some(point);
+            let _ = out.send(UiEvent::System(format!(
+                "流中断，自动续流 {attempts}/{}（job {} · seq {}）",
+                AUTO_RESUME_MAX_ATTEMPTS, point.job_id, point.after_seq
+            )));
+            tokio::time::sleep(AUTO_RESUME_BACKOFF * u32::from(attempts)).await;
+        }
     });
     let (outcome, error, interrupted) = split_turn_result(result);
     let _ = out.send(UiEvent::TurnDone {
@@ -603,21 +616,45 @@ fn split_turn_result(
         Err(e) => {
             // 先借用取续流点，再让错误自己渲染文案：格式串只留在 `TermError` 的
             // Display 里，不会在 worker 这边多一份需要同步修改的副本。
-            let interrupted = match &e {
+            let (interrupted, conversation_id) = match &e {
                 TermError::InterruptedStream {
-                    job_id, after_seq, ..
-                } => Some(StreamResume {
-                    job_id: *job_id,
-                    after_seq: *after_seq,
-                }),
-                _ => None,
+                    job_id,
+                    after_seq,
+                    conversation_id,
+                    ..
+                } => (
+                    Some(StreamResume {
+                        job_id: *job_id,
+                        after_seq: *after_seq,
+                    }),
+                    conversation_id.clone(),
+                ),
+                _ => (None, None),
             };
             (
-                ChatStreamOutcome::default(),
+                // 会话 id 在响应头到达时就已经知道，中断不该把它一起丢掉（issue #844）：
+                // 接回 outcome，首轮中断也照样能绑上会话。
+                ChatStreamOutcome {
+                    conversation_id,
+                    ..ChatStreamOutcome::default()
+                },
                 Some(e.to_string()),
                 interrupted,
             )
         }
+    }
+}
+
+/// 全屏的自动续流策略：本体就是 `turn.rs::auto_resume_point`（与文本模式同一份，
+/// 次数上限也是同一个常量），这里只多问一句 —— **用户已请求取消就不再重开**。
+fn auto_resume_after(
+    attempts: u8,
+    result: &Result<ChatStreamOutcome, TermError>,
+    cancel_requested: bool,
+) -> Option<StreamResume> {
+    match result {
+        Err(e) if !cancel_requested => auto_resume_point(attempts, e),
+        _ => None,
     }
 }
 
@@ -783,6 +820,40 @@ mod tests {
         );
         assert!(ran, "下一个 job 必须照常跑完");
         assert!(rx.try_recv().is_err(), "不该发中断行");
+    }
+
+    /// 中断自动续流：只认「已拿到 job 句柄的传输层中断」、次数有上限、取消后不再重开（#844）。
+    #[test]
+    fn auto_resume_after_matches_the_text_mode_policy() {
+        let interrupted = Err(TermError::InterruptedStream {
+            job_id: 5,
+            after_seq: 9,
+            conversation_id: Some("c1".to_string()),
+            cause: "reset".to_string(),
+        });
+        let p = auto_resume_after(0, &interrupted, false).expect("可续流");
+        assert_eq!((p.job_id, p.after_seq), (5, 9));
+        assert!(auto_resume_after(AUTO_RESUME_MAX_ATTEMPTS, &interrupted, false).is_none());
+        assert!(
+            auto_resume_after(0, &interrupted, true).is_none(),
+            "用户已请求取消就不该再开下一趟"
+        );
+        assert!(auto_resume_after(0, &Err(TermError::Interrupted), false).is_none());
+        assert!(auto_resume_after(0, &Ok(ChatStreamOutcome::default()), false).is_none());
+    }
+
+    /// 中断时 `conversation_id` 不能丢（#844）：随错误一路带回 outcome，首轮也能绑会话。
+    #[test]
+    fn an_interrupted_turn_keeps_its_conversation_id() {
+        let (outcome, error, point) = split_turn_result(Err(TermError::InterruptedStream {
+            job_id: 3,
+            after_seq: 7,
+            conversation_id: Some("c1".to_string()),
+            cause: "reset".to_string(),
+        }));
+        assert_eq!(outcome.conversation_id.as_deref(), Some("c1"));
+        assert!(error.unwrap_or_default().contains("interrupted"));
+        assert_eq!(point.map(|p| (p.job_id, p.after_seq)), Some((3, 7)));
     }
 
     fn test_runtime() -> tokio::runtime::Runtime {

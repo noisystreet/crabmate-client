@@ -139,6 +139,32 @@ impl EditorEdit {
         self.baseline = self.pending_save.take().unwrap_or_else(|| self.join());
         self.dirty = self.join() != self.baseline;
     }
+
+    /// 丢弃未保存改动：正文回到上次装载 / 保存时的基线（`:q!`，issue #844）。
+    ///
+    /// 只把 `active` 置假是不够的：缓冲里那笔没存进去的改动还在，再 `/editor --edit`
+    /// 进来它又冒出来了。所以这里按 `baseline` 把 `raw` 重铺一遍（换行风格 / 末尾换行
+    /// 仍记在 `crlf` / `trailing_nl` 上，不重新推断）。
+    pub(super) fn discard(&mut self) {
+        self.raw = self
+            .baseline
+            .lines()
+            .map(|l| l.strip_suffix('\r').unwrap_or(l).to_string())
+            .collect();
+        if self.raw.is_empty() {
+            self.raw.push(String::new());
+        }
+        self.undo.clear();
+        self.shadow = self.raw.clone();
+        self.just_undone = false;
+        self.pending_save = None;
+        self.dirty = false;
+        self.mode = VimMode::Normal;
+        self.row = 0;
+        self.col = 0;
+        self.pending = None;
+        self.cmdline = None;
+    }
 }
 
 impl EditorState {

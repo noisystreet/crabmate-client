@@ -591,20 +591,47 @@ impl LaneApp<'_> {
             return;
         }
         if self.st.editor.edit.dirty {
-            self.st.editor.edit.note =
-                Some("有未保存改动（:w 保存 · :q! 丢弃 · /editor --ro 退出）".to_string());
+            // 文案与 `editor_dirty_guard` 同一套：`/editor --ro` **此刻正是被拒的那条**，
+            // 别再把它写成「退出」的路（旧的写法自相矛盾）。
+            self.st.editor.edit.note = Some("有未保存改动（:w 保存 · :q! 丢弃）".to_string());
             return;
         }
         self.st.editor.end_edit();
     }
 
-    /// `:q`：有未保存改动就拒绝并留一句提示（`force` = `:q!` 直接退）。
+    /// `:q`：有未保存改动就拒绝并留一句提示（`force` = `:q!` 直接退，丢弃改动）。
     pub(crate) fn editor_quit(&mut self, force: bool) {
         if self.st.editor.edit.dirty && !force {
             self.st.editor.edit.note = Some("有未保存改动（:w 保存 · :q! 强制退出）".to_string());
             return;
         }
+        if force {
+            self.drop_edits();
+        }
         self.st.editor.end_edit();
+    }
+
+    /// 丢弃未保存改动，并把渲染行 / 缓存拉回基线内容（`:q!`）。
+    fn drop_edits(&mut self) {
+        self.st.editor.edit.discard();
+        self.st.editor.lines = self.st.editor.edit.render_lines();
+        self.st.editor.invalidate_caches();
+    }
+
+    /// 有未保存改动就拦下（回聊天视图 / 重读 / 换文件），**返回 `true` = 已拦下**。
+    ///
+    /// `:q` / Normal `Esc` / `/editor --ro` 三处早就拦了，但另外三条路会直接走
+    /// `EditorEdit::load`（重铺 `raw` 并把 `dirty` 置假）：`/editor` 重读、`/editor <别的>`
+    /// （树 Enter 同一入口）、`Ctrl+T` / `/chat` 关视图之后再打开。不拦就是**静默丢改动**。
+    /// 提示写两处：编辑态时提示行看得到，只读态 / 刚关视图时 transcript 那行看得到。
+    pub(super) fn editor_dirty_guard(&mut self, what: &str) -> bool {
+        if !self.st.editor.edit.dirty {
+            return false;
+        }
+        let msg = format!("有未保存改动，不能{what}（:w 保存 · :q! 丢弃）");
+        self.st.editor.edit.note = Some(msg.clone());
+        self.st.push_line(LineKind::System, &msg);
+        true
     }
 }
 
@@ -886,3 +913,7 @@ mod state_tests;
 #[cfg(test)]
 #[path = "editor_edit_keys_tests.rs"]
 mod keys_tests;
+
+#[cfg(test)]
+#[path = "editor_edit_guard_tests.rs"]
+mod guard_tests;
