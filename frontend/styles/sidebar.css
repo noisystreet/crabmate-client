@@ -96,10 +96,14 @@
   min-width: 0;
 }
 
-/* 工作区卡片：正文区滚动，「刷新列表」固定在卡片底部（右列侧栏可视区内） */
+/* 工作区卡片：正文区滚动，「刷新列表 / 变更预览」固定在卡片底部（右列侧栏可视区内）。
+ *
+ * `flex: 1` 不可省：本块是列向 flex `.side-card` 的子项，不给增长就只占内容高度 —— 工作区
+ * 树短的时候那两个按钮会停在树下面、卡片下沿之上（看着像浮在中间），而不是贴住卡片底部。 */
 .side-card-body.workspace-side-card-body {
   display: flex;
   flex-direction: column;
+  flex: 1;
   padding: 0;
   overflow: hidden;
 }
