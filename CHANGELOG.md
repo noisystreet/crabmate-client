@@ -11,6 +11,8 @@ On release: move `[Unreleased]` entries into a new version section and tag (e.g.
 
 ## [Unreleased]
 
+- **TUI: a replayed session folds its process runs by default, like turn end.** (#369)
+
 - **TUI `/help`: long rows wrap onto indented lines instead of being clipped.**
 
 - **Prefs sync keeps its own connection in a multi-lane window; no cross-serve revision.** (#856)

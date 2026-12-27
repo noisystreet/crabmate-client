@@ -342,6 +342,10 @@ fn apply_page(
         app.st
             .push_replayed_line(kind, &text, tool_ok, detail.as_deref());
     }
+    // 回放历史也默认折叠（issue #369）：「回合结束 **与历史回放**」是同一条契约，`/older` 前插
+    // 那一侧（`state_history::prepend_replayed`）早就在调，这里曾漏 —— 打开一个聊过多轮的会话
+    // 就是满屏 thinking / 工具行，与刚在线跑完那一轮折成一条摘要的样子不同。
+    app.st.fold_process_runs(None);
     app.st
         .push_line(LineKind::System, &summary_line(pending, resp));
 }

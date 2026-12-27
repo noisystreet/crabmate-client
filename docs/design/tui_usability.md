@@ -42,6 +42,12 @@
 > 开合、`Esc` 退出，左键点摘要同义（并把焦点带回输入框，否则接着按 `↑↓` 走的是侧栏）；空格与 `Alt+Enter` **不**归导航（前者是可打印字符、后者是换行）。进导航 = 接管方向键与视口：`/find` 锚点与 `/` 补全菜单都必须让位，否则就是「↑↓ 在动、画面钉在命中行」；`/fold <n>` 在导航开着时把光标带到它刚切过的那条。`/older` 前插与回合结束插入摘要行时，光标按插入量重映射（与视口锚点同一份
 > `remap_after_fold`），否则「按了 Enter 之后 ↑↓ 好像卡住」就是它指到了别的段。落点见 `crates/crabmate-tui/src/tui_mode/state/fold/mod.rs` 与 `CHANGELOG.md` 的 `[Unreleased]` 条目。
 
+> **2026-12-22 补记**：会话**整页回放**（启动续接 / 左栏切换 / `/conv use`，即 `history::apply_page`）此前
+> **没有**默认折叠 —— 两个回放入口只有 `/older` 前插那一侧调了 `fold_process_runs`，于是「打开一个聊过
+> 多轮的会话」看到的是满屏 thinking / 工具行，与刚在线跑完那一轮折成一条摘要的样子不同。契约本来就写成
+> 「回合结束 **与历史回放**」，现在补齐：两处共用同一个函数、同一个「连续过程行段」单元；回放行也是过程行，
+> 因此 `/fold` / `Ctrl+G` 能把它展开（同一组 `hidden` / `sticky` 标记，展开后可逐字还原）。
+
 > **2026-11-02 补记**：新增缺口 G13「左右两栏列宽写死在编译期」——`pane_width.rs` 的 `SIDEBAR_WIDTH = 26` / `WORKSPACE_PANE_WIDTH = 34`：窄终端下两栏挤掉正文，宽终端下两栏又白占几十列，而两栏**没有边框**（边界只是聊天列的留白，用户看不出边界在哪）。Desktop 的侧栏可拖拽（`frontend/src/app_prefs.rs`：`side_width` 默认 280px、区间 200..560）。**P0 已落地**（issue #407）：`PaneWidths { left, right }` + `MIN/MAX` 边界 + **幂等**的 `clamped(terminal_width)`（聊天列 `MIN_CHAT_COLS = 40` 保底；超预算时先压右栏、再压左栏，因为右栏挤窄只是把 `ctx`
 > 行截断，左栏挤窄就读不出会话标题了）；`layout::panes_with_lanes` 改收 `PaneLayout { visible, widths }` 并在函数内再夹一次（幂等），于是它仍是**全部矩形**（两栏 / lane 区 / 状态栈 / 聊天列）的唯一来源 —— 渲染与鼠标命中不可能出现「画的是夹取后的、点的是夹取前的」。`chat_body_width` 与 `LaneApp::status_stack_rows` 同口径读**右栏内宽**：状态栈的行数取决于内宽，两处不同源的症状是「点状态栈点到别的段」，而不是画面上的错位。两栏各画一列 `Palette::border`
 > 分隔线，并贯穿左栏下半的 lane 区与右栏底部的状态栈（上下两段不同列会变成两条半截线）。默认值仍是 26 / 34，所以 P0 的可见变化**只有那条竖线**。**P0.5 已落地**（issue #407）：按住任一栏的分隔线拖动即可改宽。要点：`worker::is_actionable_mouse` 放行左键 `Drag` / `Up`（悬停 `Moved` 仍然丢弃 —— 1002 模式下只有按住键才产生 `Drag`）、`shell::lane_at_click` 补 `MouseEventKind` 判定（否则拖动经过左栏下半会当场切 lane）、分隔线命中**抢在** `click_sessions` / `click_workspace` 之前（否则一次拖宽会顺带把会话切走）、同一列重复的拖拽事件不写状态（事件循环每条消息都整帧重绘，宽度没变时 transcript

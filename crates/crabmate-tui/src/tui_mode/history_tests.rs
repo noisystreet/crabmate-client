@@ -210,6 +210,60 @@ fn rows_to_lines_maps_roles_and_folds_tool_body() {
     );
 }
 
+/// 打开 / 切换会话（`apply_page`）落地的历史也要**默认折叠**：契约把「回合结束与历史回放」
+/// 写成同一条，`/older` 前插那一侧早就调了 `fold_process_runs`，这里曾漏掉 —— 于是打开一个
+/// 聊过多轮的会话就是满屏 thinking / 工具行，与刚在线跑完那一轮折成摘要的样子完全不同。
+#[test]
+fn a_replayed_page_folds_its_process_runs_by_default() {
+    let client = test_client();
+    let mut prefs = test_prefs();
+    let (job_tx, _job_rx) = mpsc::channel();
+    let (ui_tx, ui_rx) = mpsc::channel();
+    let mut app = test_app(&client, &mut prefs, ui_rx, ui_tx, job_tx);
+    app.st.conversation_id = Some("c1".to_string());
+    app.st.history_pending = Some(pending("长会话"));
+
+    // 连续两条过程行（thinking + 工具）才够 `MIN_PROCESS_RUN` 的阈值。
+    let resp = response(serde_json::json!({
+        "messages": [
+            {"role": "user", "content": "问题"},
+            {"role": "assistant", "content": "", "reasoning_content": "先想想"},
+            {"role": "tool", "name": "read_file", "content": "1|fn main() {}"}
+        ]
+    }));
+    on_result(&mut app, "c1", None, Ok(resp), None);
+
+    let idxs: Vec<usize> = app
+        .st
+        .lines
+        .iter()
+        .enumerate()
+        .filter(|(_, l)| l.kind() == LineKind::Process)
+        .map(|(i, _)| i)
+        .collect();
+    assert_eq!(idxs.len(), 1, "连续过程行段要折成一条摘要行");
+    assert_eq!(idxs[0], 1, "摘要插在段首：紧跟 user 行，成员在它之后");
+    let summary = &app.st.lines[idxs[0]];
+    assert!(
+        summary.text().contains("2 步"),
+        "摘要读数：{:?}",
+        summary.text()
+    );
+    assert_eq!(
+        app.st.lines.iter().filter(|l| l.is_hidden()).count(),
+        2,
+        "thinking 与工具行折进摘要，默认不渲染"
+    );
+    // 折得上也要展得开：`run_members` 靠「成员带 hidden / sticky」认段，所以回放行必须与实时行
+    // 一样是过程行 —— 否则这一段折进去就再也打不开（`/fold` 会说「没有可展开的内容」）。
+    assert_eq!(app.st.toggle_process_run(idxs[0]), Some(true));
+    assert_eq!(
+        app.st.lines.iter().filter(|l| l.is_hidden()).count(),
+        0,
+        "展开后成员重新可见"
+    );
+}
+
 /// 回放的助手正文先做围栏配平：孤儿开符会让余下正文整段变代码块背景。
 #[test]
 fn replayed_assistant_text_drops_orphan_fence() {
