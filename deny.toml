@@ -12,7 +12,11 @@ version = 2
 # `paste` 只有编译期宏（token 粘贴），没有运行时攻击面；它由 leptos 栈传递引入
 # （either_of / tachys / reactive_graph / reactive_stores / leptos_server），上游尚未迁到
 # `pastey`，advisory 自己也写「No safe upgrade is available」。等 leptos 换掉后删除本条。
-ignore = ["RUSTSEC-2024-0436"]
+# `zbus 5.19.0`（RUSTSEC-2026-0724，本地 DoS）：修法只有 zbus >= 6.9.0，而上游仍钉 zbus ^5
+# （tauri-plugin-notification / opener / single-instance 与 keyring 的 secret-service 那条链，
+# 稳定版没有能升的版本）。`scripts/dependency-security.sh` 的 `cargo audit --ignore` 有同一条，
+# 上游放行 zbus 6 后两处一起删（跟踪 issue #879）。
+ignore = ["RUSTSEC-2024-0436", "RUSTSEC-2026-0724"]
 
 [licenses]
 version = 2
