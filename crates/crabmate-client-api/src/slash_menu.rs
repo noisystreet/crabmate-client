@@ -176,6 +176,7 @@ pub fn builtin_insert(head: Head, surface: Surface) -> &'static str {
             Surface::Desktop | Surface::Repl => "/agent ",
         },
         Head::Export => "/export ",
+        Head::Mv => "/mv ",
     }
 }
 

@@ -19,8 +19,8 @@ use crate::tui_mode::worker_jobs::{
     job_config_reload, job_conv_branch, job_conversation_history, job_export_conversation,
     job_load_user_settings, job_refresh_sessions, job_refresh_status, job_refresh_usage,
     job_refresh_workspace_root, job_save_llm, job_save_mcp, job_save_prefs, job_save_store,
-    job_session_index, job_skills, job_workspace_dir, job_workspace_query, job_workspace_set,
-    job_write_permission, job_ws_projects, job_ws_switch_project,
+    job_session_index, job_skills, job_workspace_dir, job_workspace_mv, job_workspace_query,
+    job_workspace_set, job_write_permission, job_ws_projects, job_ws_switch_project,
 };
 
 /// 一条非回合 job 的**终局键**：它被打断时，UI 该平掉哪一个在途标记。
@@ -74,6 +74,44 @@ pub(crate) enum InterruptKey {
     Permission,
 }
 
+/// `/workspace` 查询与 `/mv`：两条一次性请求，共用一把中断键（都被「切工作区」作废）。
+///
+/// 单独成函数是为了 `dispatch` 的 nloc 留在 200 以内（它有门禁）——不是风格偏好。
+fn dispatch_workspace_once(
+    rt: &Runtime,
+    cancel: &JobCancel,
+    client: &ServeClient,
+    out: &LaneTx,
+    job: WorkerJob,
+) {
+    match job {
+        WorkerJob::WorkspaceQuery => run_cancellable(
+            rt,
+            cancel,
+            "查询工作区",
+            InterruptKey::WorkspaceQuery,
+            job_workspace_query(client, out),
+            out,
+        ),
+        WorkerJob::WorkspaceMv {
+            from,
+            to,
+            conversation_id,
+        } => {
+            let fut = job_workspace_mv(client, &from, &to, conversation_id.as_deref(), out);
+            run_cancellable(
+                rt,
+                cancel,
+                "重命名文件",
+                InterruptKey::WorkspaceQuery,
+                fut,
+                out,
+            )
+        }
+        _ => {}
+    }
+}
+
 /// 一个 job 的执行入口。
 pub(super) fn dispatch(
     rt: &Runtime,
@@ -83,6 +121,11 @@ pub(super) fn dispatch(
     job: WorkerJob,
 ) {
     match job {
+        // 工作区那两条一次性请求（`/workspace` 查询、`/mv`）的臂太长，单独成函数：
+        // 留在 `match` 里会把本函数顶过 nloc 200 的门禁。
+        job @ (WorkerJob::WorkspaceQuery | WorkerJob::WorkspaceMv { .. }) => {
+            dispatch_workspace_once(rt, cancel, client, out, job);
+        }
         WorkerJob::Turn(job) => run_turn_job(rt, client, *job, out),
         WorkerJob::RefreshSessions => run_cancellable(
             rt,
@@ -177,14 +220,6 @@ pub(super) fn dispatch(
             "切换项目",
             InterruptKey::WsSwitchProject,
             job_ws_switch_project(client, &name, out),
-            out,
-        ),
-        WorkerJob::WorkspaceQuery => run_cancellable(
-            rt,
-            cancel,
-            "查询工作区",
-            InterruptKey::WorkspaceQuery,
-            job_workspace_query(client, out),
             out,
         ),
         WorkerJob::WorkspaceSet(path) => run_cancellable(

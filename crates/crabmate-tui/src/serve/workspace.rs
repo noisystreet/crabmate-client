@@ -138,6 +138,38 @@ pub async fn write_workspace_file(
     }
 }
 
+/// 工作区内重命名 / 移动常规文件（`POST /workspace/file/move`，`overwrite = false`）。
+///
+/// `overwrite` 一律 `false`：TUI 里没有二次确认壳，静默覆盖别人的文件比「这次没成」更糟。
+/// 目标已存在时 serve 回 409，这里把它的 `error` 原文带出去（调用方原样印进 transcript）。
+///
+/// 路径常量取自 `crabmate_client_api::paths::WORKSPACE_FILE_MOVE`：Web 的右键重命名打的是
+/// 同一个端点 —— **两个消费者**，与 `/workspace/file*` 那些单消费者端点不同类。
+pub async fn move_workspace_file(
+    client: &ServeClient,
+    from: &str,
+    to: &str,
+    conversation_id: Option<&str>,
+) -> Result<(), TermError> {
+    let mut payload = json!({ "from": from, "to": to, "overwrite": false });
+    if let Some(cid) = conversation_id.map(str::trim).filter(|s| !s.is_empty()) {
+        payload["conversation_id"] = json!(cid);
+    }
+    match client.post_json(paths::WORKSPACE_FILE_MOVE, &payload).await {
+        Ok(_) => Ok(()),
+        Err(TermError::Http { status, body }) => {
+            let val: Value = serde_json::from_str(&body).unwrap_or(Value::Null);
+            let msg = val.get("error").and_then(Value::as_str).unwrap_or("");
+            Err(TermError::Message(if msg.trim().is_empty() {
+                format!("HTTP {status}")
+            } else {
+                msg.to_string()
+            }))
+        }
+        Err(e) => Err(e),
+    }
+}
+
 /// 切换工作区根（`POST /workspace`，body.path）。空串表示恢复 serve 默认。
 ///
 /// 返回 [`WorkspaceSetError`] 而不是 `TermError`：409 `WORKSPACE_ALREADY_SET`

@@ -368,6 +368,25 @@ pub(super) async fn job_workspace_query(client: &ServeClient, out: &LaneTx) {
     let _ = out.send(UiEvent::WorkspaceQuery(result));
 }
 
+/// `/mv <from> <to>`：工作区内重命名 / 移动常规文件（`POST /workspace/file/move`）。
+///
+/// `overwrite` 固定 `false`：TUI 里没有二次确认壳，静默覆盖别人的文件比「这次没成」更糟 ——
+/// 目标已存在时 serve 回 409，它的 `error` 原文由 `on_workspace_mv` 印出来。
+/// 带上 `conversation_id`：与 Web 右键重命名同口径，改动记进本会话的变更集。
+pub(super) async fn job_workspace_mv(
+    client: &ServeClient,
+    from: &str,
+    to: &str,
+    conversation_id: Option<&str>,
+    out: &LaneTx,
+) {
+    let result = match crate::serve::move_workspace_file(client, from, to, conversation_id).await {
+        Ok(()) => Ok(format!("已重命名：{from} → {to}")),
+        Err(e) => Err(e.to_string()),
+    };
+    let _ = out.send(UiEvent::WorkspaceMv(result));
+}
+
 /// `/workspace <路径>`：按路径设置 serve 工作区根（`POST /workspace`）。
 ///
 /// 与项目池那条（`POST /workspace/projects`）是同一个后端状态的两种入口：项目池只能选

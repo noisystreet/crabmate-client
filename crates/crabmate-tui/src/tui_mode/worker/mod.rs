@@ -224,6 +224,9 @@ pub(super) enum UiEvent {
     WsProjectSwitch(Result<String, String>),
     /// `/workspace`（空参）查询结果：serve 当前工作区根。
     WorkspaceQuery(Result<String, String>),
+    /// `/mv <from> <to>` 的回包：`Ok(一句话)` = 成了，`Err(serve 原文)` = 没成
+    /// （目标已存在是 409，原文直接印给用户，不做二次确认）。
+    WorkspaceMv(Result<String, String>),
     /// `/workspace <路径>` 设置结果：成功为生效路径（空串＝serve 默认根）。
     ///
     /// 失败带 `kind`（不是裸字符串）：409 `WORKSPACE_ALREADY_SET`（一实例一工作区）
@@ -355,6 +358,12 @@ pub(super) enum WorkerJob {
     WsSwitchProject(String),
     /// 查询当前工作区根（`GET /workspace`）：`/workspace` 空参。
     WorkspaceQuery,
+    /// 重命名 / 移动工作区内的常规文件（`POST /workspace/file/move`，`overwrite = false`）。
+    WorkspaceMv {
+        from: String,
+        to: String,
+        conversation_id: Option<String>,
+    },
     /// 按路径设置工作区根（`POST /workspace`，空串＝恢复 serve 默认）：`/workspace <路径>`。
     WorkspaceSet(String),
     /// 拉取 user-data 设置快照（prefs + llm-overrides）→ 持久层。

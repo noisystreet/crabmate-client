@@ -71,6 +71,7 @@ const TUI: &[Head] = &[
     Head::Config,
     Head::Agent,
     Head::Export,
+    Head::Mv,
     Head::Resume,
     Head::Older,
     Head::Fold,

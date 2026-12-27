@@ -60,6 +60,20 @@ fn workspace_set_outcome(result: Result<String, WorkspaceSetError>) -> WsSetOutc
     }
 }
 
+/// `/mv` 的参数解析：空白分隔的**两段**相对路径。少一段 / 多一段都返回 `None`（交给用法提示）。
+///
+/// 不猜「哪段是路径」：带空格的路径在 TUI 里没有引号语法，硬拆只会把 `/mv a b c` 变成
+/// 一次用户没要求的移动。
+fn parse_mv_args(arg: Option<&str>) -> Option<(String, String)> {
+    let mut parts = arg?.split_whitespace();
+    let from = parts.next()?;
+    let to = parts.next()?;
+    if parts.next().is_some() {
+        return None;
+    }
+    Some((from.to_string(), to.to_string()))
+}
+
 /// 查询结果的系统行：未设置根时 serve 回空路径（不能只打一个冒号）。
 fn workspace_query_line(result: &Result<String, String>) -> String {
     match result {
@@ -167,6 +181,51 @@ impl LaneApp<'_> {
     /// `GET /workspace` 结果：只报当前根（右栏标题与目录树由随后的根列表刷新负责）。
     pub(super) fn on_workspace_query(&mut self, result: Result<String, String>) {
         let line = workspace_query_line(&result);
+        self.st.push_line(LineKind::System, &line);
+    }
+
+    /// `/mv <from> <to>`：把工作区内的文件重命名 / 移动（`POST /workspace/file/move`）。
+    ///
+    /// 参数只有两段、不认带空格的路径：多半会敲成两段以上，那时给用法提示比猜哪段是路径好。
+    /// 请求带当前会话的 `conversation_id` —— 与 Web 右键重命名同口径，改动记进本会话变更集。
+    pub(super) fn mv_command(&mut self, arg: Option<String>) {
+        let Some((from, to)) = parse_mv_args(arg.as_deref()) else {
+            self.st.push_line(
+                LineKind::System,
+                "用法：/mv <from> <to>（工作区内的相对路径，不支持带空格的路径；目标已存在时不覆盖）",
+            );
+            return;
+        };
+        // 源 = 目标：一个字节都不会变，别白发请求（serve 那边是「文件已存在」那条路，
+        // 报出来的话还会让人以为是被别的文件挡住了）。
+        if from == to {
+            self.st.push_line(
+                LineKind::System,
+                &format!("源与目标相同：{from}（什么都没做）"),
+            );
+            return;
+        }
+        let conversation_id = self.st.conversation_id.clone();
+        let job = WorkerJob::WorkspaceMv {
+            from,
+            to,
+            conversation_id,
+        };
+        if self.job_tx.send(job).is_err() {
+            self.st
+                .push_line(LineKind::System, "重命名失败：worker 已退出");
+        }
+    }
+
+    /// `/mv` 的回包：成了一句「已重命名」，没成把 serve 的原文写出来。
+    ///
+    /// 409（目标已存在）走的就是这一支：TUI 不做二次确认，把 serve 的话原样摆给用户 ——
+    /// 「不自作主张覆盖」比「静默覆盖 + 一句已重命名」安全。
+    pub(super) fn on_workspace_mv(&mut self, result: Result<String, String>) {
+        let line = match result {
+            Ok(ok) => ok,
+            Err(e) => format!("重命名失败：{e}"),
+        };
         self.st.push_line(LineKind::System, &line);
     }
 
@@ -729,5 +788,120 @@ mod tests {
             Ok(WorkerJob::WorkspaceSet(payload)) => assert_eq!(payload, "/home/t/proj"),
             _ => panic!("应发出 WorkspaceSet"),
         }
+    }
+
+    /// `/mv` 只认两段参数：少 / 多都给用法提示（带空格的路径没法表达，不猜）。
+    #[test]
+    fn mv_args_need_exactly_two_segments() {
+        use super::parse_mv_args;
+        assert_eq!(
+            parse_mv_args(Some("a.rs b.rs")),
+            Some(("a.rs".to_string(), "b.rs".to_string()))
+        );
+        assert_eq!(
+            parse_mv_args(Some("  a.rs   b.rs  ")),
+            Some(("a.rs".to_string(), "b.rs".to_string())),
+            "两侧与中间的空白吃掉"
+        );
+        assert_eq!(parse_mv_args(Some("a.rs")), None, "只有一段：缺目标");
+        assert_eq!(parse_mv_args(Some("a b c")), None, "三段：不猜哪段是路径");
+        assert_eq!(parse_mv_args(None), None);
+        assert_eq!(parse_mv_args(Some("   ")), None);
+    }
+
+    /// `/mv a b` 发出去的是 `WorkspaceMv`，并且带上当前会话（改动要记进本会话的变更集）。
+    #[test]
+    fn mv_command_sends_the_job_with_the_conversation() {
+        use std::sync::mpsc;
+
+        use crate::tui_mode::test_support::{test_app, test_client, test_prefs};
+
+        let client = test_client();
+        let mut prefs = test_prefs();
+        let (job_tx, job_rx) = mpsc::channel();
+        let (ui_tx, ui_rx) = mpsc::channel();
+        let mut app = test_app(&client, &mut prefs, ui_rx, ui_tx, job_tx);
+        app.st.conversation_id = Some("c9".into());
+
+        app.mv_command(Some("src/a.rs src/b.rs".into()));
+
+        match job_rx.try_recv() {
+            Ok(WorkerJob::WorkspaceMv {
+                from,
+                to,
+                conversation_id,
+            }) => {
+                assert_eq!((from.as_str(), to.as_str()), ("src/a.rs", "src/b.rs"));
+                assert_eq!(conversation_id.as_deref(), Some("c9"));
+            }
+            _ => panic!("应当发 WorkspaceMv"),
+        }
+    }
+
+    /// 源与目标相同：一个字节都不会变，别白发请求（也别让它落进 serve 的「文件已存在」那条路）。
+    #[test]
+    fn mv_command_with_the_same_path_does_nothing() {
+        use std::sync::mpsc;
+
+        use crate::tui_mode::test_support::{test_app, test_client, test_prefs};
+
+        let client = test_client();
+        let mut prefs = test_prefs();
+        let (job_tx, job_rx) = mpsc::channel();
+        let (ui_tx, ui_rx) = mpsc::channel();
+        let mut app = test_app(&client, &mut prefs, ui_rx, ui_tx, job_tx);
+
+        app.mv_command(Some("src/a.rs src/a.rs".into()));
+
+        assert!(job_rx.try_recv().is_err(), "不该发请求");
+        let last = app.st.lines.last().expect("要说清为什么没动");
+        assert!(last.text().contains("源与目标相同"), "{}", last.text());
+    }
+
+    /// 参数不够时只给用法提示，不发请求。
+    #[test]
+    fn mv_command_without_two_paths_only_explains_itself() {
+        use std::sync::mpsc;
+
+        use crate::tui_mode::test_support::{test_app, test_client, test_prefs};
+
+        let client = test_client();
+        let mut prefs = test_prefs();
+        let (job_tx, job_rx) = mpsc::channel();
+        let (ui_tx, ui_rx) = mpsc::channel();
+        let mut app = test_app(&client, &mut prefs, ui_rx, ui_tx, job_tx);
+
+        app.mv_command(Some("only-one".into()));
+
+        assert!(job_rx.try_recv().is_err(), "不该发请求");
+        let last = app.st.lines.last().expect("要给用法提示");
+        assert!(last.text().contains("用法：/mv"), "{}", last.text());
+    }
+
+    /// `/mv` 回包：成了一句「已重命名」，失败（典型是 409 目标已存在）把 serve 的原文摆出来。
+    #[test]
+    fn mv_result_prints_the_serve_text_on_failure() {
+        use std::sync::mpsc;
+
+        use crate::tui_mode::test_support::{test_app, test_client, test_prefs};
+
+        let client = test_client();
+        let mut prefs = test_prefs();
+        let (job_tx, _job_rx) = mpsc::channel();
+        let (ui_tx, ui_rx) = mpsc::channel();
+        let mut app = test_app(&client, &mut prefs, ui_rx, ui_tx, job_tx);
+
+        app.on_workspace_mv(Err("目标已存在：b.rs（需 overwrite）".into()));
+        let last = app.st.lines.last().expect("失败要说一句");
+        assert!(last.text().starts_with("重命名失败："), "{}", last.text());
+        assert!(
+            last.text().contains("目标已存在"),
+            "serve 的原文要原样带出来：{}",
+            last.text()
+        );
+
+        app.on_workspace_mv(Ok("已重命名：a.rs → b.rs".into()));
+        let last = app.st.lines.last().expect("成也要说一句");
+        assert!(last.text().contains("已重命名"), "{}", last.text());
     }
 }

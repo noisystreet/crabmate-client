@@ -175,6 +175,11 @@ pub const ENTRIES: &[HelpEntry] = &[
         usage: "/export [json|markdown|both]",
         summary: "导出当前会话",
     },
+    HelpEntry {
+        head: Head::Mv,
+        usage: "/mv <from> <to>",
+        summary: "工作区内重命名 / 移动文件",
+    },
 ];
 
 /// 某一端可用的条目，按 [`ENTRIES`] 的顺序（即显示顺序）。
@@ -231,6 +236,7 @@ mod tests {
             Head::Config,
             Head::Agent,
             Head::Export,
+            Head::Mv,
         ];
         for head in all {
             assert!(
