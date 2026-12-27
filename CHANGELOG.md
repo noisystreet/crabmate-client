@@ -11,6 +11,8 @@ On release: move `[Unreleased]` entries into a new version section and tag (e.g.
 
 ## [Unreleased]
 
+- **Desktop `/help`: rows align in a monospace block, plus a shortcut-key group.**
+
 - **Contract pin moves to crates.io `crabmate` 0.11.0 (two new error codes).** (#870)
 
 - **TUI: `/detail` `o` opens a running tool row's file (arguments path, shared rule).** (#845)

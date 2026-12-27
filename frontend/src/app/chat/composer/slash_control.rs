@@ -5,6 +5,7 @@ use crabmate_client_api::slash_heads::{Head, head_of};
 use leptos::prelude::*;
 
 use crate::app::chat::handles::ComposerStreamShell;
+use crate::app::settings::shortcuts_block::shortcut_rows;
 use crate::chat_session_state::ChatSessionSignals;
 use crate::i18n::{self, Locale};
 
@@ -63,38 +64,63 @@ fn slash_head(trimmed: &str) -> Option<String> {
         .map(|h| h.to_ascii_lowercase())
 }
 
-/// `/help` 的正文。列全本端拦截集，否则「敲了有用但 help 没写」与「help 写了却没用」
-/// 一样难查（`/version` 曾漏在这里）。
-/// `/help` 正文：**命令集与 usage 来自共享条目表**（`crabmate_client_api::help`，按
-/// `Surface::Desktop` 过滤），摘要走本端 i18n（缺翻译时回落共享表里的中文）。
+/// `/help` 的正文。
+///
+/// 三件事与 TUI 共用同一口径（`tui_mode/help.rs` 的 `help_rows`）：**命令集与 usage** 来自
+/// 共享条目表（`crabmate_client_api::help`，按 `Surface::Desktop` 过滤）、**左列补齐**来自
+/// 共享的 `help::left_cell`（按显示宽度，不是字符数）、**分组标题**同一套措辞。
+/// 摘要走本端 i18n（缺翻译时回落共享表里的中文）。
 ///
 /// 为什么不再手写：旧版是一串按主题拼的长行，和 TUI 那份各自生长 —— 加一个命令要改两处，
 /// 漏了一处就变成「能敲但 help 不写」（`/version` 曾如此）。现在两端只共用一份命令集。
+///
+/// 正文放在**等宽围栏**里：transcript 的 markdown 正文是 `white-space: normal`
+/// （`layout-chat.css` 的 `.msg-md-prose`），直接排空格会被浏览器折叠成单个空格 ——
+/// 列对齐就只在源码里成立，屏幕上是一串「`/workspace [<路径>|off] 显示或切换工作区`」。
 fn help_text(loc: Locale) -> String {
-    /// 左列宽度（与 TUI 同一套对齐口径）。
-    const HELP_COL: usize = 34;
-    let mut out = String::from("常用控制命令（不经模型）：");
-    for e in crabmate_client_api::help::entries(crabmate_client_api::slash_caps::Surface::Desktop) {
-        out.push_str(&format!(
-            "\n{:<HELP_COL$}{}",
-            e.usage,
-            desktop_summary(e.head, loc)
-        ));
+    let mut rows: Vec<String> = vec![i18n::composer_help_group_commands(loc).to_string()];
+    for e in crabmate_client_api::help::entries(Surface::Desktop) {
+        rows.push(help_row(e.usage, desktop_summary(e.head, loc)));
     }
     // Web 独占命令：菜单与这里都从 `WebOnly::ALL` 派生，不再手抄第四遍。
     for w in WebOnly::ALL {
-        let summary = match w {
-            WebOnly::ApiBase => i18n::composer_slash_builtin_api_base(loc),
-            WebOnly::Clear => i18n::composer_slash_builtin_clear(loc),
-            WebOnly::ApiKey => i18n::composer_slash_builtin_api_key(loc),
-        };
-        out.push_str(&format!(
-            "\n{:<HELP_COL$}{summary}",
-            format!("/{}", w.as_str())
+        rows.push(help_row(
+            &format!("/{}", w.as_str()),
+            web_only_summary(*w, loc),
         ));
     }
-    out.push_str("\n\n/model set <id> 存本机；/clear 只清本屏，服务端历史仍在");
+    // 快捷键组：与 TUI 的 `快捷键 / keys` 同一个分组；条目取自设置页那一行说明
+    // （`shortcuts_block::shortcut_rows`）—— 只列已接线的动作，键位由共享键位表渲染。
+    rows.push(i18n::composer_help_group_keys(loc).to_string());
+    for (keys, action) in shortcut_rows(loc) {
+        rows.push(help_row(&keys, action));
+    }
+
+    let mut out = String::from("```\n");
+    out.push_str(&rows.join("\n"));
+    out.push_str("\n```\n\n");
+    out.push_str("/model set <id> 存本机；/clear 只清本屏，服务端历史仍在");
     out
+}
+
+/// 左列宽度（与 TUI 的 `help::USAGE_COL` 同一口径，数值取共享层的 `help::LEFT_COL`）。
+const HELP_COL: usize = crabmate_client_api::help::LEFT_COL;
+
+/// `/help` 的一行 = 共享左列 + 右列摘要。左列由 `help::left_cell` 按**显示宽度**补齐
+/// （`{:<HELP_COL$}` 按字符数补，含汉字的 usage 会把右列顶歪 —— TUI 曾栽在这里）。
+fn help_row(left: &str, right: &str) -> String {
+    let mut line = crabmate_client_api::help::left_cell(left, HELP_COL);
+    line.push_str(right);
+    line
+}
+
+/// Web 独占命令的摘要（共享 `Head` 之外的那三条）。
+fn web_only_summary(w: WebOnly, loc: Locale) -> &'static str {
+    match w {
+        WebOnly::ApiBase => i18n::composer_slash_builtin_api_base(loc),
+        WebOnly::Clear => i18n::composer_slash_builtin_clear(loc),
+        WebOnly::ApiKey => i18n::composer_slash_builtin_api_key(loc),
+    }
 }
 
 /// 共享 head 的摘要：优先本端 i18n，缺翻译回落共享表的中文（不是空白）。
@@ -321,5 +347,81 @@ mod tests {
         ] {
             assert!(help_text(Locale::ZhHans).contains(name), "help 漏了 {name}");
         }
+    }
+
+    /// 正文必须整块落在等宽围栏里：markdown 正文是 `white-space: normal`，围栏外的空格
+    /// 会被折叠 —— 列对齐就只剩源码里成立。
+    #[test]
+    fn help_text_is_wrapped_in_a_code_fence() {
+        let text = help_text(Locale::ZhHans);
+        let body = text
+            .strip_prefix("```\n")
+            .and_then(|r| r.split_once("\n```\n"))
+            .expect("正文要有一对包住全部行的等宽围栏");
+        assert!(body.0.contains("命令 / commands"), "命令组标题在围栏内");
+        assert!(body.0.contains("快捷键 / keys"), "快捷键组标题在围栏内");
+    }
+
+    /// 每行的右列都从同一个显示列起（`2 + HELP_COL`）—— 含汉字的 usage 也一视同仁。
+    ///
+    /// 回归要点：旧写法 `{:<HELP_COL$}` 按**字符数**补齐，`/workspace [<路径>|off]` 的汉字
+    /// 占两格，那几行的右列被顶右，整表参差。
+    #[test]
+    fn help_rows_start_their_right_column_on_one_display_column() {
+        use crabmate_client_api::help::display_width;
+        for e in crabmate_client_api::help::entries(Surface::Desktop) {
+            let summary = desktop_summary(e.head, Locale::ZhHans);
+            let row = help_row(e.usage, summary);
+            assert!(row.ends_with(summary), "{} 的摘要没落在行尾", e.usage);
+            assert_eq!(
+                display_width(&row) - display_width(summary),
+                2 + HELP_COL,
+                "{} 的右列起点漂了：{row:?}",
+                e.usage
+            );
+        }
+    }
+
+    /// Desktop 的摘要是**本端 i18n**，共享表那条「摘要 ≤ 44 显示列」的门禁量不到它 ——
+    /// 这里补同口径的一条：译文（英文更容易）撑得太宽会把右列顶到屏幕外。
+    #[test]
+    fn desktop_summaries_stay_short_enough_to_scan() {
+        use crabmate_client_api::help::display_width;
+        // 一次列全（逐个 assert 只会报第一条，改一条再跑一轮）：这门的价值是「改措辞时
+        // 当场看见哪一条撑破了」，不是「早就红过」。
+        let mut too_wide: Vec<String> = Vec::new();
+        for loc in [Locale::ZhHans, Locale::En] {
+            for e in crabmate_client_api::help::entries(Surface::Desktop) {
+                if display_width(e.usage) > HELP_COL {
+                    too_wide.push(format!(
+                        "{loc:?} {} 的 usage 超出左列 {HELP_COL} 列",
+                        e.usage
+                    ));
+                }
+                let s = desktop_summary(e.head, loc);
+                if display_width(s) > 44 {
+                    too_wide.push(format!(
+                        "{loc:?} {}（{} 列）：{s}",
+                        e.usage,
+                        display_width(s)
+                    ));
+                }
+            }
+            for w in WebOnly::ALL {
+                let s = web_only_summary(*w, loc);
+                if display_width(s) > 44 {
+                    too_wide.push(format!(
+                        "{loc:?} /{}（{} 列）：{s}",
+                        w.as_str(),
+                        display_width(s)
+                    ));
+                }
+            }
+        }
+        assert!(
+            too_wide.is_empty(),
+            "这些摘要太宽（右列被顶出屏幕；TUI 同一口径的界是 44 显示列）：\n{}",
+            too_wide.join("\n")
+        );
     }
 }

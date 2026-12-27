@@ -16,15 +16,15 @@ use ratatui::layout::Rect;
 use ratatui::style::{Modifier, Style};
 use ratatui::text::{Line, Span};
 use ratatui::widgets::{Block, Borders, Clear, Paragraph};
-use unicode_width::UnicodeWidthStr;
 
 use super::LaneApp;
 use super::hotkeys::{self, HotkeyGroup};
 use super::state::UiState;
 use super::text::{ITEM_SEP, wrap_display, wrap_items};
 
-/// 左列宽度：最长 usage 是 `/copy [assistant|user|path|code]`（32 列）。
-pub(super) const USAGE_COL: usize = 34;
+/// 左列宽度：最长 usage 是 `/copy [assistant|user|path|code]`（32 列）。数值取共享层的
+/// `help::LEFT_COL` —— Desktop 的 `/help` 用同一个数，各写一份就会一边改一边不改。
+pub(super) const USAGE_COL: usize = api_help::LEFT_COL;
 
 /// 右列起点（= 左列渲染宽：2 空格前缀 + `USAGE_COL`）。折行的续行缩进到这里，
 /// 与右列首行对齐 —— 续行从行首顶格开始就分不清它属于哪一条。
@@ -63,11 +63,11 @@ const AREA_LINES: &[(&str, &str)] = &[
 
 /// 左列的渲染文本：前置 2 空格 + 按**显示宽度**补到 `USAGE_COL` 列。
 ///
-/// 不能用 `format!("{left:<USAGE_COL$}")` —— 那个按**字符数**补，而汉字占两格，于是
-/// `/workspace [<路径>|off]` 这类含中文的 usage 会把右列顶歪，扫读时对不齐。
+/// 补齐规则在共享层（`crabmate_client_api::help::left_cell`）—— Desktop 的 `/help` 正文用的是
+/// 同一个函数。各写一份就会一边按字符数补、一边按显示宽度补，而 `format!("{left:<col$}")`
+/// 按字符数补，汉字占两格，`/workspace [<路径>|off]` 这类含中文的 usage 会把右列顶歪。
 fn left_cell(left: &str) -> String {
-    let pad = USAGE_COL.saturating_sub(UnicodeWidthStr::width(left));
-    format!("  {left}{}", " ".repeat(pad))
+    api_help::left_cell(left, USAGE_COL)
 }
 
 /// 浮层的非正文行数：**只有上下边框** —— 标题画在边框上、没有独立页脚行。
