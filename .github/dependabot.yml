@@ -16,7 +16,7 @@ updates:
       - /frontend
     schedule:
       interval: weekly
-      day: monday
+      day: saturday
       time: "02:20"
       timezone: Asia/Shanghai
     open-pull-requests-limit: 5
@@ -51,7 +51,7 @@ updates:
     directory: /e2e
     schedule:
       interval: weekly
-      day: monday
+      day: saturday
       time: "02:20"
       timezone: Asia/Shanghai
     open-pull-requests-limit: 5
@@ -69,7 +69,7 @@ updates:
     directory: /frontend
     schedule:
       interval: weekly
-      day: monday
+      day: saturday
       time: "02:20"
       timezone: Asia/Shanghai
     open-pull-requests-limit: 5
@@ -89,7 +89,7 @@ updates:
     directory: /
     schedule:
       interval: weekly
-      day: monday
+      day: saturday
       time: "02:20"
       timezone: Asia/Shanghai
     open-pull-requests-limit: 5
