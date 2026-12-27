@@ -41,8 +41,8 @@ jobs:
         uses: actions/checkout@v7
         with:
           repository: noisystreet/CrabMate
-          # serve = 与契约 pin 同源的发布提交：crates.io crabmate 0.10.0 == Server v0.10.0（f486b05）
-          ref: f486b05d35298ceafa01ebdfe7f7daddde715307
+          # serve = 与契约 pin 同源的发布提交：crates.io crabmate 0.11.0 == Server v0.11.0（1f5e13ba）
+          ref: 1f5e13ba95d1716bd2f0acd16116bbe41b74438e
           path: crabmate-server
 
       - name: Install system deps (OpenSSL / libssh2)
