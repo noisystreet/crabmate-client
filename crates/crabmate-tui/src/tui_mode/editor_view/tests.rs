@@ -609,6 +609,39 @@ fn o_on_the_detail_overlay_opens_that_rows_file() {
     });
 }
 
+/// 工具**还在跑**时 `o` 就能开：路径来自 `TOOL_CALL_START` 的参数侧（`args_path`，issue #845），
+/// 不必等 `TOOL_CALL_RESULT` 的 `primary_path`。
+#[test]
+fn a_running_tool_rows_file_opens_from_the_start_frame() {
+    use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
+
+    use crate::tui_mode::state::DetailOverlay;
+    use crate::tui_mode::worker::UiEvent;
+
+    // 同上：char 字面量写成常量，免得 lizard 把跨度算歪。
+    const OPEN_KEY: KeyCode = KeyCode::Char('o');
+
+    app(|a| {
+        a.on_msg(UiEvent::ToolStart {
+            tool_call_id: "tc-1".to_string(),
+            name: "modify_file".to_string(),
+            note: Some("改 src/a.rs".to_string()),
+            path: Some("src/a.rs".to_string()),
+        });
+        let row = a.st.lines.len() - 1;
+        a.st.detail = Some(DetailOverlay {
+            uid: a.st.lines[row].uid(),
+            title: "改 src/a.rs".to_string(),
+            scroll: 0,
+        });
+
+        a.on_detail_key(&KeyEvent::new(OPEN_KEY, KeyModifiers::NONE));
+
+        assert!(a.st.editor.open, "起点带路径就该能开，不必等结果那帧");
+        assert_eq!(a.st.editor.rel.as_deref(), Some("src/a.rs"));
+    });
+}
+
 /// 那一行没有路径：不开视图，写一句为什么 —— 别让按下去像没响应。
 #[test]
 fn o_without_a_path_only_explains_itself() {

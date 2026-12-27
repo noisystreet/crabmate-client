@@ -51,11 +51,14 @@ pub trait StreamSink {
     /// 全屏 TUI 用它渲染"工具行摘要"的开始态。
     ///
     /// `note` = 事件自带的 `summary` / `argsPreview`（「要执行什么」）。
+    /// `path` = 这次调用**参数**指向的文件（共享层 `args_path`，issue #845）—— 起点
+    /// 就带着，所以工具还在跑时 `/detail` 的 `o` 已经能开文件，不必等结果那帧。
     fn on_tool_start(
         &mut self,
         _tool_call_id: &str,
         _name: &str,
         _note: Option<&str>,
+        _path: Option<&str>,
     ) -> Result<(), TermError> {
         Ok(())
     }

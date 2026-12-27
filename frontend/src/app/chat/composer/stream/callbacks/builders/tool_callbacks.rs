@@ -19,7 +19,7 @@ use crate::timeline_scan::timeline_state_tool;
 use crabmate_client_api::tool_card_input::tool_card_input_running;
 use crabmate_client_api::tool_display::{ToolDisplayInput, tool_display_line};
 use crabmate_tool_card::{
-    ToolCardLocale, compact_one_line, tool_card_compact_text, tool_card_text,
+    ToolCardLocale, args_path, compact_one_line, tool_card_compact_text, tool_card_text,
 };
 
 use super::super::super::context::ChatStreamCallbackCtx;
@@ -334,6 +334,9 @@ pub(in super::super) fn make_on_tool_result(
 
 /// 「打开此文件」：SSE 期从结构化 arguments 提取工作区相对路径，记入运行时 overlay
 /// （tool_call_id → path）；重载/水合后无路径 → 不渲染按钮（不做假按钮）。
+///
+/// 路径规则在共享层 `crabmate_tool_card::args_path`（issue #845）：TUI 工具行的
+/// `/detail` 浮层按 `o` 读同一份，两端不会各推一套。
 fn capture_write_tool_file_path(
     stream_ctx: &ChatStreamCallbackCtx,
     tcid: Option<&str>,
@@ -344,7 +347,7 @@ fn capture_write_tool_file_path(
     let Some(tcid) = tcid else {
         return;
     };
-    let Some(path) = write_tool_file_path(name, preview, full) else {
+    let Some(path) = args_path(name, preview, full) else {
         return;
     };
     stream_ctx.chat.tool_file_paths.update(|m| {

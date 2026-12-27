@@ -762,9 +762,13 @@ impl LaneApp<'_> {
                 tool_call_id,
                 name,
                 note,
+                path,
             } => {
                 self.st.turn_usage_diag.mark_model_output();
-                self.st.tool_start(&tool_call_id, &name, note.as_deref());
+                let row = self.st.tool_start(&tool_call_id, &name, note.as_deref());
+                // 起点就记下**参数侧**的文件（#845）：工具还在跑时 `/detail` 的 `o` 已经能开。
+                // 结果那帧**若带** `primary_path`，下方会覆写它（`None` 是 no-op —— 不会把这条抹掉）。
+                self.st.remember_tool_path(row, path.as_deref());
             }
             UiEvent::ToolEnd {
                 tool_call_id,
