@@ -459,3 +459,77 @@ fn a_parked_unbound_session_binds_the_row_kept_for_it() {
         _ => panic!("应当发 BindServer，而不是另插一行（EnsureListed）"),
     }
 }
+
+/// 用户把「留住的那条未绑定会话」那一行从侧栏删了：记账与槽里那份内存要一起作废 ——
+/// 否则 `unbound_row` 留着会永久挡住 `/conv new`（它只有一个槽），而那一行已经不存在了。
+#[test]
+fn deleting_the_kept_unbound_row_clears_the_record() {
+    use std::sync::mpsc;
+
+    use crate::tui_mode::test_support::{test_app, test_client, test_prefs};
+
+    let client = test_client();
+    let mut prefs = test_prefs();
+    let (job_tx, _job_rx) = mpsc::channel();
+    let (ui_tx, ui_rx) = mpsc::channel();
+    let mut app = test_app(&client, &mut prefs, ui_rx, ui_tx, job_tx);
+    // 槽里那条未绑定会话（键 `None`）+ 左栏留住的行。
+    app.st.conversation_id = None;
+    app.st.running = true;
+    app.st.push_line(LineKind::User, "还没绑定的一轮");
+    app.park_current_session();
+    app.st.conversation_id = Some("cA".into());
+    app.index.unbound_row = Some("s_new".into());
+
+    app.on_session_index(
+        Ok(SessionIndexApplied {
+            local_id: "s_new".into(),
+            reused_blank: false,
+            created_blank_id: None,
+        }),
+        SessionIndexOp::Delete {
+            local_id: "s_new".into(),
+            next_active: None,
+            server_conversation_id: None,
+        },
+    );
+
+    assert!(
+        app.index.unbound_row.is_none(),
+        "行都没了，记账必须一起丢（否则 `/conv new` 永远被挡）"
+    );
+    assert!(
+        !app.parked.keys().any(Option::is_none),
+        "槽里那份也没有入口能点回去：一起丢掉"
+    );
+}
+
+/// 删的是别的行：留住的那条不动。
+#[test]
+fn deleting_another_row_keeps_the_unbound_record() {
+    use std::sync::mpsc;
+
+    use crate::tui_mode::test_support::{test_app, test_client, test_prefs};
+
+    let client = test_client();
+    let mut prefs = test_prefs();
+    let (job_tx, _job_rx) = mpsc::channel();
+    let (ui_tx, ui_rx) = mpsc::channel();
+    let mut app = test_app(&client, &mut prefs, ui_rx, ui_tx, job_tx);
+    app.index.unbound_row = Some("s_new".into());
+
+    app.on_session_index(
+        Ok(SessionIndexApplied {
+            local_id: "sA".into(),
+            reused_blank: false,
+            created_blank_id: None,
+        }),
+        SessionIndexOp::Delete {
+            local_id: "sA".into(),
+            next_active: None,
+            server_conversation_id: None,
+        },
+    );
+
+    assert_eq!(app.index.unbound_row.as_deref(), Some("s_new"));
+}

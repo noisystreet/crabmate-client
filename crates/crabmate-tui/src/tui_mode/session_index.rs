@@ -536,13 +536,31 @@ impl LaneApp<'_> {
             SessionIndexOp::FlushExit { .. } => {}
             // 删除：左栏刷新后那行自然消失，不必额外打一行（发起时已提示「正在删除…」）。
             // 例外是「删空」：服务端会补一条默认空白行，得认领它，否则没有人去绑定它。
-            SessionIndexOp::Delete { .. } => self.adopt_after_delete(&applied),
+            SessionIndexOp::Delete { local_id, .. } => {
+                self.forget_deleted_unbound_row(&local_id);
+                self.adopt_after_delete(&applied);
+            }
         }
         self.refresh_sessions();
     }
 
+    /// 左栏删掉的那一行正是「留住的那条未绑定会话」：记账与槽里那份内存一起作废。
+    ///
+    /// 不清就会卡住 `/conv new`（`unbound_row` 只有一个槽，看 [`UiIndexState::unbound_row`]），
+    /// 而那一行已经不存在了。槽里那份也没有入口能再点回去，留着只是占内存。
+    fn forget_deleted_unbound_row(&mut self, deleted_row: &str) {
+        if self.index.unbound_row.as_deref() != Some(deleted_row) {
+            return;
+        }
+        self.index.unbound_row = None;
+        self.parked.retain(|key, _| key.is_some());
+    }
+
     /// 切走当前会话：离开的是 `/conv new` 建的空行就回收（对齐 Web
     /// `reclaim_disposable_blank_session`），并把服务端 active 指向目标会话行。
+    ///
+    /// **例外**：那条未绑定会话「有东西可回去」时**不**回收 —— 见
+    /// [`Self::unbound_session_worth_keeping`] 与 [`UiIndexState::unbound_row`]。
     ///
     /// `next_active` 是要切过去那一行的本地行 id：它既是 active 的新落点，也决定被删行能
     /// 不能删——找不到落点就不删，免得服务端 active 指向已删除的行（改 active 与删行是两
