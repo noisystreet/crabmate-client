@@ -368,7 +368,8 @@ impl LaneApp<'_> {
         // `st.conversation_id` 已是空白，回放失败时就不知道该退回哪里（早先正是在
         // `replay_into` 里读它，于是切换路径上 prev 永远是 `None`，失败只能退到新会话）。
         let prev = self.st.conversation_id.clone();
-        // 切走前回收「/conv new 建的空行」并把服务端 active 指过去（对齐 Web reclaim）。
+        // 切走前回收「/conv new 建的空行」并把服务端 active 指过去（对齐 Web reclaim）
+        // —— 例外：那条未绑定会话还有东西可回去时只留行 + 改 active（issue #845）。
         let next_row = self.row_id_for_conversation(&resume);
         self.leave_current_for_switch(next_row);
         // 权限意图属于**上一个**会话：切走即清（同 Desktop 的 owner 规则）。留着它等于把
