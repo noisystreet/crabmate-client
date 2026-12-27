@@ -27,6 +27,11 @@ pub const WORKSPACE_CLONE_STREAM: &str = "/workspace/clone/stream";
 /// 一律 HTTP 200：可用性看响应里的 `state`（`ok` / `not_a_repo` / `git_unavailable` / `failed`），
 /// 不是错误码。`refresh=true` 只跳过服务端 2s 缓存读（仍回写缓存），GET 语义不变。
 pub const WORKSPACE_GIT: &str = "/workspace/git";
+/// 工作区内重命名 / 移动常规文件（frontend / tui）。
+///
+/// 与模块头注释里「只留端内」的 `/workspace/file*` **不同类**：那条规矩管的是单消费者，
+/// 而这里有**两个**（Web 的右键重命名 + TUI 的 `/mv`）—— 字面量写两遍，改路径时必有一端漏。
+pub const WORKSPACE_FILE_MOVE: &str = "/workspace/file/move";
 
 /// `GET /workspace/git` 的路径；`refresh=true` 供「手动刷新」手势（读穿透服务端缓存）。
 #[must_use]
@@ -163,6 +168,9 @@ mod tests {
         // 写入口与只读投影是两个端点：拼错就变成 GET 该路径，404 会被当成「老 serve」。
         assert_eq!(CONVERSATION_STATE, "/conversation/state");
         assert_ne!(CONVERSATION_STATE, super::PERMISSION);
+        // 重命名是两个消费者共用的端点（Web 右键 + TUI `/mv`）：拼成 `/workspace/file/mv` 之类
+        // 只会得到 404，而两端会同时错。
+        assert_eq!(super::WORKSPACE_FILE_MOVE, "/workspace/file/move");
     }
 
     #[test]

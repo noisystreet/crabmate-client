@@ -1,5 +1,6 @@
 //! `GET /workspace/dir/archive` 与 `POST /workspace/file/move`（工作区目录 zip / 文件重命名）。
 
+use crabmate_client_api::paths::WORKSPACE_FILE_MOVE;
 use serde::Serialize;
 use wasm_bindgen::JsCast;
 use wasm_bindgen_futures::JsFuture;
@@ -83,8 +84,9 @@ pub async fn post_workspace_file_move(
     let _ = h.set("Content-Type", "application/json");
     init.set_headers(&h);
     init.set_body(&wasm_bindgen::JsValue::from_str(&body));
+    // 路径来自共享层：TUI 的 `/mv` 打的是同一个端点，字面量写两遍必有一端漏改。
     let req =
-        Request::new_with_str_and_init(&api_url("/workspace/file/move"), &init).map_err(|e| {
+        Request::new_with_str_and_init(&api_url(WORKSPACE_FILE_MOVE), &init).map_err(|e| {
             PostWorkspaceFileMoveError {
                 status: 0,
                 message: format!("request: {:?}", e),
