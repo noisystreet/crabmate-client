@@ -11,6 +11,8 @@ On release: move `[Unreleased]` entries into a new version section and tag (e.g.
 
 ## [Unreleased]
 
+- **`cargo audit`: ignore RUSTSEC-2026-0724 (zbus 5, pinned by the tauri plugins).** (#879)
+
 - **Desktop `/help`: English placeholder usage; no code fence when markdown is off.**
 
 - **Desktop `/help`: rows align in a monospace block, plus a shortcut-key group.**

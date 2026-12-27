@@ -32,7 +32,13 @@ for rel in "${CARGO_DIRS[@]}"; do
   echo "[dependency-security] $rel"
   (
     cd "$ROOT/$rel"
-    cargo audit
+    # RUSTSEC-2026-0724：zbus 5.19.0（本地 DoS，CVSS 5.5）。修法只有 zbus >= 6.9.0，而上游还都钉
+    # zbus ^5 —— tauri-plugin-notification 2.8.1 / tauri-plugin-opener 2.7.3 /
+    # tauri-plugin-single-instance 2.5.5，以及 keyring 4.2.0 → zbus-secret-service-keyring-store
+    # 1.0.1 → secret-service 5.2.0。稳定版没有能升的（tauri-plugin-* 只有 3.0.0-alpha），
+    # 所以先忽略；上游放行 zbus 6 后升到 >= 6.9.0 并删掉这条（跟踪 issue #879）。
+    # 同一条策略在仓库根 deny.toml 的 [advisories] ignore 里也写着，两处一起删。
+    cargo audit --ignore RUSTSEC-2026-0724
     # 不含 advisories：避免与 cargo audit 重复；策略见仓库根 deny.toml。
     cargo deny check licenses bans sources
   )
