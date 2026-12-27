@@ -127,7 +127,13 @@ fn budget_evicts_the_oldest_rows_first() {
 fn eviction_follows_row_order_not_uid_order() {
     let mut st = UiState::new();
     let recent = tool_line_with_detail(&mut st, &"y".repeat(1000));
-    st.prepend_replayed(vec![(LineKind::User, "老问题".to_string(), None, None)]);
+    st.prepend_replayed(vec![(
+        LineKind::User,
+        "老问题".to_string(),
+        None,
+        None,
+        None,
+    )]);
     st.push_line(LineKind::Tool, "✓ old");
     let older = st.lines[0].uid();
     assert!(older > recent, "前插进来的更早的行拿到的是更大的 uid");
@@ -157,7 +163,13 @@ fn prepend_leaves_uid_keyed_details_and_the_overlay_alone() {
     let uid = tool_line_with_detail(&mut st, "out");
     st.detail = Some(overlay(uid, 3));
 
-    st.prepend_replayed(vec![(LineKind::User, "老问题".to_string(), None, None)]);
+    st.prepend_replayed(vec![(
+        LineKind::User,
+        "老问题".to_string(),
+        None,
+        None,
+        None,
+    )]);
 
     assert!(st.tool_details.contains_key(&uid), "侧表键是 uid，不该变");
     assert_eq!(st.lines[1].uid(), uid, "那一行还在，只是行号变了");

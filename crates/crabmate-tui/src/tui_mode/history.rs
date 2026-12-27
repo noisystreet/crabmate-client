@@ -17,7 +17,7 @@ use crabmate_client_api::{ConversationMessagesResponse, ReplayRow};
 use crabmate_tool_card::{ToolCardInput, flatten_tool_note, parse_tool_envelope};
 use unicode_width::UnicodeWidthChar;
 
-use super::state::{HistoryPage, HistoryRequest, LineKind};
+use super::state::{HistoryPage, HistoryRequest, LineKind, ReplayLine};
 use super::tool_summary::tool_end_text;
 use super::{LaneApp, WorkerJob};
 use crate::tool_row::{row_detail, row_signal, row_signal_from_output, tool_card_input_running};
@@ -333,14 +333,14 @@ fn apply_page(
         );
         return;
     }
-    for (kind, text, tool_ok, detail) in rows {
+    for (kind, text, tool_ok, detail, path) in rows {
         // `tool_ok` 来自信封的 `ok`：它决定正文颜色（成功绿 / 失败红），不回传就只剩
         // 文案里的 `✓/✗`，与现场的颜色对不上。纯文本结果没有信号，仍是 `None`。
         // 历史行一律记为「已结束」（`push_replayed_line` 内部就是这么落的），
         // 所以不会被画成「进行中」。
         // `detail` 是 #733 的：回放行也带 `/detail` 的正文（与实时路径同一份生成器）。
         app.st
-            .push_replayed_line(kind, &text, tool_ok, detail.as_deref());
+            .push_replayed_line(kind, &text, tool_ok, detail.as_deref(), path.as_deref());
     }
     // 回放历史也默认折叠（issue #369）：「回合结束 **与历史回放**」是同一条契约，`/older` 前插
     // 那一侧（`state_history::prepend_replayed`）早就在调，这里曾漏 —— 打开一个聊过多轮的会话
@@ -441,26 +441,29 @@ pub(super) fn replay_startup_conversation(app: &mut LaneApp<'_>) {
 /// （模型写到一半的 ``` / 服务端展示合并留下的残片）会让 TUI 把余下正文全部涂成代码块
 /// （`md::assistant_styled_text` 的 `in_fence` 进去就不出来）。流式期间不能这么做 ——
 /// 那时停在未闭合围栏是正常状态，提前「修正」会让代码块在闭合瞬间跳变。
-fn rows_to_lines(
-    resp: &ConversationMessagesResponse,
-) -> Vec<(LineKind, String, Option<bool>, Option<String>)> {
+fn rows_to_lines(resp: &ConversationMessagesResponse) -> Vec<ReplayLine> {
     resp.replay_rows()
         .into_iter()
         .map(|row| match row {
-            ReplayRow::User(t) => (LineKind::User, t, None, None),
-            ReplayRow::Thinking(t) => (LineKind::Thinking, t, None, None),
-            ReplayRow::Assistant(t) => {
-                (LineKind::Assistant, balance_unclosed_fence(&t), None, None)
-            }
+            ReplayRow::User(t) => (LineKind::User, t, None, None, None),
+            ReplayRow::Thinking(t) => (LineKind::Thinking, t, None, None, None),
+            ReplayRow::Assistant(t) => (
+                LineKind::Assistant,
+                balance_unclosed_fence(&t),
+                None,
+                None,
+                None,
+            ),
             ReplayRow::Tool { name, body } => {
-                let (text, ok, detail) = tool_history_row(&name, &body);
-                (LineKind::Tool, text, ok, detail)
+                let (text, ok, detail, path) = tool_history_row(&name, &body);
+                (LineKind::Tool, text, ok, detail, path)
             }
             // 技能行与实时路径共用 `skill_line` 的文案：同一条注入不能在现场和回放里
             // 说两种话。
             ReplayRow::SkillInject(info) => (
                 LineKind::Skill,
                 super::skill_line::skill_line_text(&info),
+                None,
                 None,
                 None,
             ),
@@ -477,7 +480,10 @@ fn rows_to_lines(
 ///
 /// 详情自 #733 起走共享出口（与 Desktop 同一份）：回放的 `/detail` 因此也能用，
 /// 不再是「只有本进程跑过的工具带详情」。
-fn tool_history_row(name: &str, body: &str) -> (String, Option<bool>, Option<String>) {
+fn tool_history_row(
+    name: &str,
+    body: &str,
+) -> (String, Option<bool>, Option<String>, Option<String>) {
     if let Some(input) = parse_tool_envelope(body, Some(name)) {
         // 与实时路径同源（#731）：有 summary 时一行文案走工具卡的 compact 生成器
         // （取旁侧信号，名字已由标签承担）；没有 summary / 生成不出内容时保持原来的
@@ -496,6 +502,8 @@ fn tool_history_row(name: &str, body: &str) -> (String, Option<bool>, Option<Str
             tool_end_text(&input.name, input.ok, note.as_deref()),
             input.ok,
             detail,
+            // 这一行指哪个文件（issue #845 项 4）：与实时路径同一个共享规则。
+            crabmate_tool_card::primary_path(&input),
         );
     }
     // 纯文本结果（老 serve，没有信封）：只能从正文推。仍先问共享生成器从输出正文推导的
@@ -506,7 +514,12 @@ fn tool_history_row(name: &str, body: &str) -> (String, Option<bool>, Option<Str
     let note = note_signal(&plain)
         .map(|s| head_excerpt(&s))
         .or_else(|| tool_note(name, None, body));
-    (tool_end_text(name, None, note.as_deref()), None, None)
+    (
+        tool_end_text(name, None, note.as_deref()),
+        None,
+        None,
+        crabmate_tool_card::primary_path(&plain),
+    )
 }
 
 /// 回放的工具行**旁侧信号**（未截断）：`summary` 非空时走共享 `row_signal`（与实时路径

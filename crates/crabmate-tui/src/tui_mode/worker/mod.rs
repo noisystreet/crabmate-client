@@ -91,6 +91,8 @@ pub(super) enum UiEvent {
         /// 与 `note` 分开走：`note` 是工具行**画出来**的那一行摘要，`detail` 只进侧表
         /// （`UiState::tool_details`），不参与渲染，所以它变长不会让任何一帧的排版变重。
         detail: Option<String>,
+        /// 这一行工具卡指向的文件（`primary_path`；issue #845 项 4）。
+        path: Option<String>,
     },
     Approval {
         prompt: ApprovalPrompt,
