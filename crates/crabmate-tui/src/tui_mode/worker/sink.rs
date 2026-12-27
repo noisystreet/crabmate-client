@@ -136,6 +136,7 @@ impl StreamSink for UiSink {
         tool_call_id: &str,
         name: &str,
         note: Option<&str>,
+        path: Option<&str>,
     ) -> Result<(), TermError> {
         // 先刷正文：工具行必须排在「模型说到这一步」之后，否则 transcript 里会看到
         // 「调用 read_file」出现在它上面那句解释之前。
@@ -144,6 +145,7 @@ impl StreamSink for UiSink {
             tool_call_id: tool_call_id.to_string(),
             name: name.to_string(),
             note: note.map(str::to_string),
+            path: path.map(str::to_string),
         })
     }
 
@@ -216,16 +218,21 @@ mod tests {
     }
 
     /// 顺序不能因合并而变：工具行必须排在它前面那段正文之后。
+    /// 同时钉住参数侧路径（#845）确实随开始帧到达 UI（`/detail` 的 `o` 在跑着时就能用）。
     #[test]
     fn tool_start_flushes_pending_text_first() {
         let (mut sink, rx) = sink();
         sink.on_text("先说明").expect("send");
-        sink.on_tool_start("id-1", "read_file", Some("a.txt"))
+        sink.on_tool_start("id-1", "read_file", Some("a.txt"), Some("src/a.rs"))
             .expect("send");
         let events = drain(&rx);
         assert_eq!(events.len(), 2, "正文与工具行是两条事件");
         assert!(matches!(&events[0], UiEvent::Text(t) if t == "先说明"));
-        assert!(matches!(&events[1], UiEvent::ToolStart { name, .. } if name == "read_file"));
+        assert!(
+            matches!(&events[1], UiEvent::ToolStart { name, path, .. }
+                if name == "read_file" && path.as_deref() == Some("src/a.rs")),
+            "工具开始帧要带参数侧路径"
+        );
     }
 
     /// 思维链与正文样式不同，不能并进同一批。

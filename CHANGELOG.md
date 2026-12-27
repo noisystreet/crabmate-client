@@ -11,6 +11,8 @@ On release: move `[Unreleased]` entries into a new version section and tag (e.g.
 
 ## [Unreleased]
 
+- **TUI: `/detail` `o` opens a running tool row's file (arguments path, shared rule).** (#845)
+
 - **TUI: `/changelog` lists the files this conversation changed (shared parser with Web).** (#845)
 
 - **TUI: press `o` in the `/detail` overlay to open that tool row's file in `/editor`.** (#845)

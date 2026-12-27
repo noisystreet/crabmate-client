@@ -193,3 +193,29 @@ fn reset_transcript_drops_details_and_the_overlay() {
     assert_eq!(st.detail_chars, 0);
     assert!(st.detail.is_none());
 }
+
+/// 起点记下的**参数侧**路径（issue #845）不能被「结果那帧没给路径」抹掉：
+/// `remember_tool_path` 对 `None` 是 no-op（没路径的行就不该有这一条），所以
+/// 工具跑完之后那一行仍然指得出文件。反过来，结果给了 `primary_path` 就是它说了算。
+#[test]
+fn start_side_tool_path_survives_a_result_without_one() {
+    let mut st = UiState::new();
+    // `tool_start` 返回行号：调用方（`on_msg` 的 `ToolStart` 臂）拿它写侧表。
+    let row = st.tool_start("c1", "modify_file", Some("改 src/a.rs"));
+    st.remember_tool_path(row, Some("src/a.rs"));
+    let uid = st.lines[row].uid();
+
+    st.tool_end("c1", "modify_file", Some(true), Some("改好了"), None);
+    assert_eq!(
+        st.tool_paths.get(&uid).map(String::as_str),
+        Some("src/a.rs"),
+        "结果那帧没有路径 → 起点那条要留着"
+    );
+
+    st.remember_tool_path(row, Some("src/b.rs"));
+    assert_eq!(
+        st.tool_paths.get(&uid).map(String::as_str),
+        Some("src/b.rs"),
+        "结果给了 primary_path 就覆写（结果信封是最终事实）"
+    );
+}

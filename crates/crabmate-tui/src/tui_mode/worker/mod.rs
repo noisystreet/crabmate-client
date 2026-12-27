@@ -80,6 +80,11 @@ pub(super) enum UiEvent {
         name: String,
         /// 事件自带的「要执行什么」（`summary` / `argsPreview`）；没有则为空。
         note: Option<String>,
+        /// 这一行指哪个文件，取自调用**参数**（`args_path`；issue #845）。
+        ///
+        /// 与 `ToolEnd.path`（结果信封的 `primary_path`）互补：那个要等工具跑完，
+        /// 这个**起点就有** —— 工具还在跑时 `/detail` 的 `o` 就能开文件。
+        path: Option<String>,
     },
     ToolEnd {
         tool_call_id: String,

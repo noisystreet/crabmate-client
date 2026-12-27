@@ -28,7 +28,10 @@ impl UiState {
     ///
     /// `note` 是事件里已经给出的「要执行什么」（`TOOL_CALL_START` 的 summary /
     /// argsPreview）——一开始就显示，别等结果回来才让用户看到跑的是什么命令。
-    pub fn tool_start(&mut self, tool_call_id: &str, name: &str, note: Option<&str>) {
+    ///
+    /// 返回这一行的行号：起点就带参数侧文件路径时（issue #845），调用方要拿它写
+    /// `/detail` 的侧表（`remember_tool_path`）。
+    pub fn tool_start(&mut self, tool_call_id: &str, name: &str, note: Option<&str>) -> usize {
         let display = if name.trim().is_empty() { "tool" } else { name };
         let idx = self.lines.len();
         self.lines.push(LogLine::with_tool_state(
@@ -44,6 +47,7 @@ impl UiState {
         }
         self.mark_commentary_before_tools();
         self.search_on_line_added();
+        idx
     }
 
     /// 工具行一出现，就把**本轮**在它之前流出的助手正文标成「中途答案」。

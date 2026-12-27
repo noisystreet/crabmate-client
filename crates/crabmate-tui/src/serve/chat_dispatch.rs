@@ -41,7 +41,8 @@ fn dispatch_sink_action(action: LineAction, sink: &mut dyn StreamSink) -> Result
             tool_call_id,
             name,
             note,
-        } => sink.on_tool_start(&tool_call_id, &name, note.as_deref())?,
+            path,
+        } => sink.on_tool_start(&tool_call_id, &name, note.as_deref(), path.as_deref())?,
         LineAction::ToolArgs { tool_call_id, args } => sink.on_tool_args(&tool_call_id, &args)?,
         LineAction::ToolResult {
             tool_call_id,

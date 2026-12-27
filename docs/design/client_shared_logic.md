@@ -2,7 +2,8 @@
 
 > **状态**：S1–S4 **已落地**；hash 交接键名、S5 health JSON 子集、**斜杠名字表**、**端点路径常量（`paths`）**、**通用 HTTP 错误文案（`messages`）** 均已落地；**S6（SSE / AG-UI 纯解析下沉）S6a–S6e 已落地**（S6a `prompt_tokens`、S6b `sse_dispatch`、S6c `ag_ui_parser`、S6d TUI 分类器适配器、S6e 帧切分，见 §4.11 / §6）；**S7a（chat body 可选块取值规则）已落地**（见 §4.12 / §6）；**S11（上下文用量口径）已落地**（见 §4.15）；**S12（权限等级词表）已落地**（仅词表与路径构造，见 §4.9 / §4.16）；**跨端键位表 `keymap`（#649）已落地**（意图 / 分组 / 端 / 键位，见 §3 与 §12）  
 > **消息卡片内容口径 `message_card`（#727 P0+P1）已落地**（工具结局词表 / 过程段读数，见 §4.21）；**P3 详情同源（#733）已落地**（`tool_detail_text` 出口 + diff 段着色 + 回放 `/detail`）  
-> **变更集解析（`changelist`）与工具卡路径（`primary_path`）已共享**（issue #845）：`crabmate_client_api::changelist::parse_changelist_markdown`（Web 的变更集弹窗 + TUI 的 `/changelog` 同一份，原先住 `frontend/src/domain/changelist.rs`）与 `crabmate-tool-card::primary_path`（「这一行工具卡指哪个文件」：Desktop 的 *Open this file* + TUI `/detail` 的 `o`，读 `structured_preview.files[].path` / `output` 头里的 `path`）。
+> **变更集解析（`changelist`）与工具卡路径（`primary_path` / `args_path`）已共享**（issue #845）：`crabmate_client_api::changelist::parse_changelist_markdown`（Web 的变更集弹窗 + TUI 的 `/changelog` 同一份，原先住 `frontend/src/domain/changelist.rs`）。
+> 工具卡路径是**两条互补规则**，都在 `crabmate-tool-card`：`primary_path` 读**结果**信封（`structured_preview.files[0].path`，否则 `output` 首行 `crabmate_tool_output` 头里的 `path`），`args_path` 读**调用参数**（`path` / `to` / `apply_patch` 的 diff 头，原先住 `frontend/.../helpers/write_file_path.rs`）。消费者：Desktop 的 *Open this file* 走 `args_path`（`on_tool_call` 期捕获），TUI `/detail` 的 `o` 两处都用 —— 起点先记 `args_path`（工具还在跑就能开），结果那帧再以 `primary_path` 覆写。
 > **裸 URL 边界判定 `autolink`（#737 ①）已落地**：Desktop 的 pulldown 事件改写 / 流式行内渲染与 TUI 的 md 行内字符流接同一份扫描（见 §4.23）  
 > **过程段折叠（#737 ②）P0 对照表已落**（§4.24；P1 只抽阈值与形状）；**思考模式 S7b（#737 ⑤）已定权威口径**（契约三态，共享 `llm_thinking_mode_for_chat_body`）  
 > **工具卡输入搬运（#737 ③）已落地**：`crabmate_client_api::tool_card_input`（方向 `client-api → tool-card`，见 §4.25）  

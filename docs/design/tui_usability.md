@@ -42,6 +42,14 @@
 > 开合、`Esc` 退出，左键点摘要同义（并把焦点带回输入框，否则接着按 `↑↓` 走的是侧栏）；空格与 `Alt+Enter` **不**归导航（前者是可打印字符、后者是换行）。进导航 = 接管方向键与视口：`/find` 锚点与 `/` 补全菜单都必须让位，否则就是「↑↓ 在动、画面钉在命中行」；`/fold <n>` 在导航开着时把光标带到它刚切过的那条。`/older` 前插与回合结束插入摘要行时，光标按插入量重映射（与视口锚点同一份
 > `remap_after_fold`），否则「按了 Enter 之后 ↑↓ 好像卡住」就是它指到了别的段。落点见 `crates/crabmate-tui/src/tui_mode/state/fold/mod.rs` 与 `CHANGELOG.md` 的 `[Unreleased]` 条目。
 
+> **2026-12-27 补记（二）**：`/detail` 浮层里按 `o` 打开这一行工具指向的文件（issue #845 项 4）；
+> 路径规则在共享层，**两条**：`crabmate-tool-card::args_path`（读**调用参数**——`path` / `to` /
+> patch 的 diff 头）与 `primary_path`（读**结果**信封——`structured_preview.files[0].path` /
+> `output` 头里的 `path`）。TUI 起点就用 `args_path`，所以**工具还在跑**时 `o` 已经能开；
+> 结果那帧带回 `primary_path` 时覆写。Desktop 的 *Open this file* 与这里共用 `args_path`
+> （原先它住在 `frontend/.../helpers/write_file_path.rs`，那份副本已删）。没有路径的行按 `o`
+> 只写一句说明，不开空壳。
+
 > **2026-12-27 补记**：G16「TUI 没有重命名文件的入口」已落地（issue #845 项 2）——`/mv <from> <to>`
 > （别名 `/rename`）打 `POST /workspace/file/move`，与 Web 右键重命名同一个端点（常量提到
 > `crabmate_client_api::paths::WORKSPACE_FILE_MOVE`：两个消费者，所以进共享层）。三处刻意选择：

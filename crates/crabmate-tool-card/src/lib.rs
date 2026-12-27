@@ -2,6 +2,7 @@
 //!
 //! 本仓 path 依赖；勿再 git 钉 Server `crabmate-tool-card`（W2b 后主仓已无该 member）。
 
+mod args_path;
 mod card;
 mod diff_view;
 mod input;
@@ -13,6 +14,7 @@ mod primary_path;
 mod stored;
 mod strip_ansi;
 
+pub use args_path::args_path;
 pub use card::{
     flatten_tool_note, tool_card_compact_text, tool_card_text, tool_detail_presentable,
     tool_detail_scrub_row_redundancy, tool_detail_text, tool_note_repeats_name,
