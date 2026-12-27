@@ -1,4 +1,5 @@
-//! 只读视图的 **vim 光标**：`h` `j` `k` `l` `0` `$` `G` `gg` 只动「看哪儿」，**不进**编辑态。
+//! 只读视图的 **vim 光标**：`h` `j` `k` `l` `w` `b` `e` `^` `0` `$` `G` `gg` 只动「看哪儿」，
+//! **不进**编辑态。
 //!
 //! 与 [`super::editor_edit`] 的分工：那边是「改文件」的一套（`edit.row/col` 只在编辑态有意义，
 //! 还得有一份 `raw` 原文）；这里只记一个 `(行, 字符列)` 下标，渲染时画成反色那一格 ——
@@ -10,6 +11,7 @@ use unicode_width::UnicodeWidthChar;
 
 use super::super::LaneApp;
 use super::EditorState;
+use super::editor_edit::editor_edit_motion::{WordStep, first_non_blank, word_step};
 
 impl LaneApp<'_> {
     /// 只读态的 vim 光标键（返回 `true` = 已消费）。编辑态的键归 `editor_edit` 内核，不走这里。
@@ -36,6 +38,12 @@ impl LaneApp<'_> {
             KeyCode::Char('l') => col += 1,
             KeyCode::Char('0') => col = 0,
             KeyCode::Char('$') => col = usize::MAX,
+            // `^` `w` `b` `e` 与编辑态同一份词移动（`editor_edit_motion`）：只挪光标，不进编辑态。
+            // 只读态不接数字前缀与 `f` / `t`（它们要计数 / 半个命令的状态，那是编辑内核那一份）。
+            KeyCode::Char('^') => col = first_non_blank(&ed.lines, row),
+            KeyCode::Char('w') => (row, col) = word_step(&ed.lines, row, col, 1, WordStep::Forward),
+            KeyCode::Char('b') => (row, col) = word_step(&ed.lines, row, col, 1, WordStep::Back),
+            KeyCode::Char('e') => (row, col) = word_step(&ed.lines, row, col, 1, WordStep::End),
             _ => return false,
         }
         // 列夹回这一行的范围内（vim 普通模式的站位：最后一个字符上；空行是 0）。

@@ -1,4 +1,5 @@
-//! [`editor_edit`](super) 的**普通模式改键**那一半：`X` `s` `S` `D` `C` `~` `J` `r<c>`。
+//! [`editor_edit`](super) 的**普通模式改键**那一半：`X` `x` `s` `S` `D` `C` `~` `J` `r<c>`
+//! 与行寄存器（`dd` / `yy` 写，`p` / `P` 贴），加计数版的删字符 / 删行。
 //!
 //! 拆出来只为压 `editor_edit.rs` 的 920 行/文件门禁（那几个键各自一个 `fn` + 注释）。
 //! 口径与内核一致：改的是 `raw`（原文行），光标停在 `(row, col)` 的**字符**下标上。
@@ -13,15 +14,29 @@ pub(in crate::tui_mode::editor_view) const UNDO_MAX: usize = 100;
 use super::col_byte;
 
 impl EditorEdit {
-    /// `X`：删光标**前**一个字符（行首什么都不做）。
-    pub(super) fn delete_backward(&mut self) -> bool {
+    /// `X`：删光标**前** `n` 个字符（到行首就停）。
+    pub(super) fn delete_backward(&mut self, n: usize) -> bool {
         if self.col == 0 {
             return false;
         }
         let row = self.row;
-        let at = col_byte(&self.raw[row], self.col - 1);
-        self.raw[row].remove(at);
-        self.col -= 1;
+        let from_col = self.col.saturating_sub(n.max(1));
+        let from = col_byte(&self.raw[row], from_col);
+        let to = col_byte(&self.raw[row], self.col);
+        self.raw[row].replace_range(from..to, "");
+        self.col = from_col;
+        true
+    }
+
+    /// `x` / `Delete`：删光标处往后 `n` 个字符（到行尾就停）。
+    pub(super) fn delete_chars(&mut self, n: usize) -> bool {
+        let row = self.row;
+        let from = col_byte(&self.raw[row], self.col);
+        let to = col_byte(&self.raw[row], self.col + n.max(1));
+        if to <= from {
+            return false;
+        }
+        self.raw[row].replace_range(from..to, "");
         true
     }
 
@@ -43,6 +58,53 @@ impl EditorEdit {
         }
         self.raw[self.row].clear();
         self.col = 0;
+        true
+    }
+
+    /// `dd`：删掉当前行起 `n` 行（删掉的那些进寄存器，`p` / `P` 能贴回来）。
+    ///
+    /// 至少留一行（与 vim 一致）：删光时补一个空行。只有一行且本来就是空的时候
+    /// 什么都不做（返回 `false`，不标脏）。
+    pub(super) fn delete_lines(&mut self, n: usize) -> bool {
+        if self.raw.len() == 1 && self.raw[0].is_empty() {
+            return false;
+        }
+        let end = (self.row + n.max(1)).min(self.raw.len());
+        let removed: Vec<String> = self.raw.drain(self.row..end).collect();
+        if self.raw.is_empty() {
+            self.raw.push(String::new());
+        }
+        self.reg = Some(removed);
+        self.row = self.row.min(self.raw.len() - 1);
+        self.col = 0;
+        true
+    }
+
+    /// `yy`：把当前行起 `n` 行放进无名寄存器（只记事，不改文本）。
+    pub(super) fn yank_lines(&mut self, n: usize) {
+        let end = (self.row + n.max(1)).min(self.raw.len());
+        self.reg = Some(self.raw[self.row..end].to_vec());
+        self.note = Some(format!("已复制 {} 行（p 贴到下一行）", end - self.row));
+    }
+
+    /// `p` / `P`：把寄存器里的行贴到当前行**下 / 上**方（`n` = 贴 `n` 遍）。
+    ///
+    /// 寄存器空只留一句提示、不改文本（返回 `false`，不标脏）。光标落到贴进来的第一行行首。
+    pub(super) fn paste_lines(&mut self, above: bool, n: usize) -> bool {
+        let Some(block) = self.reg.clone() else {
+            self.note = Some("寄存器为空（先用 yy 复制一行）".to_string());
+            return false;
+        };
+        let mut insert: Vec<String> = Vec::with_capacity(block.len() * n.max(1));
+        for _ in 0..n.max(1) {
+            insert.extend(block.iter().cloned());
+        }
+        let at = if above { self.row } else { self.row + 1 };
+        let added = insert.len();
+        self.raw.splice(at..at, insert);
+        self.row = at.min(self.raw.len() - 1);
+        self.col = 0;
+        self.note = Some(format!("已贴入 {added} 行"));
         true
     }
 
@@ -120,12 +182,14 @@ impl EditorEdit {
     }
 
     /// 编辑态里「此刻按的键算普通模式的键」吗：`active` + `Normal` + 没有开着的 `:`
-    /// 命令行 + 没有挂着的半个命令（`d` / `g` / `r`）。`/` 与 `n` 靠它决定认不认。
+    /// 命令行 + 没有挂着的半个命令（`d` / `y` / `g` / `r` / `f` / `t`）+ 没有敲到一半的
+    /// 数字前缀。`/` 与 `n` 靠它决定认不认。
     pub(crate) fn normal_prompt(&self) -> bool {
         self.active
             && self.mode == VimMode::Normal
             && self.cmdline.is_none()
             && self.pending.is_none()
+            && self.count.is_none()
     }
 
     /// `:w` 把载荷发出去**之前**先把它记下来：回包拿它当基线（见 `mark_saved`）。
@@ -163,6 +227,7 @@ impl EditorEdit {
         self.row = 0;
         self.col = 0;
         self.pending = None;
+        self.count = None;
         self.cmdline = None;
     }
 }
