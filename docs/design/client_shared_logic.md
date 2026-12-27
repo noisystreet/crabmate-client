@@ -942,7 +942,7 @@ pub fn tool_display_line(input: &ToolDisplayInput<'_>) -> Option<String>;
 | 内容 | 归属 |
 |---|---|
 | 命令集（`Head`）、usage 签名、显示顺序 | `help::ENTRIES` + `entries(Surface)`，按 `slash_caps` 过滤 |
-| 摘要文本 | 共享层给中文；Desktop 用既有 i18n 覆盖同 `head`，缺翻译回落中文 |
+| 摘要与 usage 文本 | 共享层给中文；Desktop 用既有 i18n 覆盖同 `head`（摘要，以及带中文占位符的 usage），缺翻译回落中文 |
 | 左列补齐与列宽 | `help::display_width` / `help::left_cell` + `help::LEFT_COL`：按**显示宽度**补（汉字两列），两端同一函数、同一个列宽 |
 | 键位 | `keymap`（#649）：`BINDINGS` 是两端**唯一**的键位来源（意图 + 键位 + 分组 + 端），`/help` 与设置页的「快捷键」只提供措辞 |
 | 端独占命令 | 各端补（TUI 的 `/lane` 子命令细节；Web 的 `/api-base` / `/api-key` / `/clear`） |
@@ -958,3 +958,5 @@ Desktop 的 `/help` 也有一组「快捷键」，条目取自 `settings/shortcu
 不再往 transcript 灌三十行）；Web 是消息气泡里的**等宽围栏** —— transcript 的 markdown 正文
 `.msg-md-prose` 是 `white-space: normal`，围栏外的补齐空格会被浏览器折叠成单个空格，
 列对齐只在围栏里成立。分组同构（`命令 / commands` + `快捷键 / keys`），区域操作不搬。
+`CM_WEB_DISABLE_MARKDOWN`（`markdown_render=false`）时不套围栏 —— `plaintext_to_safe_html`
+不认反引号，会按字面显示；那种模式下正文退化成纯文本，列对齐保不住（本来也保不住）。
