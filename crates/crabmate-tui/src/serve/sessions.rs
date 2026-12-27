@@ -100,6 +100,16 @@ pub enum SessionIndexOp {
         /// 为 `None` 时不回收 active 行，否则服务端 active 会指向已删除的行。
         next_active: Option<String>,
     },
+    /// 只把 `active_session_id` 指到某一行，**不**增删任何行（issue #845）。
+    ///
+    /// 与 [`SessionIndexOp::RemoveBlank`] 的分工：那个把「回收行」与「改 active」捆在一起
+    /// （切走 `/conv new` 的空行时两件事都要做）；这里要的只是后半件事 —— 切走一条还不绑定
+    /// `conversation_id`、但**要留住那一行**的未绑定会话时，行得留、active 得跟着走
+    /// （不留行就再也点不回停泊槽里的那条会话）。
+    SetActive {
+        /// 目标本地会话行 id（`sessions[].id`）。
+        local_id: String,
+    },
     /// 把默认标题换成首条用户消息摘要（对齐 Web：仅当标题仍是默认值时才改）。
     SetTitle {
         /// 本地会话行 id（`sessions[].id`）。
@@ -284,6 +294,7 @@ pub fn apply_index_op(
             local_id,
             next_active.as_deref(),
         )),
+        SessionIndexOp::SetActive { local_id } => Ok(set_active_row(&mut rows, active, local_id)),
         SessionIndexOp::SetTitle { local_id, title } => {
             if let Some(row) = rows
                 .iter_mut()
@@ -619,6 +630,25 @@ fn row_is_blank_chat(row: &Value) -> bool {
 /// 可丢弃的空白行（共享层 `session_is_disposable_blank`）：空白 + 无草稿 + 未置顶 / 收藏。
 fn row_is_disposable_blank(row: &Value) -> bool {
     messages_look_empty(row) && row_as_session(row).is_some_and(|s| session_is_disposable_blank(&s))
+}
+
+/// 只改 `active` 的落点，不动任何行（[`SessionIndexOp::SetActive`]）。
+///
+/// 目标行不存在（别的端刚删掉它）时**保持原 active**：把 active 指向一条不存在的行会让
+/// 服务端下一轮读到空会话，比「没切过去」更难查。这与 `remove_blank_row` 的「找不到就
+/// 原样返回」同一条规矩。
+fn set_active_row(rows: &mut Vec<Value>, active: Option<&str>, local_id: &str) -> AppliedIndex {
+    let exists = rows.iter().any(|r| row_id(r) == Some(local_id));
+    if !exists {
+        return applied_without_removal(rows, active, local_id);
+    }
+    AppliedIndex {
+        sessions: Value::Array(std::mem::take(rows)),
+        active_session_id: Some(local_id.to_string()),
+        local_id: local_id.to_string(),
+        reused_blank: false,
+        created_blank_id: None,
+    }
 }
 
 /// 回收一条空白行（对齐 Web `reclaim_disposable_blank_session`）。

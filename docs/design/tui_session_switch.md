@@ -86,9 +86,16 @@ Desktop 的口径可以一句话概括：**切会话不打断在途回合；在�
 
 - ~~侧栏没有「这条会话正在生成」的标记~~ → **已落地（issue #844）**：会话行与 lane 行同形读数（`●`，
   `sidebar_window::row_running` + `cell_text`），切走之后也在左栏看得见哪一条还在跑。
-- 未绑定会话（`/conv new` 之后的首轮）切走后**不能主动切回**：侧栏切会话只认
-  `server_conversation_id`（`use_selected` 对还没绑定的行是拒绝的），所以只能等那一轮结束、绑定 id 后在列表里
-  切回 —— 那时按 id 找不到槽，走历史回放补上（实时尾部由服务端历史补齐，不丢内容）。这也正是
-  `on_turn_event` 直派条件要带 `st.running` 的原因：两条未绑定会话的归属都是 `None`。
+- ~~未绑定会话（`/conv new` 之后的首轮）切走后不能主动切回~~ → **已落地（issue #845）**：切走时若那条
+  会话「有东西可回去」（`st.running`，或 transcript 里有非 `System` 的行），`leave_current_for_switch`
+  **不再** `RemoveBlank` —— 行留住并记进 `unbound_row`，另发 `SetActive` 把服务端 active 指到目标行（删行
+  与改 active 是两件事）；点那一行走 `use_selected` → `return_to_kept_unbound`，从停泊槽（键 `None`）
+  直接接回、不重发历史，记账回到 `local_new_session`。三条不变量：① **单槽** —— `unbound_row` 有值时
+  `/conv new` 拒绝新建（服务端建空行会复用「空白行」，两条会话会抢同一行 id）；② 停泊槽里那条拿到 cid
+  时 `bind_new_session` 优先落到 `unbound_row`（否则 `EnsureListed` 另插一行，同一会话在左栏变两条）；
+  ③ 切工作区时 `unbound_row` 随 `local_new_session` 一起丢弃（行 id 只存在于旧桶）。只建了空行、只被系统
+  提示写过的仍走回收（Web `reclaim_disposable_blank_session` 口径不变）。
+- 仍然成立的一条：`on_turn_event` 直派条件要带 `st.running` —— 两条未绑定会话的归属都是 `None`，
+  没在跑的那条才是停泊路径的合法目标。
 - 停泊槽没有容量上限：`MAX_LANES` 是连接数，会话数是它 × 每个连接切过的会话数。极端情况下内存随切会话次数增长
   （每条会话一份 transcript），与 Desktop「所有会话都在内存里」同阶，暂不设上限。
