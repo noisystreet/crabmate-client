@@ -186,6 +186,9 @@ fn index_failure_notice(op: &SessionIndexOp) -> Option<&'static str> {
         SessionIndexOp::NewBlank { .. } => Some("新建会话未写入会话列表"),
         SessionIndexOp::BindServer { .. } => Some("会话未绑定到列表行"),
         SessionIndexOp::RemoveBlank { .. } => None,
+        // 改 active 是顺手动作（不留行时才要的补位）：失败只是 active 停在原地，
+        // 下一次刷新会把真实值读回来，不值得打断用户。
+        SessionIndexOp::SetActive { .. } => None,
         SessionIndexOp::SetTitle { .. } => Some("会话标题未写入会话列表"),
         SessionIndexOp::SetTitleByServer { .. } => Some("会话标题未写入会话列表"),
         SessionIndexOp::EnsureListed { .. } => Some("会话未能登记到会话列表"),
@@ -203,6 +206,13 @@ fn index_failure_notice(op: &SessionIndexOp) -> Option<&'static str> {
 pub(super) struct UiIndexState {
     /// `/conv new` 在服务端索引里新建（或复用）、尚未绑定 `conversation_id` 的本地会话行 id。
     pub(super) local_new_session: Option<String>,
+    /// 切走后**留住**的未绑定会话行 id（首轮还没绑定 `conversation_id` 就被切走，issue #845）。
+    ///
+    /// 与 [`Self::local_new_session`] 的分工：那个指「当前视图正在用的新会话行」，这个指
+    /// 「已经离开、但还没绑定」的那一条 —— 留住它，左栏才有一行能点回停泊槽里的会话
+    /// （不留 = `RemoveBlank` 把行删掉，那条会话再也回不去）。**单槽**：有它时 `/conv new`
+    /// 拒绝新建，绑定成功后清掉。
+    pub(super) unbound_row: Option<String>,
     /// `NewBlank` 写入在途（结果未回）：挡住连按 `/conv new` 插出多行空会话。
     pub(super) new_session_pending: bool,
     /// 刷新回来后要按 id 选中的会话行（新建行落在服务端数组的哪一位不固定）。
@@ -231,6 +241,15 @@ impl LaneApp<'_> {
         if self.st.running {
             self.st
                 .push_line(LineKind::System, "回合进行中：结束后再新建会话");
+            return;
+        }
+        // 还有一条未绑定会话被留在左栏（切走过、首轮还没绑定）：`unbound_row` 只有一个槽，
+        // 而服务端建空行时认「空白行」复用它（那一行看着就是空白行）——两条会话抢一个行 id。
+        if self.index.unbound_row.is_some() {
+            self.st.push_line(
+                LineKind::System,
+                "还有一条未绑定的会话留在左侧（先切回它，或等它绑定后再新建）",
+            );
             return;
         }
         // 新建的会话还没有标题（渲染成 `(untitled)`），在过滤态下多半不可见 ——
@@ -299,7 +318,14 @@ impl LaneApp<'_> {
     /// 再补发绑定：与 Web 一致，`conversation_id` 必须落到「这一轮所属的会话行」上。
     /// 没有待绑定的行（未用 `/conv new`、或已绑定过）时转为「保证它出现在索引里」。
     pub(super) fn bind_new_session(&mut self, conversation_id: &str) {
-        let local_id = self.index.local_new_session.clone();
+        // `unbound_row` 是切走之后留在左栏的那条未绑定会话（issue #845）：它的首轮在停泊槽
+        // 里跑完拿到的 cid 也得落到**这一行**上 —— 不认它就会走 `EnsureListed` 另插一行，
+        // 留住的这一行则永远停在默认标题上（同一会话在左栏出现两条）。
+        let local_id = self
+            .index
+            .local_new_session
+            .clone()
+            .or_else(|| self.index.unbound_row.clone());
         match plan_deferred_action(local_id.as_deref(), self.index.new_session_pending) {
             DeferredAction::Now(local_id) => {
                 let op = SessionIndexOp::BindServer {
@@ -415,6 +441,9 @@ impl LaneApp<'_> {
                 // 否则后续每轮都会重试同一个失败绑定，`/conv new` 还会一直走复用分支。
                 if matches!(op, SessionIndexOp::BindServer { .. }) {
                     self.index.local_new_session = None;
+                    // 留住那条未绑定会话的行已经不存在（别的端删了它）：留着记账会让左栏
+                    // 一直指一条点不出东西的行。
+                    self.index.unbound_row = None;
                 }
                 self.st.push_line(LineKind::System, &format!("{what}：{e}"));
                 return;
@@ -487,11 +516,16 @@ impl LaneApp<'_> {
             }
             SessionIndexOp::BindServer { .. } => {
                 self.index.local_new_session = None;
+                // 留住的那条未绑定会话已经拿到 cid：它不再是「未绑定」，之后按 cid 走常规路径
+                // （停泊槽的键也已由 `apply_to_parked` 换成 cid）。
+                self.index.unbound_row = None;
                 self.st
                     .push_line(LineKind::System, "已把本轮对话绑定到左侧会话行");
             }
             // 回收成功不必刷系统行：少一条空会话是预期结果，不是需要用户知晓的事件。
             SessionIndexOp::RemoveBlank { .. } => {}
+            // 只改 active 的落点：左栏刷新后 `>` 标记自然跟着动，不必多打一行。
+            SessionIndexOp::SetActive { .. } => {}
             // 起名同理：左栏刷新后自然显示新标题，不必额外打一行。
             SessionIndexOp::SetTitle { .. } => {}
             // 按 cid 补名也是静默的：标题在左栏刷新后自然出现。
@@ -510,19 +544,90 @@ impl LaneApp<'_> {
     /// 切走当前会话：离开的是 `/conv new` 建的空行就回收（对齐 Web
     /// `reclaim_disposable_blank_session`），并把服务端 active 指向目标会话行。
     ///
-    /// `next_conversation_id` 是要切过去的会话：它在索引里的行 id 既是 active 的新落点，
-    /// 也决定被删行能不能删——找不到落点就不删，免得服务端 active 指向已删除的行。
-    pub(super) fn leave_current_for_switch(&mut self, next_conversation_id: &str) {
+    /// `next_active` 是要切过去那一行的本地行 id：它既是 active 的新落点，也决定被删行能
+    /// 不能删——找不到落点就不删，免得服务端 active 指向已删除的行（改 active 与删行是两
+    /// 件独立的事：留住未绑定会话那一行时只做前者，见 [`Self::unbound_session_worth_keeping`]）。
+    pub(super) fn leave_current_for_switch(&mut self, next_active: Option<String>) {
         self.index.pending_select_session = None;
         let Some(leaving) = self.index.local_new_session.take() else {
             return;
         };
+        // 会话还没绑定 cid、但**有东西可回去**：这一行不能回收（issue #845）—— 回收掉，
+        // 左栏就没有任何入口回到停在槽里的那份实时 transcript（只能等它绑定 id 后走历史
+        // 回放）。留住行，并单独把服务端 active 指到目标行（`RemoveBlank` 做不到：它把
+        // 「删行」与「改 active」捆在一起）。
+        if self.unbound_session_worth_keeping() {
+            self.index.unbound_row = Some(leaving);
+            if let Some(next) = next_active {
+                let op = SessionIndexOp::SetActive { local_id: next };
+                let _ = self.job_tx.send(WorkerJob::SessionIndex(op));
+            }
+            return;
+        }
         let op = SessionIndexOp::RemoveBlank {
             local_id: leaving,
-            next_active: self.row_id_for_conversation(next_conversation_id),
+            next_active,
         };
         // 回收是尽力而为：worker 已退出时静默放弃，不打断切换。
         let _ = self.job_tx.send(WorkerJob::SessionIndex(op));
+    }
+
+    /// 离开的这条未绑定会话是否值得留住它那一行（见 [`UiIndexState::unbound_row`]）。
+    ///
+    /// 判据是「有东西可回去」：回合还在跑，或 transcript 里已经有真的对话行 —— 光有系统
+    /// 提示不算（`/conv new` 自己就会写两行）。只建了空行的那种仍旧走回收，否则左栏会留
+    /// 一条谁也不再动的「0 消息」空会话，正是 Web `reclaim_disposable_blank_session` 要
+    /// 回收掉的东西。
+    pub(super) fn unbound_session_worth_keeping(&self) -> bool {
+        self.st.running
+            || self
+                .st
+                .lines
+                .iter()
+                .any(|line| line.kind() != LineKind::System)
+    }
+
+    /// 左栏选中的是不是「切走时留住的那条未绑定会话行」（issue #845）。
+    pub(super) fn selected_is_kept_unbound_row(&self) -> bool {
+        let Some(kept) = self.index.unbound_row.as_deref() else {
+            return false;
+        };
+        self.st
+            .sessions
+            .get(self.st.selected)
+            .is_some_and(|row| row.id == kept)
+    }
+
+    /// 切回留住的那条未绑定会话（issue #845）：从停泊槽直接接回，**不**重发历史。
+    ///
+    /// 与 `switch_to_conv` 的分工：那条会话还没有 `conversation_id`，停泊键是 `None`，按
+    /// cid 那一路走不通 —— 那正是原先「未绑定会话切走后不能主动切回」的成因。接回之后记账
+    /// 回到 `local_new_session`（绑定 / 起名两处只认它），`unbound_row` 清空。
+    pub(super) fn return_to_kept_unbound(&mut self) {
+        let Some(row) = self.index.unbound_row.clone() else {
+            return;
+        };
+        // 槽里没有它 = 内存里那份已经不在了（切过工作区 / 已被丢弃 / 其实早已绑定）。
+        // 清掉记账，别让左栏那一行继续装作能切。
+        if !self.parked.keys().any(Option::is_none) {
+            self.index.unbound_row = None;
+            self.st.push_line(
+                LineKind::System,
+                "那条未绑定会话已不在内存里（切过工作区或已绑定）：直接输入即可开新会话",
+            );
+            return;
+        }
+        self.leave_current_for_switch(Some(row.clone()));
+        // 权限意图属于上一个会话：与 `switch_to_conv` 同口径，切走即清。
+        self.overrides.permission_level = None;
+        // 草稿按会话换：未绑定那一份就是 `None` 槽（与 `reset_for_new_chat` 同一把键）。
+        self.swap_draft_in(None);
+        self.park_current_session();
+        self.st.focus = Focus::Input;
+        self.index.unbound_row = None;
+        self.index.local_new_session = Some(row);
+        self.restore_parked_session(&None);
+        self.forget_permission_view();
     }
 
     /// 切换工作区前的清理：best-effort 回收「`/conv new` 建、还没人认领」的空行。
@@ -548,6 +653,10 @@ impl LaneApp<'_> {
         );
         // 记账先丢：回收是尽力而为，成不成都不能让旧桶的行 id 活过这次切换。
         self.index.local_new_session = None;
+        // 留住的那条未绑定会话同理：行 id 只存在于旧桶，且回收（`RemoveBlank` 只认
+        // `workspaces/current`）也打不到它 —— 记账跟着切走一起丢弃，别让它指向新桶里
+        // 一条毫不相干的行（同 `pending_new_blank_left_bucket` 的处置）。
+        self.index.unbound_row = None;
         let Some((local_id, next_active)) = plan else {
             return;
         };

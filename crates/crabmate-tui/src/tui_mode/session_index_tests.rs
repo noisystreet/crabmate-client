@@ -280,3 +280,182 @@ fn delete_that_empties_the_list_adopts_the_created_blank() {
         "没补行（还有别的会话）：没有要认领的"
     );
 }
+
+// ── 未绑定会话可切回（issue #845）────────────────────────────────────────────
+
+/// 切走一条「有东西可回去」的未绑定会话：那一行**不**回收，改走 `SetActive`。
+///
+/// 回收掉就等于把回程路删了 —— 停泊槽里那份实时 transcript 再也点不回来（原先只能
+/// 等它绑定 cid 后靠历史回放补，期间左栏根本没有它的行）。
+#[test]
+fn leaving_a_live_unbound_session_keeps_its_row() {
+    use std::sync::mpsc;
+
+    use crate::tui_mode::test_support::{test_app, test_client, test_prefs};
+
+    let client = test_client();
+    let mut prefs = test_prefs();
+    let (job_tx, job_rx) = mpsc::channel();
+    let (ui_tx, ui_rx) = mpsc::channel();
+    let mut app = test_app(&client, &mut prefs, ui_rx, ui_tx, job_tx);
+    app.index.local_new_session = Some("s_new".into());
+    app.st.running = true; // 首轮还在跑，cid 还没回来
+
+    app.leave_current_for_switch(Some("s1".into()));
+
+    assert_eq!(
+        app.index.unbound_row.as_deref(),
+        Some("s_new"),
+        "留住那一行，左栏才有入口点回来"
+    );
+    assert!(
+        app.index.local_new_session.is_none(),
+        "它不再是「当前正在用的新会话」"
+    );
+    match job_rx.try_recv() {
+        Ok(WorkerJob::SessionIndex(SessionIndexOp::SetActive { local_id })) => {
+            assert_eq!(local_id, "s1", "active 要跟着走到目标行");
+        }
+        _ => panic!("留住行时只该发 SetActive（删行与改 active 是两件事）"),
+    }
+    assert!(job_rx.try_recv().is_err(), "不该再发 RemoveBlank");
+}
+
+/// 只建了空行（没跑、没内容）的未绑定会话仍旧回收 —— 否则左栏多一条谁也不再动的
+/// 「0 消息」空会话（Web `reclaim_disposable_blank_session` 回收的正是它）。
+#[test]
+fn leaving_an_untouched_blank_row_still_reclaims_it() {
+    use std::sync::mpsc;
+
+    use crate::tui_mode::test_support::{test_app, test_client, test_prefs};
+
+    let client = test_client();
+    let mut prefs = test_prefs();
+    let (job_tx, job_rx) = mpsc::channel();
+    let (ui_tx, ui_rx) = mpsc::channel();
+    let mut app = test_app(&client, &mut prefs, ui_rx, ui_tx, job_tx);
+    app.index.local_new_session = Some("s_new".into());
+    // `/conv new` 自己写的系统行不算内容。
+    app.st
+        .push_line(LineKind::System, "已登记新会话（左侧会话栏）");
+
+    app.leave_current_for_switch(Some("s1".into()));
+
+    assert!(app.index.unbound_row.is_none(), "空壳行不留");
+    match job_rx.try_recv() {
+        Ok(WorkerJob::SessionIndex(SessionIndexOp::RemoveBlank {
+            local_id,
+            next_active,
+        })) => {
+            assert_eq!(local_id, "s_new");
+            assert_eq!(next_active.as_deref(), Some("s1"));
+        }
+        _ => panic!("空壳行仍要回收"),
+    }
+}
+
+/// 点回留住的那一行：从停泊槽直接接回，**不**重发历史请求（槽里就是最新内容）。
+#[test]
+fn selecting_the_kept_unbound_row_returns_to_the_parked_session() {
+    use std::sync::mpsc;
+
+    use crate::tui_mode::test_support::{test_app, test_client, test_prefs};
+
+    let client = test_client();
+    let mut prefs = test_prefs();
+    let (job_tx, job_rx) = mpsc::channel();
+    let (ui_tx, ui_rx) = mpsc::channel();
+    let mut app = test_app(&client, &mut prefs, ui_rx, ui_tx, job_tx);
+
+    // 停泊槽里那条未绑定会话（键 `None`）。
+    app.st.conversation_id = None;
+    app.st.running = true;
+    app.st.push_line(LineKind::User, "还没绑定的一轮");
+    app.park_current_session();
+    // 当前视图是已绑定的 A；左栏里留着未绑定那条的行。
+    app.st.conversation_id = Some("cA".into());
+    let mut row_a = row("sA");
+    row_a.server_conversation_id = Some("cA".into());
+    app.st.sessions = vec![row_a, row("s_new")];
+    app.st.selected = 1;
+    app.index.unbound_row = Some("s_new".into());
+
+    app.use_selected();
+
+    assert!(app.st.conversation_id.is_none(), "接回的是那条未绑定会话");
+    assert!(app.st.running, "接回后仍是「正在生成」");
+    assert_eq!(
+        app.index.local_new_session.as_deref(),
+        Some("s_new"),
+        "记账回到 `local_new_session`（绑定 / 起名只认它）"
+    );
+    assert!(app.index.unbound_row.is_none(), "不再是「已离开但留着」");
+    assert!(
+        app.st.history_pending.is_none(),
+        "槽里就是最新内容：不该重发 GET /conversation/messages"
+    );
+    assert!(
+        app.parked.keys().any(Option::is_some),
+        "刚切走的 A 要进停泊槽"
+    );
+    // 这次切换不该动会话索引（草稿 / 权限投影那些顺手的 job 不算）。
+    while let Ok(job) = job_rx.try_recv() {
+        assert!(
+            !matches!(job, WorkerJob::SessionIndex(_)),
+            "切回留住的那一行不该发索引变更（它没有 cid 可绑）"
+        );
+    }
+}
+
+/// 还有一条未绑定会话留在左栏时 `/conv new` 拒绝新建：`unbound_row` 只有一个槽，而服务端
+/// 建空行会复用「空白行」—— 两条会话会抢同一个行 id。
+#[test]
+fn a_kept_unbound_session_blocks_conv_new() {
+    use std::sync::mpsc;
+
+    use crate::tui_mode::test_support::{test_app, test_client, test_prefs};
+
+    let client = test_client();
+    let mut prefs = test_prefs();
+    let (job_tx, job_rx) = mpsc::channel();
+    let (ui_tx, ui_rx) = mpsc::channel();
+    let mut app = test_app(&client, &mut prefs, ui_rx, ui_tx, job_tx);
+    app.index.unbound_row = Some("s_new".into());
+
+    app.new_session();
+
+    assert!(
+        job_rx.try_recv().is_err(),
+        "不该发 NewBlank：那会插出第二条未绑定会话"
+    );
+    let last = app.st.lines.last().expect("要说清为什么没新建");
+    assert!(last.text().contains("未绑定"), "{}", last.text());
+}
+
+/// 停在槽里的未绑定会话拿到 cid 时，绑定要落到**留住的那一行**上，而不是另插一行。
+#[test]
+fn a_parked_unbound_session_binds_the_row_kept_for_it() {
+    use std::sync::mpsc;
+
+    use crate::tui_mode::test_support::{test_app, test_client, test_prefs};
+
+    let client = test_client();
+    let mut prefs = test_prefs();
+    let (job_tx, job_rx) = mpsc::channel();
+    let (ui_tx, ui_rx) = mpsc::channel();
+    let mut app = test_app(&client, &mut prefs, ui_rx, ui_tx, job_tx);
+    app.index.unbound_row = Some("s_new".into());
+
+    app.bind_new_session("c_new");
+
+    match job_rx.try_recv() {
+        Ok(WorkerJob::SessionIndex(SessionIndexOp::BindServer {
+            local_id,
+            conversation_id,
+        })) => {
+            assert_eq!(local_id, "s_new", "cid 要落到留住的那一行");
+            assert_eq!(conversation_id, "c_new");
+        }
+        _ => panic!("应当发 BindServer，而不是另插一行（EnsureListed）"),
+    }
+}

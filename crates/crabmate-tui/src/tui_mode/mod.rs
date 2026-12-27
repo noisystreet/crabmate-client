@@ -335,6 +335,13 @@ impl LaneApp<'_> {
             return;
         }
         let Some(resume) = self.st.selected_resume() else {
+            // 选中的是「切走时留住的那条未绑定会话行」（issue #845）：它没有
+            // `server_conversation_id`，`selected_resume()` 只会给 `None` —— 得在拒绝之前
+            // 认出来，否则用户看到的是「该会话还没有 server conversation_id」这种死路。
+            if self.selected_is_kept_unbound_row() {
+                self.return_to_kept_unbound();
+                return;
+            }
             self.st.push_line(
                 LineKind::System,
                 "该会话还没有 server conversation_id：先发一条消息（首轮结束会自动绑定）",
@@ -362,7 +369,8 @@ impl LaneApp<'_> {
         // `replay_into` 里读它，于是切换路径上 prev 永远是 `None`，失败只能退到新会话）。
         let prev = self.st.conversation_id.clone();
         // 切走前回收「/conv new 建的空行」并把服务端 active 指过去（对齐 Web reclaim）。
-        self.leave_current_for_switch(&resume);
+        let next_row = self.row_id_for_conversation(&resume);
+        self.leave_current_for_switch(next_row);
         // 权限意图属于**上一个**会话：切走即清（同 Desktop 的 owner 规则）。留着它等于把
         // 「为 A 选的档」静默用到 B —— 选低了会报错，选高了不会。`/mode` `/role` 不清。
         self.overrides.permission_level = None;

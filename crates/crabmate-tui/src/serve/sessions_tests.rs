@@ -848,3 +848,42 @@ fn ensure_listed_trims_the_conversation_id() {
     assert_eq!(applied.sessions.as_array().map(Vec::len), Some(1));
     assert_eq!(applied.local_id, "s1");
 }
+
+#[test]
+fn set_active_only_moves_the_marker() {
+    // 留住未绑定会话那一行时只改 active（issue #845）：行一个都不许增删。
+    let raw = json!([
+        {"id":"s_blank","title":"新会话","messages":[]},
+        {"id":"s1","title":"keep","messages":[{"role":"user","content":"hi"}]}
+    ]);
+    let applied = apply_index_op(
+        &raw,
+        Some("s_blank"),
+        &SessionIndexOp::SetActive {
+            local_id: "s1".into(),
+        },
+        &stamp("x"),
+    )
+    .expect("apply");
+    assert_eq!(applied.sessions.as_array().map(Vec::len), Some(2), "不删行");
+    assert_eq!(applied.sessions, raw, "两行都原样");
+    assert_eq!(applied.active_session_id.as_deref(), Some("s1"));
+    assert_eq!(applied.local_id, "s1");
+}
+
+#[test]
+fn set_active_keeps_the_old_marker_when_the_row_is_gone() {
+    // 目标行已被别的端删掉：active 不能指向一条不存在的行。
+    let raw = json!([{"id":"s1","messages":[]}]);
+    let applied = apply_index_op(
+        &raw,
+        Some("s1"),
+        &SessionIndexOp::SetActive {
+            local_id: "gone".into(),
+        },
+        &stamp("x"),
+    )
+    .expect("行不存在也不报错");
+    assert_eq!(applied.active_session_id.as_deref(), Some("s1"));
+    assert_eq!(applied.sessions, raw);
+}
