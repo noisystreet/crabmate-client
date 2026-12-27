@@ -11,6 +11,8 @@ On release: move `[Unreleased]` entries into a new version section and tag (e.g.
 
 ## [Unreleased]
 
+- **TUI `/editor`: vim word motions, `f`/`t` jumps, counts, one line register (`yy`/`p`).**
+
 - **`cargo audit`: ignore RUSTSEC-2026-0724 (zbus 5, pinned by the tauri plugins).** (#879)
 
 - **Desktop `/help`: English placeholder usage; no code fence when markdown is off.**

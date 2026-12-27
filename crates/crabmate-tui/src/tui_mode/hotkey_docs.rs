@@ -85,7 +85,7 @@ const TOP_DOCS: [(Intent, &str, HotkeyGroup); 9] = [
 /// 分两类：对话区那几条就是 `hotkeys.rs` 里的 `is_*` 判据；面板与编辑器那几条判定在
 /// 设置面板的状态机与 `editor_view` / `input_keys` 里（它们本来就没有可查询的 id），
 /// 这里只产出文案 —— 改键位时那两处各自都有单测，措辞漂移则由「面板与表同源」的单测看守。
-const FIXED_DOCS: [(&str, &str, HotkeyGroup); 15] = [
+const FIXED_DOCS: [(&str, &str, HotkeyGroup); 18] = [
     ("Ctrl+C", "取消回合（再按一次强退）", HotkeyGroup::Chat),
     ("Ctrl+E", "思考展开/折叠", HotkeyGroup::Chat),
     ("Ctrl+O", "提交输入（Enter 同义）", HotkeyGroup::Chat),
@@ -105,6 +105,13 @@ const FIXED_DOCS: [(&str, &str, HotkeyGroup); 15] = [
         "复制当前文件路径（聊天视图里是复制回复）",
         HotkeyGroup::Editor,
     ),
+    ("w/b/e/^", "按词 / 行首非空白移动", HotkeyGroup::Editor),
+    (
+        "yy/p/P",
+        "复制 / 粘贴整行（p 贴到下一行）",
+        HotkeyGroup::Editor,
+    ),
+    ("3j/2dd", "数字前缀：动作重复 n 次", HotkeyGroup::Editor),
 ];
 
 impl TopHotkey {

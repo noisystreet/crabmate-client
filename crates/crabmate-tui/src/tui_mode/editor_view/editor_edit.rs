@@ -5,25 +5,34 @@
 //! 1. **编辑与保存都走 `raw`**（原文行：不展开 tab、不剥 `\r`），`lines`（展开过 tab）仍只用于渲染 ——
 //!    否则保存会把一份 tab 缩进的文件改写成 4 个空格。换行风格与末尾有没有换行在装载时记住，
 //!    保存时照原样拼回去（不把 CRLF 文件改成 LF）。
-//! 2. **只做 `Normal` / `Insert` 两道模式**。寄存器 / 宏 / 可视 / `:s` 都不做；`:` 只认
+//! 2. **只做 `Normal` / `Insert` 两道模式**。宏 / 可视 / `:s` 不做；`:` 只认
 //!    `w` / `q` / `wq` / `q!`。普通模式里未绑定的键**静默 no-op**（不落进缓冲）。
 //!    `Normal` 的 `Esc` 回**只读**（与 `:q` 同一条路，脏标照样拦）；`Insert` 的 `Esc`
-//!    只回 `Normal`。改键：`x` `X` `s` `S` `D` `C` `~` `J` `r<c>` `dd` `o` `O`。
+//!    只回 `Normal`。改键：`x` `X` `s` `S` `D` `C` `~` `J` `r<c>` `dd` `o` `O`；移动：
+//!    `h` `j` `k` `l` `w` `b` `e` `^` `0` `$` `G` `gg` `f<c>` `t<c>`；数字前缀 `3j` /
+//!    `2dd` / `3x`（`0` 在没敲计数时仍是「到行首」）；`yy` / `dd` 写**一个**无名行寄存器，
+//!    `p` / `P` 贴到当前行下 / 上方（只按行，不做字符级粘贴）。
 //! 3. **纯逻辑**：`handle` 只吃 `KeyEvent`、只改 `raw` 与光标，host 上直接可测。
 //!
 //! 单独成文件的理由与 `editor_find` 相同：`editor_view/mod.rs` 贴着 920 行/文件门禁。
+//! 贴着同一道门的还有三个子模块：`editor_edit_ops`（改文本的动作）、`editor_edit_insert`
+//! （Insert 那一半）、`editor_edit_motion`（词移动与行内找字符）。
 
 use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 use ratatui::style::{Modifier, Style};
 use ratatui::text::Span;
 use unicode_width::{UnicodeWidthChar, UnicodeWidthStr};
 
+mod editor_edit_insert;
+/// 只读光标（`editor_nav`）也用同一份词移动，所以对 `editor_view` 可见。
+pub(super) mod editor_edit_motion;
 mod editor_edit_ops;
 
 use super::super::LaneApp;
 use super::super::state::LineKind;
 use super::{EditorMode, EditorState};
 use crate::serve::FILE_VIEW_MAX_LINES;
+use editor_edit_motion::WordStep;
 
 /// 两道模式。
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
@@ -62,6 +71,24 @@ pub(crate) enum VimOutcome {
     QuitForce,
 }
 
+/// 等第二个键的半个命令（`pending` 里那个）。
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Pending {
+    /// `d`（等 `dd`：删 `n` 行）
+    Delete,
+    /// `y`（等 `yy`：把 `n` 行放进寄存器）
+    Yank,
+    /// `g`（等 `gg`：到第 `n` 行）
+    Goto,
+    /// `r`（等 `r<c>`：换掉光标处那个字符）
+    Replace,
+    /// `f` / `t`（等目标字符：`till` = 停在它前一格）
+    Find {
+        /// `true` = `t`（停在目标前一格），`false` = `f`（落在目标上）。
+        till: bool,
+    },
+}
+
 /// 编辑态的全部状态：原文行 + 光标 + 模式 + 脏标。
 #[derive(Debug, Default)]
 pub(crate) struct EditorEdit {
@@ -82,8 +109,12 @@ pub(crate) struct EditorEdit {
     /// 光标：`raw` 的行 / 字符下标（`col` 可以等于该行字符数 = 行尾）。
     pub row: usize,
     pub col: usize,
-    /// 等第二个键：`d`（`dd`）/ `g`（`gg`）。
-    pending: Option<char>,
+    /// 等第二个键的半个命令（`dd` / `yy` / `gg` / `r<c>` / `f<c>` / `t<c>`）。
+    pending: Option<Pending>,
+    /// 数字前缀（`3j` / `2dd`）：`None` = 没在敲计数。由吃它的那条命令取走。
+    count: Option<usize>,
+    /// 一个**无名行寄存器**：`yy` / `dd` 写、`p` / `P` 贴（只存整行，不做字符级粘贴）。
+    reg: Option<Vec<String>>,
     /// `:` 命令行缓冲（`Some` = 正在敲命令）。
     cmdline: Option<String>,
     /// 给提示行的一句话（未进编辑的原因 / 保存失败 / 已保存 / 未知命令）。
@@ -126,6 +157,8 @@ impl EditorEdit {
         self.row = 0;
         self.col = 0;
         self.pending = None;
+        self.count = None;
+        self.reg = None;
         self.cmdline = None;
         self.note = None;
     }
@@ -161,12 +194,15 @@ impl EditorEdit {
     pub(super) fn handle(&mut self, key: &KeyEvent) -> (VimOutcome, bool) {
         // 滚动键与 Ctrl 组合不归编辑内核：`PgUp/PgDn`、`Alt+↑↓` 是只读视图那套，
         // 除 `Ctrl+S` 之外的 Ctrl 组合（`Ctrl+C` 取消回合等）更不能被吞。
+        // 交回去的同时把敲到一半的数字前缀作废（否则回来按 `j` 还带着那个计数）。
         if key.modifiers.contains(KeyModifiers::ALT)
             || matches!(key.code, KeyCode::PageUp | KeyCode::PageDown)
         {
+            self.count = None;
             return (VimOutcome::Ignore, false);
         }
         if key.modifiers.contains(KeyModifiers::CONTROL) {
+            self.count = None;
             let out = if matches!(key.code, KeyCode::Char('s')) {
                 VimOutcome::Save
             } else {
@@ -180,8 +216,10 @@ impl EditorEdit {
         // Normal 里的 `Esc` 回**只读**（与 `:q` 同一条路：有未保存改动照样被拦下并给提示）。
         // Insert 的 `Esc` 仍是「回 Normal」（在 `insert_key` 里）—— 两步分开，别一步到位。
         if self.mode == VimMode::Normal && key.code == KeyCode::Esc {
-            // `d` / `g` / `r` 的半个命令也一并作废（否则被拦下后那一键还挂着）。
+            // `d` / `y` / `g` / `r` / `f` / `t` 的半个命令与数字前缀也一并作废
+            // （否则被拦下后那一键还挂着）。
             self.pending = None;
+            self.count = None;
             return (VimOutcome::Quit, false);
         }
         let changed = match self.mode {
@@ -228,58 +266,50 @@ impl EditorEdit {
         }
     }
 
-    /// Insert 模式的一键。
-    fn insert_key(&mut self, key: &KeyEvent) -> bool {
-        match key.code {
-            KeyCode::Esc => {
-                // 回 Normal：与 vim 一致，光标左移一格（`a` 进的 Insert 才落回原处）。
-                self.mode = VimMode::Normal;
-                self.col = self.col.saturating_sub(1);
-                false
-            }
-            KeyCode::Char(c) => {
-                self.insert_char(c);
-                true
-            }
-            KeyCode::Enter => {
-                self.split_line();
-                true
-            }
-            KeyCode::Backspace => self.backspace(),
-            KeyCode::Delete => self.delete_forward(),
-            KeyCode::Left => {
-                self.col = self.col.saturating_sub(1);
-                false
-            }
-            KeyCode::Right => {
-                self.col += 1;
-                false
-            }
-            KeyCode::Up => {
-                self.row = self.row.saturating_sub(1);
-                false
-            }
-            KeyCode::Down => {
-                self.row += 1;
-                false
-            }
-            KeyCode::Home => {
-                self.col = 0;
-                false
-            }
-            KeyCode::End => {
-                self.col = usize::MAX;
-                false
-            }
-            _ => false,
+    /// 数字前缀：`1`–`9` 起头，`0` 只在**已有计数**时算数字（否则它是「到行首」）。
+    fn count_digit(&mut self, key: &KeyEvent) -> bool {
+        let KeyCode::Char(c) = key.code else {
+            return false;
+        };
+        if !c.is_ascii_digit() || (c == '0' && self.count.is_none()) {
+            return false;
         }
+        let digit = c as usize - '0' as usize;
+        let acc = self
+            .count
+            .unwrap_or(0)
+            .saturating_mul(10)
+            .saturating_add(digit);
+        self.count = Some(acc);
+        true
+    }
+
+    /// 记下「等第二键」的前缀，并把还没吃掉的计数留给真正动手的那个键。
+    fn pend(&mut self, pending: Pending, n: usize) -> bool {
+        if n > 1 {
+            self.count = Some(n);
+        }
+        self.pending = Some(pending);
+        false
+    }
+
+    /// `w` / `b` / `e` 这类纯移动：只挪光标，不改文本。
+    fn motion(&mut self, n: usize, step: WordStep) -> bool {
+        self.word_move(n, step);
+        false
     }
 
     /// Normal 模式的一键。未绑定的键**静默 no-op**（不落进缓冲）。
+    ///
+    /// 数字前缀在这里累积（[`Self::count_digit`]）；等第二键的前缀（[`Self::pend`]）不吃计数。
     fn normal_key(&mut self, key: &KeyEvent) -> bool {
         if let Some(p) = self.pending.take() {
             return self.pending_key(p, key);
         }
+        if self.count_digit(key) {
+            return false;
+        }
+        let n = self.count.take().unwrap_or(1);
         match key.code {
             KeyCode::Char(':') => {
                 self.cmdline = Some(String::new());
@@ -312,19 +342,17 @@ impl EditorEdit {
                 self.open_line(false);
                 true
             }
-            KeyCode::Char('d') => {
-                self.pending = Some('d');
-                false
-            }
-            KeyCode::Char('g') => {
-                self.pending = Some('g');
-                false
-            }
-            KeyCode::Char('x') | KeyCode::Delete => self.delete_forward(),
-            KeyCode::Char('X') => self.delete_backward(),
+            KeyCode::Char('d') => self.pend(Pending::Delete, n),
+            KeyCode::Char('y') => self.pend(Pending::Yank, n),
+            KeyCode::Char('g') => self.pend(Pending::Goto, n),
+            KeyCode::Char('r') => self.pend(Pending::Replace, n),
+            KeyCode::Char('f') => self.pend(Pending::Find { till: false }, n),
+            KeyCode::Char('t') => self.pend(Pending::Find { till: true }, n),
+            KeyCode::Char('x') | KeyCode::Delete => self.delete_chars(n),
+            KeyCode::Char('X') => self.delete_backward(n),
             // `s` / `S` / `C`：先删再进 Insert（vim 同款：这一步是「改」不是「换模式」）。
             KeyCode::Char('s') => {
-                let changed = self.delete_forward();
+                let changed = self.delete_chars(1);
                 self.mode = VimMode::Insert;
                 changed
             }
@@ -342,25 +370,29 @@ impl EditorEdit {
             KeyCode::Char('~') => self.toggle_case(),
             KeyCode::Char('u') => self.undo_pop(),
             KeyCode::Char('J') => self.join_next_line(),
-            // `r<c>`：等第二个键（`pending` 里那个 `r`）。
-            KeyCode::Char('r') => {
-                self.pending = Some('r');
+            KeyCode::Char('p') => self.paste_lines(false, n),
+            KeyCode::Char('P') => self.paste_lines(true, n),
+            KeyCode::Char('w') => self.motion(n, WordStep::Forward),
+            KeyCode::Char('b') => self.motion(n, WordStep::Back),
+            KeyCode::Char('e') => self.motion(n, WordStep::End),
+            KeyCode::Char('^') => {
+                self.goto_first_non_blank();
                 false
             }
             KeyCode::Char('h') | KeyCode::Left => {
-                self.col = self.col.saturating_sub(1);
+                self.col = self.col.saturating_sub(n);
                 false
             }
             KeyCode::Char('l') | KeyCode::Right => {
-                self.col += 1;
+                self.col += n;
                 false
             }
             KeyCode::Char('j') | KeyCode::Down => {
-                self.row += 1;
+                self.row += n;
                 false
             }
             KeyCode::Char('k') | KeyCode::Up => {
-                self.row = self.row.saturating_sub(1);
+                self.row = self.row.saturating_sub(n);
                 false
             }
             KeyCode::Char('0') | KeyCode::Home => {
@@ -372,7 +404,7 @@ impl EditorEdit {
                 false
             }
             KeyCode::Char('G') => {
-                self.row = usize::MAX;
+                self.row = counted_row(n, true);
                 self.col = 0;
                 false
             }
@@ -380,16 +412,26 @@ impl EditorEdit {
         }
     }
 
-    /// `dd` / `gg` 的第二键；匹配不上就什么都不做（`pending` 已经消费掉）。
-    fn pending_key(&mut self, pending: char, key: &KeyEvent) -> bool {
+    /// 半个命令的第二键（`dd` / `yy` / `gg` / `r<c>` / `f<c>` / `t<c>`）；
+    /// 匹配不上就什么都不做（`pending` 已经消费掉）。计数在**这里**才真正用上。
+    fn pending_key(&mut self, pending: Pending, key: &KeyEvent) -> bool {
+        let n = self.count.take().unwrap_or(1);
         match (pending, key.code) {
-            ('d', KeyCode::Char('d')) => self.delete_line(),
-            ('g', KeyCode::Char('g')) => {
-                self.row = 0;
+            (Pending::Delete, KeyCode::Char('d')) => self.delete_lines(n),
+            (Pending::Yank, KeyCode::Char('y')) => {
+                self.yank_lines(n);
+                false
+            }
+            (Pending::Goto, KeyCode::Char('g')) => {
+                self.row = counted_row(n, false);
                 self.col = 0;
                 false
             }
-            ('r', KeyCode::Char(c)) => self.replace_char(c),
+            (Pending::Replace, KeyCode::Char(c)) => self.replace_char(c),
+            (Pending::Find { till }, KeyCode::Char(c)) => {
+                self.find_in_line(c, n, till);
+                false
+            }
             _ => false,
         }
     }
@@ -408,69 +450,6 @@ impl EditorEdit {
             VimMode::Normal => len.saturating_sub(1),
         };
         self.col = self.col.min(max);
-    }
-
-    fn insert_char(&mut self, c: char) {
-        let at = col_byte(&self.raw[self.row], self.col);
-        self.raw[self.row].insert(at, c);
-        self.col += 1;
-    }
-
-    /// `Enter`：在光标处断行（光标落到新行行首）。
-    fn split_line(&mut self) {
-        let line = &mut self.raw[self.row];
-        let at = line
-            .char_indices()
-            .nth(self.col)
-            .map_or(line.len(), |(i, _)| i);
-        let tail = line.split_off(at);
-        self.raw.insert(self.row + 1, tail);
-        self.row += 1;
-        self.col = 0;
-    }
-
-    fn backspace(&mut self) -> bool {
-        if self.col > 0 {
-            let row = self.row;
-            let at = col_byte(&self.raw[row], self.col - 1);
-            self.raw[row].remove(at);
-            self.col -= 1;
-            return true;
-        }
-        if self.row == 0 {
-            return false;
-        }
-        let cur = self.raw.remove(self.row);
-        self.row -= 1;
-        self.col = self.raw[self.row].chars().count();
-        self.raw[self.row].push_str(&cur);
-        true
-    }
-
-    fn delete_forward(&mut self) -> bool {
-        let row = self.row;
-        let at = col_byte(&self.raw[row], self.col);
-        if at >= self.raw[row].len() {
-            return false;
-        }
-        self.raw[row].remove(at);
-        true
-    }
-
-    /// `dd`：删掉当前行。只剩一行时把它清空（与 vim 一致：文件至少要留一行）。
-    fn delete_line(&mut self) -> bool {
-        if self.raw.len() == 1 {
-            if self.raw[0].is_empty() {
-                return false;
-            }
-            self.raw[0].clear();
-            self.col = 0;
-            return true;
-        }
-        self.raw.remove(self.row);
-        self.row = self.row.min(self.raw.len() - 1);
-        self.col = 0;
-        true
     }
 
     /// `o` / `O`：在当前行下 / 上开一行并进 Insert。
@@ -705,205 +684,21 @@ fn col_byte(line: &str, col: usize) -> usize {
     line.char_indices().nth(col).map_or(line.len(), |(i, _)| i)
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    fn key(code: KeyCode) -> KeyEvent {
-        KeyEvent::new(code, KeyModifiers::NONE)
-    }
-
-    fn press(ed: &mut EditorEdit, code: KeyCode) {
-        let _ = ed.handle(&key(code));
-    }
-
-    fn typed(ed: &mut EditorEdit, text: &str) {
-        for ch in text.chars() {
-            press(ed, KeyCode::Char(ch));
-        }
-    }
-
-    fn loaded(text: &str) -> EditorEdit {
-        let mut ed = EditorEdit::default();
-        ed.load(text, FILE_VIEW_MAX_LINES);
-        ed.active = true;
-        ed
-    }
-
-    /// `i` 进 Insert 敲字；`Esc` 回 Normal；文本与光标都对。
-    #[test]
-    fn insert_mode_types_and_esc_returns_to_normal() {
-        let mut ed = loaded("alpha\nbeta\n");
-        press(&mut ed, KeyCode::Char('i'));
-        typed(&mut ed, "XY");
-        assert_eq!(ed.mode, VimMode::Insert);
-        assert_eq!(ed.raw[0], "XYalpha");
-        press(&mut ed, KeyCode::Esc);
-        assert_eq!(ed.mode, VimMode::Normal);
-        assert_eq!(ed.col, 1, "Esc 后光标左移一格（vim 语义）");
-        assert!(ed.dirty);
-    }
-
-    /// `a` 在光标**后**开插；`A` 到行尾。
-    #[test]
-    fn a_and_upper_a_append() {
-        let mut ed = loaded("ab");
-        press(&mut ed, KeyCode::Char('a'));
-        typed(&mut ed, "Z");
-        assert_eq!(ed.raw[0], "aZb");
-        press(&mut ed, KeyCode::Esc);
-        press(&mut ed, KeyCode::Char('A'));
-        typed(&mut ed, "!");
-        assert_eq!(ed.raw[0], "aZb!");
-    }
-
-    /// `x` 删当前字符、`dd` 删整行、`o` / `O` 开新行并进 Insert。
-    #[test]
-    fn x_dd_o_and_upper_o_edit_lines() {
-        let mut ed = loaded("one\ntwo\nthree");
-        press(&mut ed, KeyCode::Char('x'));
-        assert_eq!(ed.raw[0], "ne");
-        press(&mut ed, KeyCode::Char('d'));
-        press(&mut ed, KeyCode::Char('d'));
-        assert_eq!(
-            ed.raw,
-            vec!["two", "three"],
-            "dd 删掉当前行，光标落到下一行行首"
-        );
-        press(&mut ed, KeyCode::Char('o'));
-        typed(&mut ed, "new");
-        assert_eq!(ed.raw, vec!["two", "new", "three"]);
-        press(&mut ed, KeyCode::Esc);
-        press(&mut ed, KeyCode::Char('O'));
-        assert_eq!(ed.raw[1], "", "O 在当前行上方开一行");
-        assert_eq!(ed.mode, VimMode::Insert);
-    }
-
-    /// 移动键：`j` / `k` / `0` / `$` / `G` / `gg`，以及 Normal 下不越过行尾。
-    #[test]
-    fn motions_clamp_to_the_line() {
-        let mut ed = loaded("ab\ncdef\nghi");
-        press(&mut ed, KeyCode::Char('$'));
-        assert_eq!(ed.col, 1, "Normal 的光标停在该行最后一个字符上");
-        press(&mut ed, KeyCode::Char('j'));
-        press(&mut ed, KeyCode::Char('$'));
-        assert_eq!((ed.row, ed.col), (1, 3));
-        press(&mut ed, KeyCode::Char('g'));
-        press(&mut ed, KeyCode::Char('g'));
-        assert_eq!((ed.row, ed.col), (0, 0));
-        press(&mut ed, KeyCode::Char('G'));
-        assert_eq!(ed.row, 2);
-        press(&mut ed, KeyCode::Char('0'));
-        assert_eq!(ed.col, 0);
-    }
-
-    /// Insert 下 `Enter` 断行、`Backspace` 跨行合并、`Delete` 向后删。
-    #[test]
-    fn enter_splits_and_backspace_joins_lines() {
-        let mut ed = loaded("ab");
-        press(&mut ed, KeyCode::Char('A'));
-        press(&mut ed, KeyCode::Enter);
-        typed(&mut ed, "cd");
-        assert_eq!(ed.raw, vec!["ab", "cd"]);
-        press(&mut ed, KeyCode::Home);
-        press(&mut ed, KeyCode::Backspace);
-        assert_eq!(ed.raw, vec!["abcd"], "行首 Backspace 合并到上一行行尾");
-        press(&mut ed, KeyCode::End);
-        press(&mut ed, KeyCode::Left);
-        press(&mut ed, KeyCode::Delete);
-        assert_eq!(ed.raw[0], "abc");
-    }
-
-    /// `:w` / `:q` / `:q!` / `:wq` 分别是哪一路动作；未知命令写进 note 而不是静默。
-    #[test]
-    fn colon_commands_map_to_outcomes() {
-        let mut ed = loaded("x");
-        press(&mut ed, KeyCode::Char(':'));
-        typed(&mut ed, "w");
-        let (out, _) = ed.handle(&key(KeyCode::Enter));
-        assert_eq!(out, VimOutcome::Save);
-        press(&mut ed, KeyCode::Char(':'));
-        typed(&mut ed, "q!");
-        let (out, _) = ed.handle(&key(KeyCode::Enter));
-        assert_eq!(out, VimOutcome::QuitForce);
-        press(&mut ed, KeyCode::Char(':'));
-        typed(&mut ed, "zz");
-        let (out, _) = ed.handle(&key(KeyCode::Enter));
-        assert_eq!(out, VimOutcome::None);
-        assert!(ed.note.unwrap_or_default().contains("未知命令"));
-    }
-
-    /// `Ctrl+S` 是 Save；其它 Ctrl 组合与滚动键 `Ignore`（交回只读视图那套）。
-    #[test]
-    fn ctrl_s_saves_and_other_keys_are_ignored() {
-        let mut ed = loaded("x");
-        let (out, _) = ed.handle(&KeyEvent::new(KeyCode::Char('s'), KeyModifiers::CONTROL));
-        assert_eq!(out, VimOutcome::Save);
-        let (out, _) = ed.handle(&KeyEvent::new(KeyCode::Char('c'), KeyModifiers::CONTROL));
-        assert_eq!(out, VimOutcome::Ignore);
-        let (out, _) = ed.handle(&key(KeyCode::PageDown));
-        assert_eq!(out, VimOutcome::Ignore);
-    }
-
-    /// 保存载荷：tab 不被展开、CRLF 与末尾换行照原样拼回去。
-    #[test]
-    fn text_round_trips_tabs_crlf_and_trailing_newline() {
-        let mut ed = EditorEdit::default();
-        ed.load("a\tb\r\nc\r\n", FILE_VIEW_MAX_LINES);
-        assert_eq!(ed.text(), "a\tb\r\nc\r\n");
-        ed.active = true;
-        press(&mut ed, KeyCode::Char('x'));
-        assert_eq!(
-            ed.text(),
-            "\tb\r\nc\r\n",
-            "编辑改的是原文行（没把 tab 变 4 空格）"
-        );
-        let mut lf = EditorEdit::default();
-        lf.load("a\nb", FILE_VIEW_MAX_LINES);
-        assert_eq!(lf.text(), "a\nb", "原来没有末尾换行，就别补一个");
-    }
-
-    /// 空文件也能进编辑（`raw` 留一行占位）；`load` 之后脏标是干净的。
-    #[test]
-    fn an_empty_file_still_has_a_line_to_edit() {
-        let mut ed = EditorEdit::default();
-        ed.load("", FILE_VIEW_MAX_LINES);
-        assert_eq!(ed.raw, vec![""]);
-        ed.active = true;
-        press(&mut ed, KeyCode::Char('i'));
-        typed(&mut ed, "hi");
-        assert_eq!(ed.raw[0], "hi");
-        assert!(ed.dirty);
-    }
-
-    /// 光标显示列：tab 按 4 列换算（渲染要把光标画在展开后的那一列上）。
-    #[test]
-    fn display_col_expands_tabs() {
-        let mut ed = EditorEdit::default();
-        ed.load("\tx", FILE_VIEW_MAX_LINES);
-        ed.col = 1;
-        assert_eq!(ed.display_col(), 4);
-    }
-
-    /// `with_cursor` 把指定显示列那一格染反色；行尾（越界）补一个反色空格。
-    #[test]
-    fn with_cursor_marks_exactly_one_cell() {
-        let line = vec![Span::raw("ab".to_string()), Span::raw("cd".to_string())];
-        let marked = with_cursor(line.clone(), 2);
-        let text: String = marked.iter().map(|s| s.content.to_string()).collect();
-        assert_eq!(text, "abcd");
-        assert_eq!(
-            marked
-                .iter()
-                .filter(|s| s.style.add_modifier.contains(Modifier::REVERSED))
-                .map(|s| s.content.to_string())
-                .collect::<Vec<_>>(),
-            vec!["c".to_string()]
-        );
-        let tail = with_cursor(line, 9);
-        assert_eq!(tail.last().unwrap().content.to_string(), " ");
+/// `G` / `gg` 的落点：没敲计数时是末行（`usize::MAX`，由 `clamp` 收到末行）或首行；
+/// `3G` / `3gg` 是第 3 行。
+fn counted_row(n: usize, last: bool) -> usize {
+    if n > 1 {
+        n - 1
+    } else if last {
+        usize::MAX
+    } else {
+        0
     }
 }
+
+#[cfg(test)]
+#[path = "editor_edit_core_tests.rs"]
+mod core_tests;
 
 // 编辑态在 `EditorState` 上的那几个方法单测（单独成文件，见该文件的头注释）。
 #[cfg(test)]
@@ -917,3 +712,7 @@ mod keys_tests;
 #[cfg(test)]
 #[path = "editor_edit_guard_tests.rs"]
 mod guard_tests;
+
+#[cfg(test)]
+#[path = "editor_edit_motion_tests.rs"]
+mod motion_tests;
