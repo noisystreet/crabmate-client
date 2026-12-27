@@ -29,7 +29,7 @@ fn replay_prefers_real_summary_over_output() {
 #[test]
 fn replay_derives_the_command_from_the_output_when_summary_is_missing() {
     let body = r#"{"crabmate_tool":{"name":"run_command","ok":true,"output":"命令：git status\n退出码：0"}}"#;
-    let (text, ok, _detail) = tool_history_row("run_command", body);
+    let (text, ok, _detail, _path) = tool_history_row("run_command", body);
     assert_eq!(text, "✓ 命令执行: git status", "ok={ok:?}");
 }
 
@@ -128,7 +128,7 @@ fn failed_replay_without_a_fallback_keeps_the_draft_off_the_new_session() {
 #[test]
 fn tool_history_row_uses_done_mark_and_truncates_head() {
     let long = format!("{}\ntail", "x".repeat(TOOL_HEAD_WIDTH * 2));
-    let (text, ok, detail) = tool_history_row("read_file", &long);
+    let (text, ok, detail, _path) = tool_history_row("read_file", &long);
     assert!(text.starts_with("? 读取文件: "), "got {text}");
     assert!(text.chars().count() < TOOL_HEAD_WIDTH + 32, "got {text}");
     assert_eq!(ok, None, "纯文本结果没有成败信号");
@@ -141,7 +141,7 @@ fn tool_history_row_uses_done_mark_and_truncates_head() {
 #[test]
 fn envelope_body_is_unwrapped_like_the_live_path() {
     let body = r#"{"crabmate_tool":{"v":1,"name":"read_file","summary":"read file: a.rs","ok":true,"output":"content\nmore"}}"#;
-    let (text, ok, detail) = tool_history_row("read_file", body);
+    let (text, ok, detail, _path) = tool_history_row("read_file", body);
     assert_eq!((text, ok), ("✓ 读取文件: a.rs".to_string(), Some(true)));
     assert!(
         detail.is_some(),
@@ -154,7 +154,7 @@ fn envelope_body_is_unwrapped_like_the_live_path() {
 #[test]
 fn unknown_summary_shape_falls_back_to_the_generic_signal() {
     let body = r#"{"crabmate_tool":{"v":1,"name":"read_file","summary":"读：a.rs","ok":true,"output":"content\nmore"}}"#;
-    let (text, ok, _detail) = tool_history_row("read_file", body);
+    let (text, ok, _detail, _path) = tool_history_row("read_file", body);
     assert_eq!((text, ok), ("✓ 读取文件: 文件".to_string(), Some(true)));
 }
 
@@ -162,7 +162,7 @@ fn unknown_summary_shape_falls_back_to_the_generic_signal() {
 #[test]
 fn envelope_without_summary_falls_back_to_output_head() {
     let body = r#"{"crabmate_tool":{"v":1,"name":"exec","output":"exit 0\n…"}}"#;
-    let (text, ok, _detail) = tool_history_row("exec", body);
+    let (text, ok, _detail, _path) = tool_history_row("exec", body);
     assert_eq!((text, ok), ("? exec: exit 0".to_string(), None));
 }
 
@@ -170,7 +170,7 @@ fn envelope_without_summary_falls_back_to_output_head() {
 fn tool_history_row_without_body_keeps_name_only() {
     assert_eq!(
         tool_history_row("bash", "   "),
-        ("? bash".to_string(), None, None)
+        ("? bash".to_string(), None, None, None)
     );
 }
 
@@ -197,12 +197,13 @@ fn rows_to_lines_maps_roles_and_folds_tool_body() {
     assert_eq!(
         rows_to_lines(&resp),
         vec![
-            (LineKind::User, "问题".to_string(), None, None),
-            (LineKind::Thinking, "先想想".to_string(), None, None),
-            (LineKind::Assistant, "回答".to_string(), None, None),
+            (LineKind::User, "问题".to_string(), None, None, None),
+            (LineKind::Thinking, "先想想".to_string(), None, None, None),
+            (LineKind::Assistant, "回答".to_string(), None, None, None),
             (
                 LineKind::Tool,
                 "? 读取文件: 1|fn main() {}".to_string(),
+                None,
                 None,
                 None,
             ),
@@ -274,7 +275,7 @@ fn replayed_assistant_text_drops_orphan_fence() {
         }]
     }));
     let rows = rows_to_lines(&resp);
-    let (kind, text, _, _) = rows.first().expect("应有一行");
+    let (kind, text, _, _, _) = rows.first().expect("应有一行");
     assert_eq!(*kind, LineKind::Assistant);
     assert!(!text.contains("```"), "孤儿开符应被降级：{text:?}");
     assert!(text.contains("结论"), "{text:?}");
@@ -653,7 +654,7 @@ fn note_signal_stays_untruncated_for_the_detail_scrub() {
         "信号本身不截断：{}",
         signal.chars().count()
     );
-    let (text, _, _) = tool_history_row("read_file", &body);
+    let (text, _, _, _) = tool_history_row("read_file", &body);
     assert!(
         text.chars().count() < signal.chars().count(),
         "显示那一行仍是截断过的"

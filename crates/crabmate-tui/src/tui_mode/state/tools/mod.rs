@@ -73,7 +73,7 @@ impl UiState {
         ok: Option<bool>,
         note: Option<&str>,
         detail: Option<&str>,
-    ) {
+    ) -> usize {
         let display = if name.trim().is_empty() { "tool" } else { name };
         let text = tool_end_text(display, ok, note);
         let idx = self.tool_pending.remove(tool_call_id);
@@ -106,6 +106,7 @@ impl UiState {
         // 全文挂到**最终落定的那一行**上：原位更新与补行两条路都要挂，否则
         // 「续流中段才拿到的结果」就没有详情可展开。
         self.remember_detail(row, detail);
+        row
     }
 
     /// 把一次工具调用的全文挂到它的行上（`/detail` 的唯一写入点）。
@@ -141,6 +142,20 @@ impl UiState {
         );
     }
 
+    /// 记下这一行工具卡指向的文件（issue #845 项 4；`primary_path` 的结果）。
+    ///
+    /// 与 [`Self::remember_detail`] 同一把键（行 uid）；空白 / `None` 不写 —— 没路径的行
+    /// 就该查不到，`/detail` 浮层据此把那一下变成「说清楚为什么开不了」而不是开空壳。
+    pub(crate) fn remember_tool_path(&mut self, row: usize, path: Option<&str>) {
+        let Some(path) = path.map(str::trim).filter(|p| !p.is_empty()) else {
+            return;
+        };
+        let Some(uid) = self.lines.get(row).map(LogLine::uid) else {
+            return;
+        };
+        self.tool_paths.insert(uid, path.to_string());
+    }
+
     /// 腾出总量预算（口径见 [`DETAIL_TOTAL_CHARS`]）。
     ///
     /// 丢的顺序是「**行序最早的先丢**」。不能直接 `pop_first()`：`BTreeMap` 现在按 uid
@@ -159,6 +174,7 @@ impl UiState {
             let Some(dropped) = self.tool_details.remove(&uid) else {
                 break;
             };
+            self.tool_paths.remove(&uid);
             self.detail_chars = self
                 .detail_chars
                 .saturating_sub(dropped.text.chars().count());

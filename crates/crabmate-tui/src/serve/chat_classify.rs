@@ -77,6 +77,8 @@ pub(crate) enum LineAction {
         note: Option<String>,
         /// 完整输出（不含 partial 增量帧）；空输出为 `None`。
         detail: Option<String>,
+        /// 这一行工具卡指向的文件（issue #845 项 4；共享层 `primary_path` 的结果）。
+        path: Option<String>,
     },
     /// 带 `tiktokenPromptTokens` 的帧（`RUN_FINISHED` / `CUSTOM conversation_saved`）的用量快照：
     /// 这是唯一携带 `used_input_tokens` 的来源（状态行上下文段与会话内水位靠它）。
@@ -489,6 +491,7 @@ fn tool_result_action(info: ToolResultInfo) -> LineAction {
         ok: info.ok,
         note,
         detail,
+        path: crabmate_tool_card::primary_path(&card),
     }
 }
 
@@ -743,6 +746,7 @@ mod tests {
                 ok,
                 note,
                 detail,
+                ..
             } => {
                 assert_eq!(tool_call_id, "tc-1");
                 assert_eq!(name, "exec");

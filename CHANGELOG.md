@@ -11,6 +11,8 @@ On release: move `[Unreleased]` entries into a new version section and tag (e.g.
 
 ## [Unreleased]
 
+- **TUI: press `o` in the `/detail` overlay to open that tool row's file in `/editor`.** (#845)
+
 - **TUI: `/mv <from> <to>` renames a workspace file, never overwriting silently.** (#845)
 
 - **TUI: a kept row lets you switch back to a parked unbound session.** (#845)

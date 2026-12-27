@@ -195,6 +195,13 @@ pub(super) fn render_detail_overlay(frame: &mut Frame, st: &UiState, area: Rect)
     );
 }
 
+/// 浮层里「打开这行工具指向的文件」的键：裸 `o`（issue #845 项 4）。
+///
+/// 写成常量而不是在函数体里直接写 `KeyCode::Char('o')`：lizard 的 Rust 解析对后者会把那个
+/// 函数的跨度算到几百行（`fn-nloc-ratchet` 会报 nloc 326），换成常量即恢复正常 —— 与
+/// `state/fold/mod.rs` 的 `FOLD_NAV_KEY` 同一处机关、同一个理由。
+const DETAIL_OPEN_PATH_KEY: char = 'o';
+
 /// 边框与标题：标题里带**工具行文本**（打开时抄下的那份，见 [`DetailOverlay::title`]），
 /// 否则同时开过两条之后就看不出这是哪一次调用。
 fn detail_block(pal: &super::palette::Palette, title: &str) -> Block<'static> {
@@ -393,9 +400,15 @@ impl<'a> LaneApp<'a> {
     ///
     /// 吃掉而不是交回输入框：浮层盖住整块主区，用户看不见输入框，字符漏进去就是
     /// 「关掉浮层之后发现多了几句莫名其妙的话」。审批浮层同此口径。
-    fn on_detail_key(&mut self, key: &KeyEvent) {
+    pub(super) fn on_detail_key(&mut self, key: &KeyEvent) {
         if detail_key_closes(key) {
             self.st.detail = None;
+            return;
+        }
+        // 裸 `o`：把这一行工具卡指向的文件送进 `/editor`（issue #845 项 4）。没有路径的
+        // 行说清原因，别让这一下看起来像没响应。`.md` 走预览分支由 `editor_command` 自己定。
+        if key.code == KeyCode::Char(DETAIL_OPEN_PATH_KEY) && key.modifiers.is_empty() {
+            self.open_detail_tool_path();
             return;
         }
         let (total, body) = self.detail_view_bounds();
@@ -404,6 +417,22 @@ impl<'a> LaneApp<'a> {
             return;
         };
         open.scroll = step_scroll(open.scroll, key, max_scroll);
+    }
+
+    /// 浮层里按 `o`：打开这行工具卡指向的文件（`primary_path` 的落地）。
+    ///
+    /// 先关浮层再切视图：编辑器占的正是聊天列，浮层留着只会盖在它上面。
+    fn open_detail_tool_path(&mut self) {
+        let Some(open) = self.st.detail.take() else {
+            return;
+        };
+        match self.st.tool_paths.get(&open.uid).cloned() {
+            Some(path) => self.editor_command(Some(path)),
+            None => self.st.push_line(
+                LineKind::System,
+                "这行工具没有可打开的文件路径（只有带 path 的工具，如 read_file / apply_patch）",
+            ),
+        }
     }
 
     /// 正文区的（总行数, 可显示行数）：优先用渲染层回写的正文矩形，没画过时按整屏估。

@@ -771,10 +771,14 @@ impl LaneApp<'_> {
                 ok,
                 note,
                 detail,
+                path,
             } => {
                 self.st.turn_usage_diag.mark_model_output();
-                self.st
-                    .tool_end(&tool_call_id, &name, ok, note.as_deref(), detail.as_deref());
+                let row =
+                    self.st
+                        .tool_end(&tool_call_id, &name, ok, note.as_deref(), detail.as_deref());
+                // 这一行指哪个文件：`/detail` 浮层里按 `o` 就靠它（issue #845 项 4）。
+                self.st.remember_tool_path(row, path.as_deref());
             }
             UiEvent::Approval { prompt } => {
                 // 审批浮层优先级高于设置面板：面板（只读）开着时先关掉再弹审批，

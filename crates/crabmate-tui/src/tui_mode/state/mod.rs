@@ -76,7 +76,7 @@ mod session_filter;
 
 mod truncate;
 
-pub use history_page::HistoryPage;
+pub use history_page::{HistoryPage, ReplayLine};
 
 /// `/` 补全菜单的会话内状态。
 #[derive(Debug, Default)]
@@ -379,6 +379,11 @@ pub struct UiState {
     /// 键是**行的 uid**（不是行号，也不是 `tool_call_id`，issue #849）：`/older` 前插会让
     /// 行号整体平移，uid 不动 —— 侧表因此不用跟着平移。
     pub(super) tool_details: BTreeMap<u64, ToolDetail>,
+    /// 行的 uid → 这一行工具卡指向的文件（issue #845 项 4；`primary_path` 的落地）。
+    ///
+    /// 与 `tool_details` 同一把键（行 uid），所以 `/older` 前插不必平移；`reset_transcript`
+    /// 与 `after_truncate` 跟详情一起整表作废（同一条「进程内只读旁路」的理由）。
+    pub(super) tool_paths: BTreeMap<u64, String>,
     /// **行内展开**开着的工具行（键是行的 uid，issue #849 第二半）。
     ///
     /// 与 [`Self::detail`] 分工：小的输出直接贴在那一行下面（行内），大的仍走浮层 ——

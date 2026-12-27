@@ -578,3 +578,66 @@ fn no_ellipsis_when_the_body_has_no_room() {
         assert_eq!(rows[1].spans.last().unwrap().content.as_ref(), "…");
     });
 }
+
+/// detail 浮层里按 `o`：那一行有路径 → 直接把它送进 `/editor`（issue #845 项 4）。
+#[test]
+fn o_on_the_detail_overlay_opens_that_rows_file() {
+    use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
+
+    use crate::tui_mode::state::{DetailOverlay, LineKind};
+
+    // char 字面量写成常量：lizard 的 Rust 解析遇到内联 `Char('o')` 会把跨度算歪
+    // （`fn-nloc-ratchet` 报出几百行），与 `state/fold/mod.rs` 的 `FOLD_NAV_KEY` 同一处机关。
+    const OPEN_KEY: KeyCode = KeyCode::Char('o');
+
+    app(|a| {
+        a.st.push_line(LineKind::Tool, "✓ 读取文件: a.rs");
+        let row = a.st.lines.len() - 1;
+        let uid = a.st.lines[row].uid();
+        a.st.remember_tool_path(row, Some("a.rs"));
+        a.st.detail = Some(DetailOverlay {
+            uid,
+            title: "✓ 读取文件: a.rs".to_string(),
+            scroll: 0,
+        });
+
+        a.on_detail_key(&KeyEvent::new(OPEN_KEY, KeyModifiers::NONE));
+
+        assert!(a.st.detail.is_none(), "浮层先关掉，别盖在编辑器上");
+        assert!(a.st.editor.open, "那一行的文件要开进 /editor");
+        assert_eq!(a.st.editor.rel.as_deref(), Some("a.rs"));
+    });
+}
+
+/// 那一行没有路径：不开视图，写一句为什么 —— 别让按下去像没响应。
+#[test]
+fn o_without_a_path_only_explains_itself() {
+    use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
+
+    use crate::tui_mode::state::{DetailOverlay, LineKind};
+
+    // char 字面量写成常量：lizard 的 Rust 解析遇到内联 `Char('o')` 会把跨度算歪
+    // （`fn-nloc-ratchet` 报出几百行），与 `state/fold/mod.rs` 的 `FOLD_NAV_KEY` 同一处机关。
+    const OPEN_KEY: KeyCode = KeyCode::Char('o');
+
+    app(|a| {
+        a.st.push_line(LineKind::Tool, "✓ 命令执行: git status");
+        let row = a.st.lines.len() - 1;
+        let uid = a.st.lines[row].uid();
+        a.st.detail = Some(DetailOverlay {
+            uid,
+            title: "✓ 命令执行: git status".to_string(),
+            scroll: 0,
+        });
+
+        a.on_detail_key(&KeyEvent::new(OPEN_KEY, KeyModifiers::NONE));
+
+        assert!(!a.st.editor.open, "没路径就不该开视图");
+        let last = a.st.lines.last().expect("要说一句");
+        assert!(
+            last.text().contains("没有可打开的文件路径"),
+            "{}",
+            last.text()
+        );
+    });
+}

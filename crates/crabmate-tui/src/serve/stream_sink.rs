@@ -78,6 +78,7 @@ pub trait StreamSink {
         _ok: Option<bool>,
         _note: Option<&str>,
         _detail: Option<&str>,
+        _path: Option<&str>,
     ) -> Result<(), TermError> {
         Ok(())
     }

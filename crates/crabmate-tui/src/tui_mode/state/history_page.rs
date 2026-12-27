@@ -7,6 +7,18 @@
 
 use super::{LineKind, LogLine, UiState};
 
+/// 一行回放数据：`(类型, 文案, 工具成败, 详情正文, 该行指向的文件)`。
+///
+/// 最后一项是 issue #845 项 4 加的（`primary_path`）—— 5 元组直接写进签名会撞
+/// `clippy::type_complexity`，所以给它一个名字。
+pub type ReplayLine = (
+    LineKind,
+    String,
+    Option<bool>,
+    Option<String>,
+    Option<String>,
+);
+
 /// 已回放历史的分页游标（`None` = 当前 transcript 不能往前翻）。
 ///
 /// `window_start` 直接当下次请求的 `before_index`；`has_older` 决定顶部提示行与
@@ -30,15 +42,18 @@ impl UiState {
         text: &str,
         tool_ok: Option<bool>,
         detail: Option<&str>,
+        path: Option<&str>,
     ) {
         let collapsed = kind == LineKind::Thinking && !self.thinking_visible();
         self.lines
             .push(LogLine::replayed(kind, text, collapsed, tool_ok));
         self.search_on_line_added();
         // 回放行也带详情（#733）：与实时路径同一张侧表、同一份预算。
-        if detail.is_some() {
+        if detail.is_some() || path.is_some() {
             let row = self.lines.len().saturating_sub(1);
             self.remember_detail(row, detail);
+            // 路径与详情同一把键（行 uid）：`/detail` 浮层里按 `o` 就靠它（issue #845 项 4）。
+            self.remember_tool_path(row, path);
         }
     }
 
@@ -51,6 +66,7 @@ impl UiState {
         self.tool_pending.clear();
         // 详情侧表与行内开合表都按行的 uid 作键：行都没了，留着就是指向别人的键。
         self.tool_details.clear();
+        self.tool_paths.clear();
         self.inline_open.clear();
         self.detail_chars = 0;
         self.detail = None;
@@ -78,10 +94,7 @@ impl UiState {
     /// 默认**不改**它 —— 用户看到的仍是同一段内容（视线不动）。唯一例外是「已经贴顶」：
     /// 那时贴顶等同于「正看着最早那条」，必须继续贴顶，否则刚加载的一页落在视口上方
     /// 看不见、还要再按一次 Ctrl+Home（`body_at_top` 由 `render_body` 每帧回写）。
-    pub fn prepend_replayed(
-        &mut self,
-        rows: Vec<(LineKind, String, Option<bool>, Option<String>)>,
-    ) {
+    pub fn prepend_replayed(&mut self, rows: Vec<ReplayLine>) {
         let n = rows.len();
         if n == 0 {
             return;
@@ -93,9 +106,15 @@ impl UiState {
             .enumerate()
             .filter_map(|(i, row)| row.3.clone().map(|d| (i, d)))
             .collect();
+        // 路径同理（issue #845 项 4）：`rows` 要被吃掉，行号在前插之后才是最终值。
+        let paths: Vec<(usize, String)> = rows
+            .iter()
+            .enumerate()
+            .filter_map(|(i, row)| row.4.clone().map(|p| (i, p)))
+            .collect();
         let mut head: Vec<LogLine> = rows
             .into_iter()
-            .map(|(kind, text, tool_ok, _)| {
+            .map(|(kind, text, tool_ok, _, _)| {
                 let collapsed = kind == LineKind::Thinking && collapsed_thinking;
                 LogLine::replayed(kind, &text, collapsed, tool_ok)
             })
@@ -113,6 +132,9 @@ impl UiState {
         // 回放行带的详情（#733）：前插后的行号就是它在 `rows` 里的下标（`0..n`）。
         for (row, detail) in details {
             self.remember_detail(row, Some(&detail));
+        }
+        for (row, path) in paths {
+            self.remember_tool_path(row, Some(&path));
         }
         // 本轮压缩提示的行下标同理（#478）：同一套「按行号原地改写」的状态。
         self.context.trim.shift_lines(n);
@@ -173,8 +195,8 @@ mod tests {
         st.tool_pending.insert("call_1".to_string(), 1);
 
         st.prepend_replayed(vec![
-            (LineKind::User, "老问题".to_string(), None, None),
-            (LineKind::Assistant, "老回答".to_string(), None, None),
+            (LineKind::User, "老问题".to_string(), None, None, None),
+            (LineKind::Assistant, "老回答".to_string(), None, None, None),
         ]);
 
         assert_eq!(st.lines.len(), 4);
@@ -199,6 +221,7 @@ mod tests {
             "老的也有 关键词".to_string(),
             None,
             None,
+            None,
         )]);
 
         assert_eq!(st.search_hits, vec![0, 1], "前插的命中也要被找到");
@@ -215,7 +238,13 @@ mod tests {
         st.scroll_top();
         st.body_at_top = true; // `render_body` 的回写：视口已贴到内容顶
 
-        st.prepend_replayed(vec![(LineKind::User, "更早页".to_string(), None, None)]);
+        st.prepend_replayed(vec![(
+            LineKind::User,
+            "更早页".to_string(),
+            None,
+            None,
+            None,
+        )]);
 
         assert_eq!(
             st.view_offset,
@@ -233,7 +262,13 @@ mod tests {
         st.view_offset = 12;
         st.body_at_top = false;
 
-        st.prepend_replayed(vec![(LineKind::User, "更早页".to_string(), None, None)]);
+        st.prepend_replayed(vec![(
+            LineKind::User,
+            "更早页".to_string(),
+            None,
+            None,
+            None,
+        )]);
 
         assert_eq!(st.view_offset, 12, "视线不动");
     }
@@ -286,6 +321,7 @@ mod tests {
             "✓ 读取文件: a.rs",
             Some(true),
             Some("详情正文"),
+            None,
         );
         let uid = st.lines[0].uid();
         assert_eq!(
@@ -305,8 +341,9 @@ mod tests {
                 "✓ 旧的".to_string(),
                 Some(true),
                 Some("旧的详情".to_string()),
+                None,
             ),
-            (LineKind::Assistant, "旧回答".to_string(), None, None),
+            (LineKind::Assistant, "旧回答".to_string(), None, None, None),
         ]);
         let uid = st.lines[0].uid();
         assert_eq!(

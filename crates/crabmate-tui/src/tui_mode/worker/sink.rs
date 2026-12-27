@@ -154,6 +154,7 @@ impl StreamSink for UiSink {
         ok: Option<bool>,
         note: Option<&str>,
         detail: Option<&str>,
+        path: Option<&str>,
     ) -> Result<(), TermError> {
         self.flush_pending()?;
         self.out.send(UiEvent::ToolEnd {
@@ -161,6 +162,7 @@ impl StreamSink for UiSink {
             name: name.to_string(),
             ok,
             note: note.map(str::to_string),
+            path: path.map(str::to_string),
             detail: detail.map(str::to_string),
         })
     }

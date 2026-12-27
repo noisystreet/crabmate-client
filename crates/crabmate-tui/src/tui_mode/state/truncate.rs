@@ -50,6 +50,7 @@ impl UiState {
     fn after_truncate(&mut self, idx: usize) {
         self.tool_pending.retain(|_, line| *line < idx);
         self.tool_details.clear();
+        self.tool_paths.clear();
         self.inline_open.clear();
         self.detail_chars = 0;
         self.detail = None;
