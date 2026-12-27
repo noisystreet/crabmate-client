@@ -11,6 +11,8 @@ On release: move `[Unreleased]` entries into a new version section and tag (e.g.
 
 ## [Unreleased]
 
+- **Dependabot weekly run moves from Monday to Saturday 02:20 Asia/Shanghai.**
+
 - **TUI: a replayed session folds its process runs by default, like turn end.** (#369)
 
 - **TUI `/help`: long rows wrap onto indented lines instead of being clipped.**
