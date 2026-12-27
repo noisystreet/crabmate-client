@@ -203,9 +203,52 @@ pub fn entry(head: Head) -> Option<&'static HelpEntry> {
     ENTRIES.iter().find(|e| e.head == head)
 }
 
+/// `/help` 左列的列宽：usage 与键位都补到这一列（右列恒从 `2 + LEFT_COL` 显示列起）。
+///
+/// 两端都从这里取（TUI 的 `help::USAGE_COL`、Desktop 的 `/help`）—— 各写一个 34 就会
+/// 一边放宽一边不放宽，两张表看着一样却对不齐。
+pub const LEFT_COL: usize = 34;
+
+/// 等宽文本里的**显示宽度**：CJK / 全角记 2 列，其余记 1 列。
+///
+/// 手写而不引 `unicode-width`：本 crate 保持零多余依赖，而 `/help` 的左列只含 ASCII 与
+/// 常见汉字（[`ENTRIES`] 的宽度由 `entries_stay_short_enough_to_scan` 守着）。
+#[must_use]
+pub fn display_width(s: &str) -> usize {
+    s.chars()
+        .map(|c| {
+            if matches!(
+                c as u32,
+                0x1100..=0x115F
+                    | 0x2E80..=0xA4CF
+                    | 0xAC00..=0xD7A3
+                    | 0xF900..=0xFAFF
+                    | 0xFE30..=0xFE6F
+                    | 0xFF00..=0xFF60
+                    | 0xFFE0..=0xFFE6
+            ) {
+                2
+            } else {
+                1
+            }
+        })
+        .sum()
+}
+
+/// `/help` 的左列：2 空格前缀 + `left` 补齐到 `col` **显示列**（右列因此恒从 `2 + col` 列起）。
+///
+/// 两端共用这一处（TUI 的 `help::left_cell` 与 Desktop 的 `/help` 正文）。各写一份的下场是
+/// 一边按字符数补、一边按显示宽度补 —— `{left:<col$}` 按字符数算，而汉字占两格，
+/// `/workspace [<路径>|off]` 那一行的右列就被顶歪了。
+#[must_use]
+pub fn left_cell(left: &str, col: usize) -> String {
+    let pad = col.saturating_sub(display_width(left));
+    format!("  {left}{}", " ".repeat(pad))
+}
+
 #[cfg(test)]
 mod tests {
-    use super::{ENTRIES, entries, entry};
+    use super::{ENTRIES, display_width, entries, entry, left_cell};
     use crate::slash_caps::{Surface, supported};
     use crate::slash_heads::Head;
 
@@ -281,21 +324,6 @@ mod tests {
     }
 
     /// 摘要与用法都要短：终端一屏放二十条，左列还要对齐。
-    /// 终端显示宽度：CJK / 全角记 2 列，其余 1 列（不引 unicode-width，够用即可）。
-    fn display_width(s: &str) -> usize {
-        s.chars()
-            .map(|c| {
-                if matches!(c as u32, 0x1100..=0x115F | 0x2E80..=0xA4CF | 0xAC00..=0xD7A3
-                    | 0xF900..=0xFAFF | 0xFE30..=0xFE6F | 0xFF00..=0xFF60 | 0xFFE0..=0xFFE6)
-                {
-                    2
-                } else {
-                    1
-                }
-            })
-            .sum()
-    }
-
     #[test]
     fn entries_stay_short_enough_to_scan() {
         for e in ENTRIES {
@@ -314,6 +342,24 @@ mod tests {
             );
             assert!(e.usage.starts_with('/'), "{} 应以 / 开头", e.usage);
         }
+    }
+
+    /// 左列按**显示宽度**补齐：含汉字与纯 ASCII 的 usage 补齐后必须同宽，
+    /// 否则右列参差（`{left:<col$}` 按字符数补就是老写法，汉字占两格）。
+    #[test]
+    fn left_cell_pads_by_display_width() {
+        for left in ["/help", "/workspace [<路径>|off]", "/conv <子命令>"] {
+            let cell = left_cell(left, 34);
+            assert_eq!(
+                display_width(&cell),
+                2 + 34,
+                "{left} 的左列宽度必须是 2 + 34"
+            );
+            assert!(cell.ends_with(' '), "{left} 的左列必须给右列留出间距");
+        }
+        // 超宽时不 panic、不截断（补 0 列），让右列跟着往右走而不是把左列裁掉。
+        let long = "/copy [assistant|user|path|code]";
+        assert_eq!(left_cell(long, 8), format!("  {long}"));
     }
 
     /// 端独占命令不该混进共享表（否则 Web 会列出 TUI 才有的 `lane`）。

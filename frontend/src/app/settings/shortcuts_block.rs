@@ -49,19 +49,30 @@ fn implemented_kinds() -> Vec<IntentKind> {
 
 /// 一行清单：`Alt+→/Ctrl+N 切下一条连接 · …`（键位在前，与 TUI 面板同一排版）。
 fn shortcuts_line(locale: Locale) -> String {
-    implemented_kinds()
-        .iter()
-        .filter_map(|kind| shortcut_item(*kind, locale))
+    shortcut_rows(locale)
+        .into_iter()
+        .map(|(keys, action)| format!("{keys} {action}"))
         .collect::<Vec<_>>()
         .join(" · ")
 }
 
-/// 单条：`键位 动作名`。缺键位（该端没绑）或缺措辞都返回 `None` —— 宁可少一条，
+/// 已接线动作的 `(键位, 动作名)`，按表里的登记顺序去重。
+///
+/// 两处消费：设置页那一行（`键位 动作名 · …`）与 `/help` 的「快捷键」分组（左列键位 /
+/// 右列动作，与命令组同一套列宽）。说明文案因此只有这一份来源。
+pub(crate) fn shortcut_rows(locale: Locale) -> Vec<(String, &'static str)> {
+    implemented_kinds()
+        .iter()
+        .filter_map(|kind| shortcut_item(*kind, locale))
+        .collect()
+}
+
+/// 单条：`(键位, 动作名)`。缺键位（该端没绑）或缺措辞都返回 `None` —— 宁可少一条，
 /// 也不要出现「有键位没动作名」的半截条目。
-fn shortcut_item(kind: IntentKind, locale: Locale) -> Option<String> {
+fn shortcut_item(kind: IntentKind, locale: Locale) -> Option<(String, &'static str)> {
     let keys = intent_label(kind, Surface::Desktop)?;
     let action = i18n::shortcut_action(locale, kind);
-    (!action.is_empty()).then(|| format!("{keys} {action}"))
+    (!action.is_empty()).then_some((keys, action))
 }
 
 #[cfg(test)]

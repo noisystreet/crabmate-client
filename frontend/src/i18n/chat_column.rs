@@ -259,7 +259,7 @@ pub fn composer_slash_section_skills(l: Locale) -> &'static str {
 pub fn composer_slash_builtin_skills(l: Locale) -> &'static str {
     match l {
         Locale::ZhHans => "查看当前工作区 skills 概览（不调用模型）",
-        Locale::En => "List workspace skills overview (no model call)",
+        Locale::En => "List skills overview (no model call)",
     }
 }
 
@@ -494,6 +494,22 @@ pub fn composer_slash_builtin_help(l: Locale) -> &'static str {
     }
 }
 
+/// `/help` 正文的分组标题：命令组（与 TUI 的 `命令 / commands` 同一措辞）。
+pub fn composer_help_group_commands(l: Locale) -> &'static str {
+    match l {
+        Locale::ZhHans => "命令 / commands",
+        Locale::En => "Commands",
+    }
+}
+
+/// `/help` 正文的分组标题：快捷键组（TUI 那份在 `hotkey_docs`，键位与动作由共享键位表渲染）。
+pub fn composer_help_group_keys(l: Locale) -> &'static str {
+    match l {
+        Locale::ZhHans => "快捷键 / keys",
+        Locale::En => "Keys",
+    }
+}
+
 pub fn composer_slash_builtin_workspace(l: Locale) -> &'static str {
     match l {
         Locale::ZhHans => "显示或切换工作区",
@@ -562,28 +578,28 @@ pub fn composer_slash_builtin_api_key(l: Locale) -> &'static str {
 pub fn composer_slash_builtin_version(l: Locale) -> &'static str {
     match l {
         Locale::ZhHans => "客户端版本（本地，不请求 serve）",
-        Locale::En => "Client version (local; not requested from serve)",
+        Locale::En => "Client version (local; no serve call)",
     }
 }
 
 pub fn composer_slash_builtin_status(l: Locale) -> &'static str {
     match l {
-        Locale::ZhHans => "serve 只读摘要（模型 / 端点 / 上下文 / 存储）",
-        Locale::En => "Read-only serve summary (model / endpoint / context / store)",
+        Locale::ZhHans => "serve 只读摘要（模型/端点/上下文/存储）",
+        Locale::En => "Read-only serve summary",
     }
 }
 
 pub fn composer_slash_builtin_settings(l: Locale) -> &'static str {
     match l {
         Locale::ZhHans => "打开设置页（可带分区：llm / mcp / tools …）",
-        Locale::En => "Open the settings page (optionally a section: llm / mcp / tools …)",
+        Locale::En => "Open the settings page (optional section)",
     }
 }
 
 pub fn composer_slash_builtin_mode(l: Locale) -> &'static str {
     match l {
         Locale::ZhHans => "会话模式 ask / plan / act（与底栏同一开关）",
-        Locale::En => "Session mode ask / plan / act (same switch as the status bar)",
+        Locale::En => "Session mode (same switch as the status bar)",
     }
 }
 
@@ -597,7 +613,7 @@ pub fn composer_slash_builtin_role(l: Locale) -> &'static str {
 pub fn composer_slash_builtin_perm(l: Locale) -> &'static str {
     match l {
         Locale::ZhHans => "权限等级意图（回合进行中不可切）",
-        Locale::En => "Permission-level intent (locked while a turn runs)",
+        Locale::En => "Permission level (locked during a turn)",
     }
 }
 

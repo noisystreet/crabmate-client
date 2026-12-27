@@ -943,13 +943,18 @@ pub fn tool_display_line(input: &ToolDisplayInput<'_>) -> Option<String>;
 |---|---|
 | 命令集（`Head`）、usage 签名、显示顺序 | `help::ENTRIES` + `entries(Surface)`，按 `slash_caps` 过滤 |
 | 摘要文本 | 共享层给中文；Desktop 用既有 i18n 覆盖同 `head`，缺翻译回落中文 |
+| 左列补齐与列宽 | `help::display_width` / `help::left_cell` + `help::LEFT_COL`：按**显示宽度**补（汉字两列），两端同一函数、同一个列宽 |
 | 键位 | `keymap`（#649）：`BINDINGS` 是两端**唯一**的键位来源（意图 + 键位 + 分组 + 端），`/help` 与设置页的「快捷键」只提供措辞 |
 | 端独占命令 | 各端补（TUI 的 `/lane` 子命令细节；Web 的 `/api-base` / `/api-key` / `/clear`） |
 | 区域操作 | TUI 是键盘导航，Web 是鼠标，没有共同形态 |
+
+Desktop 的 `/help` 也有一组「快捷键」，条目取自 `settings/shortcuts_block::shortcut_rows` —— 与设置页那行说明同一份来源，只列 `hotkeys::implemented` 为真的动作。
 
 反漂移：`every_supported_head_is_documented_per_surface` 把「某端 supported 但 help 没条目」
 变成测试红；两端各自的覆盖用例（TUI `help_lists_every_tui_head`、Web
 `help_text_lists_every_intercepted_head`）继续钉本端拦截集。
 
 呈现差异（有意）：TUI 是**可滚动浮层**（与 `/detail` 同一套手感：Esc 关、↑↓/PgUp/PgDn 滚，
-不再往 transcript 灌三十行）；Web 仍是消息气泡里的多行文本 —— 它有滚动容器托底。
+不再往 transcript 灌三十行）；Web 是消息气泡里的**等宽围栏** —— transcript 的 markdown 正文
+`.msg-md-prose` 是 `white-space: normal`，围栏外的补齐空格会被浏览器折叠成单个空格，
+列对齐只在围栏里成立。分组同构（`命令 / commands` + `快捷键 / keys`），区域操作不搬。
