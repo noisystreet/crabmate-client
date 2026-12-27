@@ -53,6 +53,10 @@ pub enum Head {
     Agent,
     /// `/export`：导出当前会话（与各端既有导出同一产物）。
     Export,
+    /// `/mv <from> <to>`：工作区内重命名 / 移动常规文件（`POST /workspace/file/move`）。
+    ///
+    /// **TUI 独占**：Web 有右键重命名那条路（同一个端点），不需要斜杠命令。
+    Mv,
 }
 
 impl Head {
@@ -87,6 +91,7 @@ impl Head {
             Self::Config => "config",
             Self::Agent => "agent",
             Self::Export => "export",
+            Self::Mv => "mv",
         }
     }
 
@@ -109,6 +114,7 @@ impl Head {
         Head::Config,
         Head::Agent,
         Head::Export,
+        Head::Mv,
         Head::Resume,
         Head::Older,
         Head::Fold,
@@ -158,6 +164,7 @@ pub fn head_of(raw: &str) -> Option<Head> {
         "config" | "cfg" => Head::Config,
         "agent" => Head::Agent,
         "export" => Head::Export,
+        "mv" | "rename" => Head::Mv,
         _ => return None,
     })
 }
