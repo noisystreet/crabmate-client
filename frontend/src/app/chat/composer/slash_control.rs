@@ -74,13 +74,16 @@ fn slash_head(trimmed: &str) -> Option<String> {
 /// 为什么不再手写：旧版是一串按主题拼的长行，和 TUI 那份各自生长 —— 加一个命令要改两处，
 /// 漏了一处就变成「能敲但 help 不写」（`/version` 曾如此）。现在两端只共用一份命令集。
 ///
-/// 正文放在**等宽围栏**里：transcript 的 markdown 正文是 `white-space: normal`
-/// （`layout-chat.css` 的 `.msg-md-prose`），直接排空格会被浏览器折叠成单个空格 ——
-/// 列对齐就只在源码里成立，屏幕上是一串「`/workspace [<路径>|off] 显示或切换工作区`」。
-fn help_text(loc: Locale) -> String {
+/// 正文形态跟 `markdown_render` 走：真 → **等宽围栏**（transcript 的 markdown 正文是
+/// `white-space: normal`，即 `layout-chat.css` 的 `.msg-md-prose`，围栏外的补齐空格会被浏览器
+/// 折叠成单个空格，列对齐就只在源码里成立）；假（`CM_WEB_DISABLE_MARKDOWN`）→ 纯文本正文，
+/// 否则那三个反引号会按字面显示（列对齐在这种模式下本来也保不住）。
+fn help_text(loc: Locale, markdown_render: bool) -> String {
     let mut rows: Vec<String> = vec![i18n::composer_help_group_commands(loc).to_string()];
     for e in crabmate_client_api::help::entries(Surface::Desktop) {
-        rows.push(help_row(e.usage, desktop_summary(e.head, loc)));
+        // usage 与摘要同一层覆盖：共享表的占位符是中文（TUI 的口径），英文 locale 换 ASCII。
+        let usage = i18n::composer_slash_usage(loc, e.head).unwrap_or(e.usage);
+        rows.push(help_row(usage, desktop_summary(e.head, loc)));
     }
     // Web 独占命令：菜单与这里都从 `WebOnly::ALL` 派生，不再手抄第四遍。
     for w in WebOnly::ALL {
@@ -96,10 +99,17 @@ fn help_text(loc: Locale) -> String {
         rows.push(help_row(&keys, action));
     }
 
-    let mut out = String::from("```\n");
-    out.push_str(&rows.join("\n"));
-    out.push_str("\n```\n\n");
-    out.push_str("/model set <id> 存本机；/clear 只清本屏，服务端历史仍在");
+    let body = rows.join("\n");
+    let mut out = String::new();
+    if markdown_render {
+        out.push_str("```\n");
+        out.push_str(&body);
+        out.push_str("\n```\n\n");
+    } else {
+        out.push_str(&body);
+        out.push_str("\n\n");
+    }
+    out.push_str(i18n::composer_help_footer(loc));
     out
 }
 
@@ -219,7 +229,11 @@ fn dispatch_shared(
     loc: Locale,
 ) -> bool {
     match head {
-        Head::Help => set_ok(ctx.chat, shell, help_text(loc)),
+        Head::Help => set_ok(
+            ctx.chat,
+            shell,
+            help_text(loc, shell.markdown_render.get_untracked()),
+        ),
         Head::Workspace => handle_workspace(args, shell, ctx.chat, loc),
         Head::Model => handle_model(args, shell, ctx.chat, loc),
         // issue #444 PR-A：这四条一直有 UI 入口，命令形式只是第二个入口 ——
@@ -326,7 +340,7 @@ mod tests {
         for head in supported(Surface::Desktop) {
             let needle = format!("/{}", head.as_str());
             assert!(
-                help_text(Locale::ZhHans).contains(&needle),
+                help_text(Locale::ZhHans, true).contains(&needle),
                 "help 漏了 {needle}"
             );
         }
@@ -345,7 +359,10 @@ mod tests {
             "/perm",
             "/status",
         ] {
-            assert!(help_text(Locale::ZhHans).contains(name), "help 漏了 {name}");
+            assert!(
+                help_text(Locale::ZhHans, true).contains(name),
+                "help 漏了 {name}"
+            );
         }
     }
 
@@ -353,13 +370,45 @@ mod tests {
     /// 会被折叠 —— 列对齐就只剩源码里成立。
     #[test]
     fn help_text_is_wrapped_in_a_code_fence() {
-        let text = help_text(Locale::ZhHans);
+        let text = help_text(Locale::ZhHans, true);
         let body = text
             .strip_prefix("```\n")
             .and_then(|r| r.split_once("\n```\n"))
             .expect("正文要有一对包住全部行的等宽围栏");
         assert!(body.0.contains("命令 / commands"), "命令组标题在围栏内");
         assert!(body.0.contains("快捷键 / keys"), "快捷键组标题在围栏内");
+    }
+
+    /// markdown 关掉（`CM_WEB_DISABLE_MARKDOWN`）时**不能**带围栏：`plaintext_to_safe_html`
+    /// 不认反引号，三个反引号会按字面显示在 `/help` 正文里。
+    #[test]
+    fn help_text_drops_the_fence_when_markdown_is_off() {
+        let text = help_text(Locale::ZhHans, false);
+        assert!(
+            !text.contains("```"),
+            "markdown 关掉时不该出现围栏标记：{text:?}"
+        );
+        assert!(text.contains("/version"), "命令还在");
+        assert!(text.contains("快捷键 / keys"), "分组还在");
+    }
+
+    /// 英文 locale 的 `/help` 正文里不该混宽字符（共享表的 usage 用中文占位符，由
+    /// `i18n::composer_slash_usage` 覆盖；页脚同样走 i18n）。两种正文形态都查。
+    ///
+    /// 判据复用共享的 `help::display_width`：纯窄字符的 `display_width` 等于字符数，混进一个
+    /// 汉字（或任何全角）就立刻不相等 —— 不必在测试里再抄一份「哪些字占两格」的区间表。
+    #[test]
+    fn english_help_text_has_no_wide_chars() {
+        use crabmate_client_api::help::display_width;
+        for markdown_render in [true, false] {
+            let text = help_text(Locale::En, markdown_render);
+            assert_eq!(
+                display_width(&text),
+                text.chars().count(),
+                "英文 help 里混了宽字符（markdown_render={markdown_render}）：\n{text}"
+            );
+            assert!(text.contains("/workspace [<path>|off]"), "{text}");
+        }
     }
 
     /// 每行的右列都从同一个显示列起（`2 + HELP_COL`）—— 含汉字的 usage 也一视同仁。
@@ -371,13 +420,14 @@ mod tests {
         use crabmate_client_api::help::display_width;
         for e in crabmate_client_api::help::entries(Surface::Desktop) {
             let summary = desktop_summary(e.head, Locale::ZhHans);
-            let row = help_row(e.usage, summary);
-            assert!(row.ends_with(summary), "{} 的摘要没落在行尾", e.usage);
+            let usage = i18n::composer_slash_usage(Locale::ZhHans, e.head).unwrap_or(e.usage);
+            let row = help_row(usage, summary);
+            assert!(row.ends_with(summary), "{} 的摘要没落在行尾", usage);
             assert_eq!(
                 display_width(&row) - display_width(summary),
                 2 + HELP_COL,
                 "{} 的右列起点漂了：{row:?}",
-                e.usage
+                usage
             );
         }
     }

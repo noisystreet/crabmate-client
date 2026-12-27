@@ -1,4 +1,5 @@
 use crabmate_client_api::message_card::{ProcessRunShape, ProcessRunSummary, ProcessRunTail};
+use crabmate_client_api::slash_heads::Head;
 
 use super::Locale;
 
@@ -507,6 +508,31 @@ pub fn composer_help_group_keys(l: Locale) -> &'static str {
     match l {
         Locale::ZhHans => "快捷键 / keys",
         Locale::En => "Keys",
+    }
+}
+
+/// `/help` 正文末尾那句提醒（**围栏之外**，所以不进列对齐）。
+pub fn composer_help_footer(l: Locale) -> &'static str {
+    match l {
+        Locale::ZhHans => "/model set <id> 存本机；/clear 只清本屏，服务端历史仍在",
+        Locale::En => {
+            "/model set <id> is saved locally; /clear clears this view only, server history stays"
+        }
+    }
+}
+
+/// Desktop `/help` 的 **usage 覆盖**：共享表的 usage 用中文占位符（TUI 的口径，与它自己的
+/// 报错文案一致），英文 locale 换成 ASCII 占位符。`None` = 共享表那条（多数是纯 ASCII）。
+///
+/// 只列 `Surface::Desktop` 会显示的 head —— `/conv` `/lane` `/fold` 那些只在 TUI 的 `/help`
+/// 里出现，补在这里一文不值（TUI 是中文 UI，本来就该是中文占位符）。以后共享表新加的 usage
+/// 若带汉字，`english_help_text_has_no_wide_chars` 会当场红。
+///
+/// 与 [`composer_slash_builtin_help`] 那套摘要覆盖同一层：共享表给一份，本端按 locale 覆盖。
+pub fn composer_slash_usage(l: Locale, head: Head) -> Option<&'static str> {
+    match (head, l) {
+        (Head::Workspace, Locale::En) => Some("/workspace [<path>|off]"),
+        _ => None,
     }
 }
 
