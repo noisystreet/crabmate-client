@@ -62,7 +62,7 @@ pub use user_data::{
 };
 pub use workspace::{
     FILE_VIEW_MAX_LINES, WorkspaceDirData, WorkspaceDirEntry, WorkspaceFile, WorkspaceProjectsData,
-    WorkspaceSetError, fetch_workspace, fetch_workspace_dir, fetch_workspace_file,
-    fetch_workspace_projects, move_workspace_file, set_workspace, switch_workspace_project,
-    write_workspace_file,
+    WorkspaceSetError, fetch_workspace, fetch_workspace_changelog, fetch_workspace_dir,
+    fetch_workspace_file, fetch_workspace_projects, move_workspace_file, set_workspace,
+    switch_workspace_project, write_workspace_file,
 };

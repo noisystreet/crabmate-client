@@ -170,6 +170,32 @@ pub async fn move_workspace_file(
     }
 }
 
+/// 会话变更集正文（`GET /workspace/changelog`，issue #845 项 3）。
+///
+/// 返回的是**服务端那段 Markdown**（形状是过渡期文本，见 `crabmate_client_api::changelist`）；
+/// 解析交给共享层的 `parse_changelist_markdown`，两端同一份口径。
+/// `conversation_id` 为空 = 整个工作区（不按会话过滤）。
+pub async fn fetch_workspace_changelog(
+    client: &ServeClient,
+    conversation_id: Option<&str>,
+) -> Result<String, TermError> {
+    let val: Value = client
+        .get_json(&paths::workspace_changelog(conversation_id))
+        .await?;
+    if let Some(err) = val
+        .get("error")
+        .and_then(Value::as_str)
+        .filter(|e| !e.trim().is_empty())
+    {
+        return Err(TermError::Message(err.to_string()));
+    }
+    Ok(val
+        .get("markdown")
+        .and_then(Value::as_str)
+        .unwrap_or("")
+        .to_string())
+}
+
 /// 切换工作区根（`POST /workspace`，body.path）。空串表示恢复 serve 默认。
 ///
 /// 返回 [`WorkspaceSetError`] 而不是 `TermError`：409 `WORKSPACE_ALREADY_SET`

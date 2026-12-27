@@ -88,6 +88,7 @@ fn builtin_item(head: Head, locale: Locale) -> Option<SlashMenuItem> {
         | Head::Editor
         | Head::Chat
         | Head::Conv
+        | Head::Changelog
         | Head::Mv => return None,
     };
     Some(SlashMenuItem::builtin(

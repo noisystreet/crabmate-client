@@ -226,6 +226,8 @@ pub(super) enum UiEvent {
     WsProjectSwitch(Result<String, String>),
     /// `/workspace`（空参）查询结果：serve 当前工作区根。
     WorkspaceQuery(Result<String, String>),
+    /// `/changelog` 的回包：已渲染好的 transcript 行（`Err` = serve 原文）。
+    WorkspaceChangelog(Result<Vec<String>, String>),
     /// `/mv <from> <to>` 的回包：`Ok(一句话)` = 成了，`Err(serve 原文)` = 没成
     /// （目标已存在是 409，原文直接印给用户，不做二次确认）。
     WorkspaceMv(Result<String, String>),
@@ -360,6 +362,10 @@ pub(super) enum WorkerJob {
     WsSwitchProject(String),
     /// 查询当前工作区根（`GET /workspace`）：`/workspace` 空参。
     WorkspaceQuery,
+    /// 本会话的变更集（`GET /workspace/changelog`，只读）：`/changelog`。
+    WorkspaceChangelog {
+        conversation_id: Option<String>,
+    },
     /// 重命名 / 移动工作区内的常规文件（`POST /workspace/file/move`，`overwrite = false`）。
     WorkspaceMv {
         from: String,

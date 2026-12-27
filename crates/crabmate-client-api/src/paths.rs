@@ -32,6 +32,23 @@ pub const WORKSPACE_GIT: &str = "/workspace/git";
 /// 与模块头注释里「只留端内」的 `/workspace/file*` **不同类**：那条规矩管的是单消费者，
 /// 而这里有**两个**（Web 的右键重命名 + TUI 的 `/mv`）—— 字面量写两遍，改路径时必有一端漏。
 pub const WORKSPACE_FILE_MOVE: &str = "/workspace/file/move";
+/// 会话变更集正文（`GET /workspace/changelog`；frontend / tui）。
+///
+/// 与模块头「单消费者留端内」的分界同 [`WORKSPACE_FILE_MOVE`]：现在**两端**都在读它。
+/// `?conversation_id=<id>` 表示只看这个会话的改动，省略 = 整个工作区。
+pub const WORKSPACE_CHANGELOG: &str = "/workspace/changelog";
+
+/// `GET /workspace/changelog` 的路径；`conversation_id` 为空 / 纯空白时不带查询串。
+#[must_use]
+pub fn workspace_changelog(conversation_id: Option<&str>) -> String {
+    match conversation_id.map(str::trim).filter(|c| !c.is_empty()) {
+        Some(id) => format!(
+            "{WORKSPACE_CHANGELOG}?conversation_id={}",
+            crate::handoff::percent_encode_unreserved(id)
+        ),
+        None => WORKSPACE_CHANGELOG.to_string(),
+    }
+}
 
 /// `GET /workspace/git` 的路径；`refresh=true` 供「手动刷新」手势（读穿透服务端缓存）。
 #[must_use]

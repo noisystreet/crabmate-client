@@ -176,6 +176,11 @@ pub const ENTRIES: &[HelpEntry] = &[
         summary: "导出当前会话",
     },
     HelpEntry {
+        head: Head::Changelog,
+        usage: "/changelog",
+        summary: "本会话改过哪些文件（只读）",
+    },
+    HelpEntry {
         head: Head::Mv,
         usage: "/mv <from> <to>",
         summary: "工作区内重命名 / 移动文件",
@@ -236,6 +241,7 @@ mod tests {
             Head::Config,
             Head::Agent,
             Head::Export,
+            Head::Changelog,
             Head::Mv,
         ];
         for head in all {

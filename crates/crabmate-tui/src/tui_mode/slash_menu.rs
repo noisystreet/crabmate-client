@@ -108,6 +108,7 @@ fn builtin_item(head: Head) -> SlashItem {
         Head::Config => "让 serve 重读磁盘配置",
         Head::Agent => "列出可用 agent role（用 /role <id> 设置）",
         Head::Export => "导出当前会话（等同 /conv export）",
+        Head::Changelog => "本会话改过哪些文件（只读，来自 /workspace/changelog）",
         Head::Mv => "重命名 / 移动工作区内的文件（from → to；同名目标不自作主张覆盖）",
         Head::Resume => "续传被中断的回合（serve 侧 job 仍在跑时）",
         Head::Older => "加载更早的消息（分页向前，等同 /history）",

@@ -82,6 +82,8 @@ pub enum Control {
     /// 无参 = 进入视图并沿用上次打开的文件；带参数 = 直接打开该文件。只读：不做保存与编辑，
     /// 写回涉及变更集与冲突语义，属 Desktop IDE 的范围。
     Editor(Option<String>),
+    /// `/changelog`：本会话改过哪些文件（`GET /workspace/changelog`，只读）。
+    Changelog,
     /// `/mv <from> <to>`：工作区内重命名 / 移动常规文件（`POST /workspace/file/move`）。
     Mv(Option<String>),
     /// `/chat`：从编辑器视图切回聊天（幂等）。
@@ -202,6 +204,7 @@ pub fn parse_control(text: &str) -> Option<Control> {
         // 后者切回来。做成命令而不是纯快捷键，是因为「回到聊天」必须能被说出来 ——
         // 编辑器视图占的正是聊天区，快捷键只在提示行里有，命令还在 `/help` 与补全里。
         Head::Editor => Some(Control::Editor(arg_opt)),
+        Head::Changelog => Some(Control::Changelog),
         Head::Mv => Some(Control::Mv(arg_opt)),
         Head::Chat => Some(Control::Chat),
         Head::Conv => Some(parse_conv(arg_opt.as_deref())),

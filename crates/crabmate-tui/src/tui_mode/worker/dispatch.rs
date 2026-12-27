@@ -19,8 +19,9 @@ use crate::tui_mode::worker_jobs::{
     job_config_reload, job_conv_branch, job_conversation_history, job_export_conversation,
     job_load_user_settings, job_refresh_sessions, job_refresh_status, job_refresh_usage,
     job_refresh_workspace_root, job_save_llm, job_save_mcp, job_save_prefs, job_save_store,
-    job_session_index, job_skills, job_workspace_dir, job_workspace_mv, job_workspace_query,
-    job_workspace_set, job_write_permission, job_ws_projects, job_ws_switch_project,
+    job_session_index, job_skills, job_workspace_changelog, job_workspace_dir, job_workspace_mv,
+    job_workspace_query, job_workspace_set, job_write_permission, job_ws_projects,
+    job_ws_switch_project,
 };
 
 /// 一条非回合 job 的**终局键**：它被打断时，UI 该平掉哪一个在途标记。
@@ -93,6 +94,14 @@ fn dispatch_workspace_once(
             job_workspace_query(client, out),
             out,
         ),
+        WorkerJob::WorkspaceChangelog { conversation_id } => run_cancellable(
+            rt,
+            cancel,
+            "读取变更集",
+            InterruptKey::WorkspaceQuery,
+            job_workspace_changelog(client, conversation_id.as_deref(), out),
+            out,
+        ),
         WorkerJob::WorkspaceMv {
             from,
             to,
@@ -123,7 +132,9 @@ pub(super) fn dispatch(
     match job {
         // 工作区那两条一次性请求（`/workspace` 查询、`/mv`）的臂太长，单独成函数：
         // 留在 `match` 里会把本函数顶过 nloc 200 的门禁。
-        job @ (WorkerJob::WorkspaceQuery | WorkerJob::WorkspaceMv { .. }) => {
+        job @ (WorkerJob::WorkspaceQuery
+        | WorkerJob::WorkspaceMv { .. }
+        | WorkerJob::WorkspaceChangelog { .. }) => {
             dispatch_workspace_once(rt, cancel, client, out, job);
         }
         WorkerJob::Turn(job) => run_turn_job(rt, client, *job, out),

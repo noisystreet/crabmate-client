@@ -387,6 +387,49 @@ pub(super) async fn job_workspace_mv(
     let _ = out.send(UiEvent::WorkspaceMv(result));
 }
 
+/// `/changelog`：本会话改过哪些文件（`GET /workspace/changelog` → 共享解析 → 一行一条）。
+///
+/// 解析走 `crabmate_client_api::changelist`（与 Web 的变更集弹窗同一份，issue #845 项 3）：
+/// 形状是**过渡期文本**，规则只有一处。
+pub(super) async fn job_workspace_changelog(
+    client: &ServeClient,
+    conversation_id: Option<&str>,
+    out: &LaneTx,
+) {
+    // 有没有 `conversation_id` 决定这份变更集的范围（会话 / 整个工作区），表头要跟着说对：
+    // 未绑定会话时 serve 回的是整个工作区的改动，写成「本会话」就是在骗人。
+    let scoped = conversation_id
+        .map(str::trim)
+        .is_some_and(|c| !c.is_empty());
+    let result = match crate::serve::fetch_workspace_changelog(client, conversation_id).await {
+        Ok(markdown) => Ok(changelog_lines(&markdown, scoped)),
+        Err(e) => Err(e.to_string()),
+    };
+    let _ = out.send(UiEvent::WorkspaceChangelog(result));
+}
+
+/// 变更集正文 → transcript 行。空正文 / 解析不出条目都给一句「没有改动」而不是空表。
+fn changelog_lines(markdown: &str, scoped: bool) -> Vec<String> {
+    use crabmate_client_api::changelist::{ChangelistFileKind, parse_changelist_markdown};
+    let files = parse_changelist_markdown(markdown);
+    if files.is_empty() {
+        return vec!["当前没有变更集（这个会话还没改过文件，或 serve 还没给出正文）".to_string()];
+    }
+    let scope = if scoped { "本会话" } else { "工作区" };
+    let mut lines = vec![format!("{scope}改动 {} 个文件：", files.len())];
+    for f in files {
+        let tag = match f.kind {
+            ChangelistFileKind::Added => "新建",
+            ChangelistFileKind::Deleted => "已删除",
+            ChangelistFileKind::Modified => "修改",
+            // 清单里有、差异块被截断：**不猜**是修改（与共享层 `Unmarked` 同义）。
+            ChangelistFileKind::Unmarked => "未知",
+        };
+        lines.push(format!("  {tag} {}", f.path));
+    }
+    lines
+}
+
 /// `/workspace <路径>`：按路径设置 serve 工作区根（`POST /workspace`）。
 ///
 /// 与项目池那条（`POST /workspace/projects`）是同一个后端状态的两种入口：项目池只能选
@@ -571,5 +614,39 @@ mod tests {
             body: String::new(),
         };
         assert!(save_error_text(&e).contains("serve 拒绝"));
+    }
+}
+
+#[cfg(test)]
+mod changelog_lines_tests {
+    use super::changelog_lines;
+
+    /// 变更集正文 → transcript 行：一条头 + 每条一行「标签 + 路径」。
+    #[test]
+    fn renders_the_shared_parse_result() {
+        let md = "### 已触碰路径（按首次写入顺序）\n- src/a.rs\n- src/b.rs\n\n#### `src/a.rs`\n```diff\n-x\n+y\n```\n\n#### `src/b.rs` （新建）\n```diff\n+z\n```\n";
+        let lines = changelog_lines(md, true);
+        assert_eq!(lines[0], "本会话改动 2 个文件：");
+        assert_eq!(lines[1], "  修改 src/a.rs");
+        assert_eq!(lines[2], "  新建 src/b.rs");
+    }
+
+    /// 没有绑定会话时 serve 给的是**整个工作区**的变更集：表头不能说成「本会话」。
+    #[test]
+    fn unscoped_header_says_workspace() {
+        let md =
+            "### 已触碰路径（按首次写入顺序）\n- src/a.rs\n\n#### `src/a.rs`\n```diff\n+x\n```\n";
+        let lines = changelog_lines(md, false);
+        assert_eq!(lines[0], "工作区改动 1 个文件：");
+    }
+
+    /// 空正文 / 解析不出条目：给一句「没有变更集」，不是空表（空表看起来像命令没反应）。
+    #[test]
+    fn empty_body_says_so() {
+        for body in ["", "……"] {
+            let lines = changelog_lines(body, true);
+            assert_eq!(lines.len(), 1, "空正文 / 解析不出条目都只给一句：{body:?}");
+            assert!(lines[0].contains("没有变更集"), "{}", lines[0]);
+        }
     }
 }

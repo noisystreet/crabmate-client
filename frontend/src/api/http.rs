@@ -377,13 +377,8 @@ pub async fn fetch_workspace_changelog(
     conversation_id: Option<&str>,
     loc: Locale,
 ) -> Result<WorkspaceChangelogResponse, String> {
-    let url = match conversation_id {
-        Some(id) if !id.trim().is_empty() => format!(
-            "/workspace/changelog?conversation_id={}",
-            urlencoding::encode(id.trim())
-        ),
-        _ => "/workspace/changelog".to_string(),
-    };
+    // 路径构造在共享层（TUI 的 `/changelog` 打同一个端点，两边必须同口径）。
+    let url = crabmate_client_api::paths::workspace_changelog(conversation_id);
     ui(fetch_json_on(scope, "GET", &url, None, loc).await)
 }
 
