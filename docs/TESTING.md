@@ -141,7 +141,7 @@ make frontend
 # 或指定用例：./scripts/e2e-playwright.sh specs/mock-overlay-timing.spec.ts
 ```
 
-`serve` 解析顺序：`CRABMATE_BIN` → `PATH` 的 `crabmate` → 同级 Server `target/{debug,release}/crabmate` → 同级仓 `cargo run`。正式 CI checkout `noisystreet/CrabMate` 钉 git rev **`f486b05d`**（= Server `v0.10.0`，与契约 crates.io `0.10.0` 同一提交；见 [`contract_pin.md`](design/contract_pin.md)）。
+`serve` 解析顺序：`CRABMATE_BIN` → `PATH` 的 `crabmate` → 同级 Server `target/{debug,release}/crabmate` → 同级仓 `cargo run`。正式 CI checkout `noisystreet/CrabMate` 钉 git rev **`1f5e13ba`**（= Server `v0.11.0`，与契约 crates.io `0.11.0` 同一提交；见 [`contract_pin.md`](design/contract_pin.md)）。
 
 **失败取证**：失败用例除 `test-results/` 的截图与 trace 外，还多一份 `console-and-pageerror.txt`（`page.on("console")` / `page.on("pageerror")` 的记录，每例最多 500 行）—— 代价只是 spec 的 `test` / `expect` 改成从 `e2e/fixtures/diagnostics.ts` 导入（门禁 `check-e2e-diagnostics-import` 会拦回 `@playwright/test` 的写法）。serve 与 crabmate-web 的输出落到 `e2e-logs/`（`E2E_LOG_DIR` 可改），脚本 / CI 在失败时打印尾部；CI 把 `e2e-logs/` 一并上传进 `playwright-report` artifact。reporter 是 `list` + `html` + `github`（PR 内联注解）+ `json`（`test-results/results.json`）。
 

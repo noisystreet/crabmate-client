@@ -47,19 +47,22 @@
 - **Forbidden**: shell spawning / bundling a `crabmate serve` sidecar
 - Contract crate: **`crabmate`** with `default-features = false, features = ["protocol"]` (see `frontend/Cargo.toml`). Pin it **either** to crates.io semver (default)
   or — while Server has not published the needed version — to an immutable `git = <url>, rev = <sha>`; every manifest must carry the *same* pin line,
-  and `path =` / `tag =` are forbidden (`tag` is movable, so not reproducible). Current pin: **crates.io `crabmate` `0.10.0`**
-  with `default-features = false, features = ["protocol"]` — the semver shape, back in force since 2026-12-10 because Server `v0.10.0` shipped
-  (commit `f486b05d`, carrying `UserPrefs.show_turn_context_inject` from Server PR #1598 plus the `GET /workspace/git` file list). That release adds two
-  fields to `WorkspaceGitStatusResponse` (`files: Option<…>`, `untracked_mode`, the latter mandatory), so a Client constructing that struct must now fill
-  both; a response from an **older** serve lacks `untracked_mode` and no longer deserializes — if you touch that path, treat it as "badge unavailable".
+  and `path =` / `tag =` are forbidden (`tag` is movable, so not reproducible). Current pin: **crates.io `crabmate` `0.11.0`**
+  with `default-features = false, features = ["protocol"]` — the semver shape, in force since 2026-12-27 because Server `v0.11.0` shipped
+  (commit `1f5e13ba`, whose `src/` is byte-identical to the published crate). That release is **additive only** on the `protocol` face:
+  `cm_api_contract::error_codes` gains `USER_DATA_CONFLICT` / `INVALID_IF_MATCH` (Server #1621, user-data optimistic locking), so no Client code had to
+  change. The previous pin `0.10.0` (2026-12-10 … 2026-12-27, `f486b05d`) carried `UserPrefs.show_turn_context_inject` (Server PR #1598) plus the
+  `GET /workspace/git` file list, and adds two fields to `WorkspaceGitStatusResponse` (`files: Option<…>`, `untracked_mode`, the latter mandatory), so a
+  Client constructing that struct must fill both; a response from an **older** serve lacks `untracked_mode` and no longer deserializes — if you touch that
+  path, treat it as "badge unavailable".
   History: the git-rev pin `e3f56e6e` held 2026-11-21 … 2026-12-10 (Server #1463, first `GET /workspace/git`); the semver pin `0.9.1` before it removed the
   `PlanStepV1` acceptance/retry/transition fields and the `AcceptanceSpec` kernel from the `protocol` face (no SSE / HTTP wire change) and dropped
   `cm_turn_layout::try_split_combined_post_tool_answer`, whose marker-split rule now lives in the Web UI; `0.8.0` held 2026-11-01 … 2026-11-11, then two
   transition git revs (`630cd3b0`, then `817157e0` = contract tag `client-contract-v0.3.0`) until `0.9.0` shipped (2026-11-15 … 2026-11-19, carrying
   `StatusShellView.context_budget` and the estimate-only `used_input_tokens`). Do not pin old package names (`crabmate-sse-protocol`, …) and do not
   enable `server`.
-- Playwright E2E CI checkouts Server `serve` at git rev **`f486b05d35298ceafa01ebdfe7f7daddde715307`** (= Server `v0.10.0`, the commit crates.io
-  `crabmate 0.10.0` was published from — see `docs/design/contract_pin.md`)
+- Playwright E2E CI checkouts Server `serve` at git rev **`1f5e13ba95d1716bd2f0acd16116bbe41b74438e`** (= Server `v0.11.0`, the commit crates.io
+  `crabmate 0.11.0` was published from — see `docs/design/contract_pin.md`)
 - `crabmate-connect` is in-repo path only (`crates/crabmate-connect`); default features have **no** Tauri. Desktop/Android enable `features = ["tauri"]`
 - `crabmate-client-api` is in-repo path only (`crates/crabmate-client-api`); no Tauri / `web-sys` / `reqwest` / `tokio`.
   Its **one allowed cross-crate edge** is `crabmate-client-api` → `crabmate-tool-card` (in-repo path): `tool_card_input` maps

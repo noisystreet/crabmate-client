@@ -1,3 +1,7 @@
+[default.extend-identifiers]
+# 契约钉点的短 sha（Server v0.11.0）：`1f5e13ba` 会被拆出 `ba` → 误报 by/be（#870）
+"1f5e13ba" = "1f5e13ba"
+
 [default.extend-words]
 typ = "typ"
 clen = "clen"
