@@ -42,6 +42,15 @@
 > 开合、`Esc` 退出，左键点摘要同义（并把焦点带回输入框，否则接着按 `↑↓` 走的是侧栏）；空格与 `Alt+Enter` **不**归导航（前者是可打印字符、后者是换行）。进导航 = 接管方向键与视口：`/find` 锚点与 `/` 补全菜单都必须让位，否则就是「↑↓ 在动、画面钉在命中行」；`/fold <n>` 在导航开着时把光标带到它刚切过的那条。`/older` 前插与回合结束插入摘要行时，光标按插入量重映射（与视口锚点同一份
 > `remap_after_fold`），否则「按了 Enter 之后 ↑↓ 好像卡住」就是它指到了别的段。落点见 `crates/crabmate-tui/src/tui_mode/state/fold/mod.rs` 与 `CHANGELOG.md` 的 `[Unreleased]` 条目。
 
+> **2026-12-27 补记**：G16「TUI 没有重命名文件的入口」已落地（issue #845 项 2）——`/mv <from> <to>`
+> （别名 `/rename`）打 `POST /workspace/file/move`，与 Web 右键重命名同一个端点（常量提到
+> `crabmate_client_api::paths::WORKSPACE_FILE_MOVE`：两个消费者，所以进共享层）。三处刻意选择：
+> `overwrite` 恒为 `false`（TUI 没有二次确认壳，409 只把 serve 的原文印出来，不静默覆盖）；
+> 参数只认空白分隔的**两段**（带空格的路径不猜，多一段给用法提示）；请求带当前会话
+> `conversation_id`（改动记进本会话变更集，与 Web 同口径）。落点 `tui_mode/workspace_cmd.rs`
+> （`mv_command` / `on_workspace_mv`）与 `serve/workspace.rs`（`move_workspace_file`）。
+> **未做**：树内手势（右键 / 快捷键改名）——目前只有 composer 命令这一条入口。
+
 > **2026-12-22 补记**：会话**整页回放**（启动续接 / 左栏切换 / `/conv use`，即 `history::apply_page`）此前
 > **没有**默认折叠 —— 两个回放入口只有 `/older` 前插那一侧调了 `fold_process_runs`，于是「打开一个聊过
 > 多轮的会话」看到的是满屏 thinking / 工具行，与刚在线跑完那一轮折成一条摘要的样子不同。契约本来就写成
