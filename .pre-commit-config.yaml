@@ -353,6 +353,14 @@ repos:
         always_run: true
         stages: [pre-commit]
 
+      - id: check-e2e-llm-endpoint
+        name: e2e llm endpoint (one default in fixtures/real_llm.ts; env-overridable)
+        entry: bash scripts/check-e2e-llm-endpoint.sh
+        language: system
+        pass_filenames: false
+        always_run: true
+        stages: [pre-commit]
+
       - id: taplo-format
         name: taplo format (check)
         entry: >-

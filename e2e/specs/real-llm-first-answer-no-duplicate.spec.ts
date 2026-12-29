@@ -30,16 +30,17 @@ import {
   apiUrl,
   ensureRealLlmModelCredential,
   resolveOptionalApiKeyFromEnvOrToml,
+  resolveRealLlmEndpoint,
   sendMessage,
   setupRealLLMSessionPreferringKeyring,
   waitForReadyWhileApproving,
 } from "../fixtures/helpers";
 
 const API_KEY = resolveOptionalApiKeyFromEnvOrToml();
+const LLM_ENDPOINT = resolveRealLlmEndpoint();
 const THINKING_CONFIG = {
-  apiBase:
-    process.env.CRABMATE_E2E_LLM_API_BASE?.trim() || "https://api.deepseek.com",
-  model: process.env.CRABMATE_E2E_LLM_MODEL?.trim() || "deepseek-v4-flash",
+  apiBase: LLM_ENDPOINT.apiBase,
+  model: LLM_ENDPOINT.model,
   thinkingMode: "on",
 };
 

@@ -17,13 +17,16 @@
 
 import { test, expect } from "../fixtures/diagnostics";
 import {
-  apiUrl,
   ensureRealLlmModelCredential,
   resolveOptionalApiKeyFromEnvOrToml,
   sendMessage,
   setupRealLLMSessionPreferringKeyring,
   waitForReadyWhileApproving,
 } from "../fixtures/helpers";
+import {
+  findSessionByQuestion,
+  PersistedSession,
+} from "../fixtures/session_assertions";
 import { TESTID } from "../fixtures/testids";
 
 const API_KEY = resolveOptionalApiKeyFromEnvOrToml();
@@ -68,51 +71,39 @@ test.describe("真实 LLM：无工具终答场景", () => {
       return;
     }
 
-    await sendMessage(page, "列举三个你可以做的事情");
+    const question = "列举三个你可以做的事情";
+    await sendMessage(page, question);
 
     await waitForReadyWhileApproving(page, 180_000);
 
-    let messages: unknown[] = [];
+    // 定位口径按**提问文本**：前端冷启动会把这一轮写进自动生成的会话 id，种子 SID
+    //（`SID + "_persist"`）下可能一条消息都没有 —— 读到的 0 条不是「没落盘」，是查错会话
+    //（见 `fixtures/session_assertions` 的 `findSessionByQuestion`）。
     const pollTimeout = 30_000;
     const pollInterval = 500;
+    let session: PersistedSession | null = null;
     for (let elapsed = 0; elapsed < pollTimeout; elapsed += pollInterval) {
-      const fetched: unknown[] = await page.evaluate(
-        ({ url, sid }: { url: string; sid: string }) =>
-          fetch(url)
-            .then((r) => r.json())
-            .then((d) => {
-              const list = d.current?.sessions || d.sessions || [];
-              const s = Array.isArray(list)
-                ? list.find((x: { id: string }) => x.id === sid)
-                : null;
-              return s ? s.messages || [] : [];
-            }),
-        {
-          url: apiUrl("/user-data/workspaces/current/sessions"),
-          sid: SID + "_persist",
-        },
+      session = await findSessionByQuestion(page, question);
+      const hasAssistantText = (session?.messages ?? []).some(
+        (m) =>
+          m.role === "assistant" && !m.is_tool && (m.text ?? "").trim() !== "",
       );
-      const hasAssistantText = (
-        fetched as Array<{ role: string; text: string }>
-      ).some((m) => m.role === "assistant" && (m.text || "").trim().length > 0);
       if (hasAssistantText) {
-        messages = fetched;
         break;
       }
       await new Promise((r) => setTimeout(r, pollInterval));
     }
 
-    const assistantMessages = (
-      messages as Array<{ role: string; is_tool: boolean; text: string }>
-    ).filter(
+    const assistantMessages = (session?.messages ?? []).filter(
       (m) =>
-        m.role === "assistant" &&
-        !m.is_tool &&
-        (m.text || "").trim().length > 0,
+        m.role === "assistant" && !m.is_tool && (m.text ?? "").trim() !== "",
     );
-    expect(assistantMessages.length).toBeGreaterThanOrEqual(1);
+    expect(
+      assistantMessages.length,
+      `按提问文本定位到的会话应有 assistant 正文（session id=${session?.id ?? "<未找到>"}）`,
+    ).toBeGreaterThanOrEqual(1);
 
-    const finalText = assistantMessages.map((m) => m.text).join("");
+    const finalText = assistantMessages.map((m) => m.text ?? "").join("");
     expect(finalText.length).toBeGreaterThan(10);
   });
 });
