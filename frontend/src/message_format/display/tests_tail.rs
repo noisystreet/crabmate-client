@@ -461,9 +461,10 @@ fn echo_section_kept_when_content_differs() {
 }
 
 #[test]
-fn echo_section_kept_without_separator() {
+fn echo_section_kept_when_no_boundary_and_body_swallows_answer() {
     use super::assistant_message_think_answer_for_display_ex_with_body_strings;
-    // 无 `---` 分隔 → 无法界定回显章节边界，保守不剥。
+    // 既没有 `---` 也没有下一个同级标题 → 章节只能到正文末尾（把答案也吞进来）→
+    // 与 reasoning 不等 → 保守不剥（#882：判据放宽的是**标题形态与边界**，不是 fuzzy 口径）。
     let text = "### 思考过程\n推理甲\n答案";
     let (think, ans) = assistant_message_think_answer_for_display_ex_with_body_strings(
         text,
@@ -474,6 +475,60 @@ fn echo_section_kept_without_separator() {
     );
     assert_eq!(think, "推理甲");
     assert!(ans.contains("### 思考过程"), "{ans:?}");
+    assert!(ans.contains("答案"), "{ans:?}");
+}
+
+#[test]
+fn echo_section_stripped_with_h2_heading() {
+    use super::assistant_message_think_answer_for_display_ex_with_body_strings;
+    // #882 形态 B：`## 思考过程`（二级标题，原白名单只列了 `###`）；
+    // 边界是下一个**同级**标题 `## 最终答案`（没有 `---`），标题本身保留。
+    let reasoning = "先算 5-1 再倒走 1 升。";
+    let text = "## 思考过程\n先算 5-1 再倒走 1 升。\n## 最终答案\n先装满 5 升瓶。";
+    let (think, ans) = assistant_message_think_answer_for_display_ex_with_body_strings(
+        text,
+        reasoning,
+        None,
+        Locale::ZhHans,
+        true,
+    );
+    assert_eq!(think, reasoning);
+    assert!(!ans.contains("思考过程"), "echo section stripped: {ans:?}");
+    assert!(ans.starts_with("## 最终答案"), "next heading kept: {ans:?}");
+    assert!(ans.contains("先装满 5 升瓶"), "answer kept: {ans:?}");
+}
+
+#[test]
+fn echo_section_stripped_without_separator_by_next_heading() {
+    use super::assistant_message_think_answer_for_display_ex_with_body_strings;
+    // #882 形态 A：`### 思考过程` 直接跟 `### 最终答案`，章节中间**没有 `---`**。
+    let reasoning = "两个瓶子都没有刻度，只能装满 / 倒空 / 互倒。";
+    let text = "### 思考过程\n\n两个瓶子都没有刻度，只能装满 / 倒空 / 互倒。\n\n### 最终答案\n\n先把 5 升瓶装满。";
+    let (think, ans) = assistant_message_think_answer_for_display_ex_with_body_strings(
+        text,
+        reasoning,
+        None,
+        Locale::ZhHans,
+        true,
+    );
+    assert_eq!(think, reasoning);
+    assert!(!ans.contains("思考过程"), "echo section stripped: {ans:?}");
+    assert!(ans.contains("先把 5 升瓶装满"), "answer kept: {ans:?}");
+}
+
+#[test]
+fn echo_heading_requires_whitespace_after_hashes() {
+    use super::assistant_message_think_answer_for_display_ex_with_body_strings;
+    // `#思考过程`（`#` 后没有空白）不是 markdown 标题 → 不当回显，原样保留。
+    let text = "#思考过程\n推理甲";
+    let (_, ans) = assistant_message_think_answer_for_display_ex_with_body_strings(
+        text,
+        "推理甲",
+        None,
+        Locale::ZhHans,
+        true,
+    );
+    assert!(ans.contains("#思考过程"), "{ans:?}");
 }
 
 #[test]

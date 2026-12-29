@@ -17,6 +17,8 @@ On release: move `[Unreleased]` entries into a new version section and tag (e.g.
 
 - **E2E: the thinking-echo assertion skips self-written 思考过程 sections, not fails.**
 
+- **Frontend: echo-strip guard accepts any heading level and stops needing `---`.**
+
 - **TUI `/editor`: vim word motions, `f`/`t` jumps, counts, one line register (`yy`/`p`).**
 
 - **`cargo audit`: ignore RUSTSEC-2026-0724 (zbus 5, pinned by the tauri plugins).** (#879)
