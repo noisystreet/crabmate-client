@@ -15,7 +15,7 @@
 
 # --- 上限警戒线（<=）---
 crates/crabmate-tui/src/tui_mode   max=64417  scope=recursive
-frontend/src/app/chat              max=31135  scope=recursive
+frontend/src/app/chat              max=31162  scope=recursive
 crates/crabmate-client-api/src     max=18824  scope=recursive
 frontend/src/app/shell             max=7579   scope=recursive
 frontend/src/app/settings          max=7408   scope=recursive

@@ -19,6 +19,11 @@
  * 这时展示层按保守口径**不剥**才是对的（`assistant_texts_fuzzy_duplicate` 同样为 false）；
  * 第 1 条把这一类记成「不重叠 → 不是回显」的注解并跳过，不判失败。
  *
+ * **展示层口径（#882 修复后）**：`thinking_strip::strip_echoed_thinking_section` 认
+ * `#{1,6}` 任意级别的「思考过程 / Thinking」标题与粗体 / 冒号形态，章节边界是 `---`
+ * **或**下一个同级（更高级）标题 —— 不再强制 `---`。第 2 条用例断的就是「回显章节
+ * 不该出现在正文气泡里」。
+ *
  * 前置条件：
  *   1. `crabmate serve` 在 127.0.0.1:8080 运行
  *   2. 模型密钥：环境变量 `API_KEY` / 本地 TOML，**或**本机钥匙串/E2E 注入已有 `client_llm` 密钥
@@ -68,13 +73,21 @@ type ThinkingMessage = PersistedMessage & {
   created_at?: number;
 };
 
-/** 思考回显章节标题（模型正文中的常见形态）。 */
+/**
+ * 思考回显章节的标题形态 —— **与 `frontend/src/message_format/display/thinking_strip/filter.rs`
+ * 的 `echo_heading_level` 同源**：`#{1,6}` 任意级别 + `**粗体**` / `思考过程：` 两种无 `#` 写法，
+ * 标题文字须整行就是「思考过程」/「Thinking」（ASCII 大小写不敏感）。
+ *
+ * 原来只列了 `### 思考过程` 等 5 个字面量，于是 `## 思考过程` 整类判成「未回显」、
+ * 复现断言静默跳过（#882）。**改这里时对照 `echo_heading_level` 一起改。**
+ */
 const ECHO_HEADINGS = [
-  "### 思考过程",
+  ...[1, 2, 3, 4, 5, 6].map((n) => `${"#".repeat(n)} 思考过程`),
+  ...[1, 2, 3, 4, 5, 6].map((n) => `${"#".repeat(n)} Thinking`),
   "**思考过程**",
-  "思考过程：",
-  "### Thinking",
   "**Thinking**",
+  "思考过程：",
+  "Thinking：",
 ];
 
 function hasEchoHeading(text: string): boolean {
@@ -266,7 +279,29 @@ test.describe("真实 LLM：思考回显复现", () => {
       QUESTION_ONE_PLUS_ONE,
     );
     const text = (assistant?.text ?? "").trim();
+    const reasoning = (assistant?.reasoning_text ?? "").trim();
     if (hasEchoHeading(text)) {
+      const headingIdx = ECHO_HEADINGS.map((h) => text.indexOf(h))
+        .filter((i) => i >= 0)
+        .sort((a, b) => a - b)[0];
+      const echoSection = headingIdx >= 0 ? text.slice(headingIdx) : text;
+      // 只有「章节内容与 reasoning 重叠」才证明是回显、展示层必须剥；模型自己写的转述
+      // （kimi-k3.2-flash / minimax-m4 / 某些 glm 轮次）展示层按保守口径**不剥**才是对的，
+      // 那时这条断言不该跑 —— 否则是假红（#882 放宽标题认别后更容易撞上）。
+      const overlaps = fuzzyOverlap(reasoning, echoSection);
+      test.info().annotations.push({
+        type: "repro",
+        description: `UI 剥除断言前置：回显章节与 reasoning 重叠=${overlaps}`,
+      });
+      if (!overlaps) {
+        test.info().annotations.push({
+          type: "info",
+          description:
+            "正文有「思考过程」章节但与 reasoning 不重叠 → 模型自写的转述，展示层不剥是对的；" +
+            "剥除断言跳过（只保留「折叠思考块可见」这条）。",
+        });
+        return;
+      }
       const thinkSectionCount = await page.evaluate(
         () =>
           document.querySelectorAll<HTMLElement>("section.chat-tui-turn--think")
@@ -283,9 +318,9 @@ test.describe("真实 LLM：思考回显复现", () => {
           ),
         ]
           .filter((el) => !el.classList.contains("chat-tui-turn--think"))
-          .some((el) => (el.innerText ?? "").includes("### 思考过程")),
+          .some((el) => (el.innerText ?? "").includes("思考过程")),
       );
-      expect(echoedInAnswer, "正文段不应再包含回显的「### 思考过程」标题").toBe(
+      expect(echoedInAnswer, "正文段不应再包含回显的「思考过程」标题").toBe(
         false,
       );
     } else {

@@ -141,15 +141,6 @@ fn trim_inline_thinking_openers(mut s: &str) -> &str {
     s
 }
 
-/// 模型在 `content` 里回显思考章节的标题形态（与 SSE `reasoning_text` 分轨并存导致展示重复）。
-const ECHO_SECTION_HEADINGS: &[&str] = &[
-    "### 思考过程",
-    "### Thinking",
-    "**思考过程**",
-    "**Thinking**",
-    "思考过程：",
-];
-
 fn is_thematic_break_line(line: &str) -> bool {
     let t = line.trim();
     if t.len() < 3 {
@@ -162,42 +153,97 @@ fn is_thematic_break_line(line: &str) -> bool {
     t.bytes().all(|b| b == marker || b == b' ')
 }
 
-/// **展示层去重**：终答开头若为与 `thinking` 内容一致的「思考回显」章节（标题 + 正文 + `---`），
-/// 则剥除该段，避免 `reasoning_text` 与正文回显重复展示。只影响展示，不改存储。
+/// `#{1,6}` 开头的标题行 → 级别；`#` 后面必须是空白或行尾（`#hashtag` 不是标题）。
+fn markdown_heading_level(line: &str) -> Option<u8> {
+    let t = line.trim_start();
+    let hashes = t.chars().take_while(|c| *c == '#').count();
+    if hashes == 0 || hashes > 6 {
+        return None;
+    }
+    let rest = &t[hashes..];
+    if !(rest.is_empty() || rest.starts_with(char::is_whitespace)) {
+        return None;
+    }
+    Some(hashes as u8)
+}
+
+/// 标题文字是否在说「思考过程」：容忍 `**…**`、结尾冒号与 ASCII 大小写。
+fn is_echo_heading_text(s: &str) -> bool {
+    let core = s.trim().trim_matches('*').trim();
+    let core = core
+        .trim_end_matches(['：', ':'])
+        .trim()
+        .trim_matches('*')
+        .trim();
+    core == "思考过程" || core.eq_ignore_ascii_case("thinking")
+}
+
+/// 模型在 `content` 里回显思考章节的标题行 → 它的 markdown 标题级别
+/// （`#{1,6}` 任意级别；`**思考过程**` / `思考过程：` 这类无 `#` 的写法算 0 级）。
 ///
-/// 保守判定：标题须在（trim 后）开头；须存在 `---` 分隔行；章节正文须与 `thinking`
-/// 模糊一致（空白归一后互相包含/相等）；任一不满足则原样返回。
+/// 为什么不再用固定前缀表：原先 `ECHO_SECTION_HEADINGS` 只列了 5 个字面量
+/// （`### 思考过程` / `### Thinking` / `**思考过程**` / `**Thinking**` / `思考过程：`），
+/// 于是 `## 思考过程`（二级标题）整类都不认（#882：glm-5.4 实测正文以 `## 思考过程` 开头）。
+fn echo_heading_level(line: &str) -> Option<u8> {
+    let t = line.trim();
+    match markdown_heading_level(t) {
+        Some(level) => is_echo_heading_text(t[level as usize..].trim()).then_some(level),
+        None => is_echo_heading_text(t).then_some(0),
+    }
+}
+
+/// 这一行是否把回显章节截断：同级或更高级的标题（开篇是无 `#` 的粗体 / 冒号形态时，
+/// 任意 markdown 标题都算）。`---` 分隔行由 [`echo_section_bounds`] 先判。
+fn line_closes_echo_section(line: &str, opened_level: u8) -> bool {
+    let level = echo_heading_level(line).or_else(|| markdown_heading_level(line));
+    match level {
+        Some(level) => opened_level == 0 || level == 0 || level <= opened_level,
+        None => false,
+    }
+}
+
+/// 回显章节正文的结束行 + 「剥除后剩余内容」的起始行。
+///
+/// 先遇到 `---` 主题分隔行 → 章节在它之前结束、**分隔行一并剥掉**；否则先遇到同级或更高级
+/// 的标题（`### 思考过程` → `### 最终答案`）→ 章节截在那个标题之前、**标题保留**；
+/// 两者都没有 → 章节到正文末尾（剩余为空）。
+fn echo_section_bounds(lines: &[&str], body_start: usize, opened_level: u8) -> (usize, usize) {
+    for (offset, line) in lines[body_start..].iter().enumerate() {
+        let at = body_start + offset;
+        if is_thematic_break_line(line) {
+            return (at, at + 1);
+        }
+        if line_closes_echo_section(line, opened_level) {
+            return (at, at);
+        }
+    }
+    (lines.len(), lines.len())
+}
+
+/// **展示层去重**：终答开头若为与 `thinking` 内容一致的「思考回显」章节，则剥除该段，
+/// 避免 `reasoning_text` 与正文回显重复展示。只影响展示，不改存储。
+///
+/// 保守判定：标题须是（trim 后）正文的第一行；章节正文须与 `thinking` 模糊一致
+/// （[`crate::message_dedupe::assistant_texts_fuzzy_duplicate`]）—— 不一致就原样返回，
+/// 宁可重复展示，也别把模型自己写的正文吞掉。边界规则见 [`echo_section_bounds`]
+/// （#882 起**不再强制** `---`：`### 思考过程` 后直接跟 `### 最终答案` 也算）。
 pub(crate) fn strip_echoed_thinking_section(answer: &str, thinking: &str) -> String {
-    let trimmed = answer.trim_start();
     if thinking.trim().is_empty() {
         return answer.to_string();
     }
-    let Some(heading) = ECHO_SECTION_HEADINGS
-        .iter()
-        .find(|h| trimmed.starts_with(**h))
-    else {
+    let lines: Vec<&str> = answer.lines().collect();
+    let Some(first) = lines.iter().position(|line| !line.trim().is_empty()) else {
         return answer.to_string();
     };
-    let after_heading = trimmed[heading.len()..]
-        .strip_prefix('\n')
-        .unwrap_or(&trimmed[heading.len()..]);
-    let Some(sep_idx) = after_heading.lines().position(is_thematic_break_line) else {
+    let Some(level) = echo_heading_level(lines[first]) else {
         return answer.to_string();
     };
-    let section_body = after_heading
-        .lines()
-        .take(sep_idx)
-        .collect::<Vec<_>>()
-        .join("\n");
+    let (body_end, rest_start) = echo_section_bounds(&lines, first + 1, level);
+    let section_body = lines[first + 1..body_end].join("\n");
     if !crate::message_dedupe::assistant_texts_fuzzy_duplicate(&section_body, thinking) {
         return answer.to_string();
     }
-    let rest = after_heading
-        .lines()
-        .skip(sep_idx + 1)
-        .collect::<Vec<_>>()
-        .join("\n");
-    rest.trim_start().to_string()
+    lines[rest_start..].join("\n").trim_start().to_string()
 }
 
 /// 优先已存 `reasoning_text`；否则尝试从 `text` 中按内联闭合标记拆出思维链与终答原文（供 Markdown 与折叠长度用）。

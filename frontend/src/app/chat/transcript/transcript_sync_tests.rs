@@ -805,6 +805,33 @@ fn echo_thinking_section_not_duplicated_in_answer_bubble() {
 }
 
 #[test]
+fn echo_thinking_section_stripped_without_separator_in_answer_bubble() {
+    // #882 形态 A：`### 思考过程` 直接跟 `### 最终答案`（章节里没有 `---`）→
+    // 正文气泡里不再出现该章节，思考只在折叠块里出现一次。
+    let mut m = message(
+        "a1",
+        "assistant",
+        "### 思考过程\n推理内容\n### 最终答案\n这是答案",
+    );
+    m.reasoning_text = "推理内容".to_string();
+    let html = build_html_opts(std::slice::from_ref(&m), None, &HashSet::new(), true, true);
+    assert!(
+        html.contains("chat-tui-think"),
+        "thinking block expected: {html}"
+    );
+    assert!(
+        !html.contains("### 思考过程"),
+        "echo section must be stripped from the answer body: {html}"
+    );
+    assert!(html.contains("这是答案"), "real answer kept: {html}");
+    assert_eq!(
+        html.matches("推理内容").count(),
+        1,
+        "thinking shown exactly once: {html}"
+    );
+}
+
+#[test]
 fn echo_only_answer_hides_empty_answer_section() {
     // 模型正文**只有**思考回显章节（无真实结论）：剥除后正文段保留 DOM（供流式定位）
     // 但整段 hidden，不渲染出空正文气泡，思考仍只出现一次。
