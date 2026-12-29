@@ -33,6 +33,45 @@ export async function waitForHealth(
   throw new Error(`后端 ${baseUrl} 在 ${maxRetries * intervalMs}ms 内未就绪`);
 }
 
+export const DEFAULT_LLM_ENDPOINT = {
+  apiBase: "https://api.deepseek.com",
+  model: "deepseek-v4-flash",
+} as const;
+
+/**
+ * 真实 LLM 的**模型端点**（api_base + model）单一口径：`CRABMATE_E2E_LLM_API_BASE` /
+ * `CRABMATE_E2E_LLM_MODEL` 覆盖，缺省 DeepSeek（`DEFAULT_LLM_ENDPOINT`）。
+ *
+ * 为什么收在一处：原先只有 2 个 real-llm spec 自己读 env，其余 7 个直接把 DeepSeek
+ * 写进 `setupRealLLMSession*` 的缺省调用里 —— 「换个模型跑整套 real-llm」只对一部分
+ * 用例生效，看起来像产品问题。spec 不许再写这两个默认值（门禁 `check-e2e-llm-endpoint`）。
+ */
+export function resolveRealLlmEndpoint(): { apiBase: string; model: string } {
+  return {
+    apiBase:
+      process.env.CRABMATE_E2E_LLM_API_BASE?.trim() ||
+      DEFAULT_LLM_ENDPOINT.apiBase,
+    model:
+      process.env.CRABMATE_E2E_LLM_MODEL?.trim() || DEFAULT_LLM_ENDPOINT.model,
+  };
+}
+
+export const DEFAULT_LLM_THINKING_MODE = "off" as const;
+
+/**
+ * 思考模式（本机两态 `on` / `off`）：`CRABMATE_E2E_LLM_THINKING_MODE` 覆盖，缺省 `off`。
+ *
+ * 为什么要能覆盖：有些模型**不允许关闭思考** —— 网关直接 400
+ * `Model does not support disabling thinking. Please use low, high, or max.`，于是默认
+ * `off` 那条路整轮失败，用例只能干等到就绪超时（看着像卡住）。显式
+ * `llmConfig.thinkingMode` 仍然优先于本函数（`real-llm-thinking-echo` /
+ * `real-llm-first-answer-no-duplicate` 要的就是 `on`，不受 env 影响）。
+ */
+export function resolveRealLlmThinkingMode(): "on" | "off" {
+  const raw = process.env.CRABMATE_E2E_LLM_THINKING_MODE?.trim().toLowerCase();
+  return raw === "on" ? "on" : DEFAULT_LLM_THINKING_MODE;
+}
+
 /** 环境变量 / 本地 TOML 中的明文模型密钥（可选）。不含本页已存密钥。 */
 export function resolveOptionalApiKeyFromEnvOrToml(): string {
   const env = process.env.API_KEY?.trim();
@@ -127,11 +166,12 @@ async function runRealLlmSetup(
   apiKey: string | null,
   llmConfig?: RealLlmSetupOptions,
 ) {
+  const endpoint = resolveRealLlmEndpoint();
   const cfg = {
-    apiBase: llmConfig?.apiBase ?? "https://api.deepseek.com",
-    model: llmConfig?.model ?? "deepseek-v4-flash",
+    apiBase: llmConfig?.apiBase ?? endpoint.apiBase,
+    model: llmConfig?.model ?? endpoint.model,
     contextTokens: llmConfig?.contextTokens ?? "1000000",
-    thinkingMode: llmConfig?.thinkingMode ?? "off",
+    thinkingMode: llmConfig?.thinkingMode ?? resolveRealLlmThinkingMode(),
   };
 
   if (apiKey !== null) {

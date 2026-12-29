@@ -11,6 +11,12 @@ On release: move `[Unreleased]` entries into a new version section and tag (e.g.
 
 ## [Unreleased]
 
+- **E2E: real-llm specs take endpoint and thinking mode from env; one default, gated.**
+
+- **E2E: the zero-tool persistence assertion locates the session by question text.**
+
+- **E2E: the thinking-echo assertion skips self-written 思考过程 sections, not fails.**
+
 - **TUI `/editor`: vim word motions, `f`/`t` jumps, counts, one line register (`yy`/`p`).**
 
 - **`cargo audit`: ignore RUSTSEC-2026-0724 (zbus 5, pinned by the tauri plugins).** (#879)

@@ -24,23 +24,58 @@ export type PersistedSession = {
   server_revision?: number;
 };
 
-/** 从 sessions API 拉当前工作区会话（单次，不等 hydration 稳定）。 */
+/** 从 sessions API 拉当前工作区**全部**会话（单次，不等 hydration 稳定）。 */
+export async function fetchPersistedSessions(
+  page: Page,
+): Promise<PersistedSession[]> {
+  return page.evaluate(async (url) => {
+    const response = await fetch(url);
+    const data = await response.json();
+    return (
+      (data.current?.sessions as PersistedSession[] | undefined) ??
+      (data.sessions as PersistedSession[] | undefined) ??
+      []
+    );
+  }, apiUrl("/user-data/workspaces/current/sessions"));
+}
+
+/** 从 sessions API 拉当前工作区某个会话（单次，不等 hydration 稳定）。 */
 export async function fetchPersistedSession(
   page: Page,
   sid: string,
 ): Promise<PersistedSession | null> {
-  return page.evaluate(
-    async ({ url, sessionId }) => {
-      const response = await fetch(url);
-      const data = await response.json();
-      const list =
-        (data.current?.sessions as PersistedSession[] | undefined) ??
-        (data.sessions as PersistedSession[] | undefined) ??
-        [];
-      return list.find((session) => session.id === sessionId) ?? null;
-    },
-    { url: apiUrl("/user-data/workspaces/current/sessions"), sessionId: sid },
-  );
+  const list = await fetchPersistedSessions(page);
+  return list.find((session) => session.id === sid) ?? null;
+}
+
+/** 空白归一：比较提问文本用（问题里可能有换行 / 多空格）。 */
+function normalizeQuestionText(text: string): string {
+  return text.replace(/\s+/g, "");
+}
+
+/**
+ * 按**提问文本**定位本轮会话。
+ *
+ * 为什么不能只认 seed 的 SID：前端冷启动会另开一个会话（自动生成的 id）并把聊天写进去
+ * —— 落盘是真的，只是不在种子那个 id 下。`real-llm-zero-tool` 第 2 条曾因此读到 0 条
+ * assistant，看着像「消息没落盘」，其实是定位口径。
+ */
+export async function findSessionByQuestion(
+  page: Page,
+  question: string,
+): Promise<PersistedSession | null> {
+  const needle = normalizeQuestionText(question).slice(0, 20);
+  for (const session of await fetchPersistedSessions(page)) {
+    const asked = (session.messages ?? []).some(
+      (message) =>
+        message.role === "user" &&
+        normalizeQuestionText(message.text ?? "").includes(needle),
+    );
+    if (asked) {
+      return session;
+    }
+  }
+  return null;
 }
 
 /** DOM：含 needle 的助手气泡。 */

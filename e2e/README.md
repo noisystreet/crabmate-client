@@ -84,7 +84,7 @@ e2e/
 │   ├── session.ts         — seedSession / openSessionInRail / sendMessage
 │   ├── sse_mock.ts        — installChatStreamRoute（/chat/stream 唯一入口）/ installMockSse / installDelayedMockSse / waitForMockSseDone
 │   ├── wait.ts            — 通用 DOM 等待原语（waitForDomQuiet / waitForText）
-│   ├── real_llm.ts        — 真实 LLM 凭证解析 / setupRealLLMSession* / waitForHealth / waitForReadyWhileApproving
+│   ├── real_llm.ts        — 真实 LLM 凭证解析 / 模型端点 `resolveRealLlmEndpoint` / setupRealLLMSession* / waitForHealth / waitForReadyWhileApproving
 │   ├── http.ts            — 改真实响应里的个别字段（route.fetch，不手写整份 mock）
 │   ├── session_assertions.ts — 会话双写 / 导出一致性断言
 │   ├── style.ts           — 读计算样式（断言颜色 / 尺寸的唯一入口）
@@ -205,6 +205,31 @@ x-stream-job-id: 1
 否则 `/user-data` 会 401 并可能导致 setup 失败。
 
 无模型密钥（环境/TOML/钥匙串皆无）时用例 `test.skip`。
+
+### 模型端点（换模型跑）
+
+`api_base` + `model` 只有一处口径：`fixtures/real_llm.ts` 的 `resolveRealLlmEndpoint()`，它读
+`CRABMATE_E2E_LLM_API_BASE` / `CRABMATE_E2E_LLM_MODEL`，缺省 DeepSeek
+（`https://api.deepseek.com` + `deepseek-v4-flash`）。**所有** `real-llm-*` 用例都吃这两个 env
+（`setupRealLLMSession*` 的缺省已经接上它），所以换模型就是设 env 跑同一份用例：
+
+```bash
+API_KEY=… CRABMATE_E2E_LLM_API_BASE=https://your-gateway/v1 CRABMATE_E2E_LLM_MODEL=your-model \
+  no_proxy=127.0.0.1,localhost,your-gateway \
+  ./scripts/e2e-playwright.sh specs/real-llm-thinking-echo.spec.ts
+```
+
+**思考模式**同样是 env：`CRABMATE_E2E_LLM_THINKING_MODE=on|off`（缺省 `off`，口径
+`resolveRealLlmThinkingMode()`）。有些模型**不允许关闭思考**（`glm-5.4` 的网关直接 400
+`Model does not support disabling thinking. Please use low, high, or max.`），这时用默认
+`off` 的用例整轮失败、只能干等到就绪超时（看着像卡住），跑它们要设 `=on`。
+`real-llm-thinking-echo` / `real-llm-first-answer-no-duplicate` 自己显式传 `thinkingMode: "on"`，
+不受这个 env 影响。
+
+spec 里不许再写这两个默认值、也不许自己读那三个 env（门禁 `check-e2e-llm-endpoint`）——
+过去只有 2 个 spec 读 env，其余 7 个把 DeepSeek 写死在缺省调用里，换模型时一半用例照旧打到
+`api.deepseek.com`，看着像产品坏了。`no_proxy` 记得带上你自己的 `api_base` 域名（后端调
+LLM 别走代理），本地 `serve` 的端口若被占用还要设 `CRABMATE_PORT` / `CRABMATE_WEB_PORT`。
 
 ### 本地运行
 

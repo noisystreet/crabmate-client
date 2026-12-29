@@ -120,6 +120,9 @@ bash "$ROOT/scripts/check-e2e-fixture-size.sh"
 echo "[check] e2e diagnostics import (spec test/expect come from fixtures/diagnostics)"
 bash "$ROOT/scripts/check-e2e-diagnostics-import.sh"
 
+echo "[check] e2e llm endpoint (one default in fixtures/real_llm.ts; env-overridable)"
+bash "$ROOT/scripts/check-e2e-llm-endpoint.sh"
+
 if command -v taplo >/dev/null 2>&1; then
   echo "[check] taplo format + lint"
   taplo format --check .

@@ -10,7 +10,14 @@
  *   - 断言 thinking 开启时 `reasoning_text` 非空（推理管线工作）；
  *   - 若模型在正文回显思考章节，断言该章节内容与 `reasoning_text` 重叠，
  *     证明重复来自**模型正文输出**而非客户端生成（客户端从不写「### 思考过程」文本）；
- *   - 模型未回显时记录注解并跳过复现断言（依赖模型行为，不算失败）。
+ *   - 模型未回显、或章节内容与 reasoning **不重叠**时，记录注解并跳过复现断言
+ *     （都依赖模型行为，不算失败）。
+ *
+ * **盲区（2026-12-29 实测）**：`QUESTION_WATER_JUG` 本身**命令**模型把推理写进
+ * 「### 思考过程」章节 —— 所以标题出现并不能证明「回显」。kimi-k3.2-flash / minimax-m4
+ * 在 `reasoning_content` 里用英文推理、正文却写自己的中文转述（与 reasoning 无公共子串），
+ * 这时展示层按保守口径**不剥**才是对的（`assistant_texts_fuzzy_duplicate` 同样为 false）；
+ * 第 1 条把这一类记成「不重叠 → 不是回显」的注解并跳过，不判失败。
  *
  * 前置条件：
  *   1. `crabmate serve` 在 127.0.0.1:8080 运行
@@ -24,34 +31,30 @@
 
 import { test, expect } from "../fixtures/diagnostics";
 import {
-  apiUrl,
   ensureRealLlmModelCredential,
   resolveOptionalApiKeyFromEnvOrToml,
+  resolveRealLlmEndpoint,
   sendMessage,
   setupRealLLMSessionPreferringKeyring,
   waitForReadyWhileApproving,
 } from "../fixtures/helpers";
 import {
+  findSessionByQuestion,
   PersistedMessage,
-  PersistedSession,
 } from "../fixtures/session_assertions";
 
 const API_KEY = resolveOptionalApiKeyFromEnvOrToml();
 const SID = "s_e2e_real_thinking_echo";
 
 /**
- * 模型端点可通过环境变量覆盖（默认 DeepSeek）：
- *   CRABMATE_E2E_LLM_API_BASE  例如 http://127.0.0.1:11434/v1（本地 Ollama/vLLM）
- *   CRABMATE_E2E_LLM_MODEL     例如你的本地思考模型名
+ * 模型端点经 env 覆盖（`CRABMATE_E2E_LLM_API_BASE` / `CRABMATE_E2E_LLM_MODEL`，
+ * 缺省 DeepSeek）—— 口径只有一处：`fixtures/real_llm.ts` 的 `resolveRealLlmEndpoint`。
  */
-const LLM_API_BASE =
-  process.env.CRABMATE_E2E_LLM_API_BASE?.trim() || "https://api.deepseek.com";
-const LLM_MODEL =
-  process.env.CRABMATE_E2E_LLM_MODEL?.trim() || "deepseek-v4-flash";
+const LLM_ENDPOINT = resolveRealLlmEndpoint();
 
 const THINKING_CONFIG = {
-  apiBase: LLM_API_BASE,
-  model: LLM_MODEL,
+  apiBase: LLM_ENDPOINT.apiBase,
+  model: LLM_ENDPOINT.model,
   thinkingMode: "on",
 };
 
@@ -103,58 +106,40 @@ function fuzzyOverlap(a: string, b: string): boolean {
 }
 
 /**
- * 拉取当前工作区**全部**会话，按发送的问题文本定位本测试的会话，
- * 返回其中最新一条带正文的非工具 assistant。
+ * 按发送的问题文本定位本测试的会话，返回其中最新一条带正文的非工具 assistant。
  *
- * 前端「冷启动开新会话」会把聊天写入自动生成的会话 id（而非种子 SID），
- * 且 bucket 可能与桌面 app 会话混用，故用问题文本精确定位、避免取错会话。
+ * 「冷启动开新会话」会把聊天写入自动生成的会话 id（而非种子 SID），所以定位走
+ * `findSessionByQuestion`（按问题文本扫全部会话）—— 不要退回按 SID 查。
  */
 async function fetchAssistantForQuestion(
   page: import("@playwright/test").Page,
   question: string,
 ): Promise<ThinkingMessage | null> {
-  const needle = normalized(question).slice(0, 20);
   const deadline = Date.now() + 60_000;
   // 记录「仅正文、无 reasoning」的兜底，超时后返回它让断言给出清晰失败。
   let textOnly: ThinkingMessage | null = null;
   while (Date.now() < deadline) {
-    const all = await page.evaluate(async (url) => {
-      const response = await fetch(url);
-      const data = await response.json();
-      return (
-        (data.current?.sessions as PersistedSession[] | undefined) ??
-        (data.sessions as PersistedSession[] | undefined) ??
-        []
-      );
-    }, apiUrl("/user-data/workspaces/current/sessions"));
-    for (const s of all) {
-      const messages = (s.messages ?? []) as ThinkingMessage[];
-      const asked = messages.some(
-        (m) => m.role === "user" && normalized(m.text ?? "").includes(needle),
-      );
-      if (!asked) {
-        continue;
-      }
-      // reasoning 可能晚于 text 落盘：优先返回带 reasoning 的助手消息。
-      const withReasoning = messages.find(
-        (m) =>
-          m.role === "assistant" &&
-          !m.is_tool &&
-          (m.text ?? "").trim().length > 0 &&
-          (m.reasoning_text ?? "").trim().length > 10,
-      );
-      if (withReasoning) {
-        return withReasoning;
-      }
-      const anyText = messages.find(
-        (m) =>
-          m.role === "assistant" &&
-          !m.is_tool &&
-          (m.text ?? "").trim().length > 0,
-      );
-      if (anyText) {
-        textOnly = anyText;
-      }
+    const session = await findSessionByQuestion(page, question);
+    const messages = (session?.messages ?? []) as ThinkingMessage[];
+    // reasoning 可能晚于 text 落盘：优先返回带 reasoning 的助手消息。
+    const withReasoning = messages.find(
+      (m) =>
+        m.role === "assistant" &&
+        !m.is_tool &&
+        (m.text ?? "").trim().length > 0 &&
+        (m.reasoning_text ?? "").trim().length > 10,
+    );
+    if (withReasoning) {
+      return withReasoning;
+    }
+    const anyText = messages.find(
+      (m) =>
+        m.role === "assistant" &&
+        !m.is_tool &&
+        (m.text ?? "").trim().length > 0,
+    );
+    if (anyText) {
+      textOnly = anyText;
     }
     await page.waitForTimeout(1_000);
   }
@@ -219,25 +204,35 @@ test.describe("真实 LLM：思考回显复现", () => {
       return;
     }
 
-    // 3) 回显内容与 reasoning_text 重叠 → 重复来自模型正文输出。
-    const headingIdx = [
-      "### 思考过程",
-      "**思考过程**",
-      "思考过程：",
-      "### Thinking",
-      "**Thinking**",
-    ]
-      .map((h) => text.indexOf(h))
+    // 3) 章节内容与 reasoning_text 重叠 = 真回显（重复来自模型正文输出，客户端从不写
+    //    「思考过程」文本）；不重叠 = 模型自己写的转述 —— 上面那句提问**命令**它把推理写在
+    //    「### 思考过程」章节里，所以标题出现并不等于回显。展示层此时按保守口径不剥才对
+    //    （`assistant_texts_fuzzy_duplicate` 同样为 false），因此只记注解、不算失败。
+    //    实测（2026-12-29）：kimi-k3.2-flash / minimax-m4 用英文 reasoning + 中文转述正文，
+    //    正落在「有章节、不重叠」这一类。
+    const headingIdx = ECHO_HEADINGS.map((h) => text.indexOf(h))
       .filter((i) => i >= 0)
       .sort((a, b) => a - b)[0];
     const echoSection = headingIdx >= 0 ? text.slice(headingIdx) : text;
+    const overlaps = fuzzyOverlap(reasoning, echoSection);
+    test.info().annotations.push({
+      type: "repro",
+      description: `思考章节与 reasoning 重叠=${overlaps}（正文 ${text.length} 字符 / reasoning ${reasoning.length} 字符）`,
+    });
+    if (!overlaps) {
+      test.info().annotations.push({
+        type: "info",
+        description:
+          "正文的「思考过程」章节与 reasoning_text 不重叠 → 是模型自己写的转述，不是回显；" +
+          "展示层不剥是对的，复现断言跳过。正文开头：" +
+          text.slice(0, 120),
+      });
+      return;
+    }
+    // 重叠 = 确认是回显（后续的「UI 必须剥除」由下一条用例断言）。
     expect(
-      fuzzyOverlap(reasoning, echoSection),
-      "正文中的思考章节应与 reasoning_text 内容重叠（重复=模型回显）\n" +
-        `reasoning: ${reasoning.slice(0, 120)}\n正文思考章节: ${echoSection.slice(
-          0,
-          120,
-        )}`,
+      overlaps,
+      "正文思考章节与 reasoning_text 重叠 → 确认为模型回显（这里只做数据侧确认）",
     ).toBe(true);
   });
 
