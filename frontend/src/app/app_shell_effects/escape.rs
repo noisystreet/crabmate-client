@@ -31,6 +31,8 @@ pub struct ShellEscapeSignals {
     pub side_panel_view: RwSignal<crate::app_prefs::SidePanelView>,
     pub is_narrow_viewport: RwSignal<bool>,
     pub changelist_modal_open: RwSignal<bool>,
+    /// `/help` 帮助面板（#876）：只读模态，Esc 直接关。
+    pub help_panel_open: RwSignal<bool>,
     pub settings_page: RwSignal<bool>,
     pub ide_settings_page: RwSignal<bool>,
     /// 上下文用量可视化全屏页（无未保存态，Escape 直接关闭）。
@@ -162,6 +164,10 @@ fn dismiss_shell_escape_layers(shell: ShellEscapeSignals) -> bool {
 }
 
 fn dismiss_modal_escape_layers(shell: ShellEscapeSignals) -> bool {
+    if shell.help_panel_open.get_untracked() {
+        shell.help_panel_open.set(false);
+        return true;
+    }
     if shell.changelist_modal_open.get_untracked() {
         shell.changelist_modal_open.set(false);
         return true;

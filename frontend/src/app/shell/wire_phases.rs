@@ -199,6 +199,7 @@ fn wire_phase3_escape_layered_dismiss(app: &AppSignals) {
         side_panel_view: app.shell_ui.side_panel_view,
         is_narrow_viewport: app.shell_ui.is_narrow_viewport,
         changelist_modal_open: app.modal.changelist_modal_open,
+        help_panel_open: app.modal.help_panel_open,
         settings_page: app.modal.settings_page,
         ide_settings_page: app.modal.ide_settings_page,
         context_usage_page: app.modal.context_usage_page,
@@ -218,6 +219,7 @@ fn wire_phase3_escape_layered_dismiss(app: &AppSignals) {
         locale: app.shell_ui.locale,
         session_modal: app.modal.session_modal,
         changelist_modal_open: app.modal.changelist_modal_open,
+        help_panel_open: app.modal.help_panel_open,
     });
     wire_ide_editor_hotkeys(IdeEditorHotkeySignals {
         shell_ui: app.shell_ui,

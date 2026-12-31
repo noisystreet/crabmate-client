@@ -17,6 +17,8 @@ pub struct SessionDeleteHotkeySignals {
     pub locale: RwSignal<crate::i18n::Locale>,
     pub session_modal: RwSignal<bool>,
     pub changelist_modal_open: RwSignal<bool>,
+    /// `/help` 帮助面板（#876）：面板上按 `Delete` 不该删会话。
+    pub help_panel_open: RwSignal<bool>,
 }
 
 fn resolved_active_session_id(chat: ChatSessionSignals) -> Option<String> {
@@ -41,6 +43,7 @@ pub fn wire_session_delete_hotkey(signals: SessionDeleteHotkeySignals) {
             }
             if signals.session_modal.get_untracked()
                 || signals.changelist_modal_open.get_untracked()
+                || signals.help_panel_open.get_untracked()
             {
                 return;
             }

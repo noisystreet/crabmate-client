@@ -952,11 +952,15 @@ Desktop 的 `/help` 也有一组「快捷键」，条目取自 `settings/shortcu
 
 反漂移：`every_supported_head_is_documented_per_surface` 把「某端 supported 但 help 没条目」
 变成测试红；两端各自的覆盖用例（TUI `help_lists_every_tui_head`、Web
-`help_text_lists_every_intercepted_head`）继续钉本端拦截集。
+`help_rows_list_every_intercepted_head`）继续钉本端拦截集。
 
-呈现差异（有意）：TUI 是**可滚动浮层**（与 `/detail` 同一套手感：Esc 关、↑↓/PgUp/PgDn 滚，
-不再往 transcript 灌三十行）；Web 是消息气泡里的**等宽围栏** —— transcript 的 markdown 正文
-`.msg-md-prose` 是 `white-space: normal`，围栏外的补齐空格会被浏览器折叠成单个空格，
-列对齐只在围栏里成立。分组同构（`命令 / commands` + `快捷键 / keys`），区域操作不搬。
-`CM_WEB_DISABLE_MARKDOWN`（`markdown_render=false`）时不套围栏 —— `plaintext_to_safe_html`
-不认反引号，会按字面显示；那种模式下正文退化成纯文本，列对齐保不住（本来也保不住）。
+呈现差异（有意）：两端都是**只读可滚动浮层**，都不写 transcript —— TUI 那侧是浮层（Esc 关、
+↑↓/PgUp/PgDn 滚）；Desktop 那侧是帮助面板（`app/chat/composer/help_panel.rs`，走
+`FocusableModalPanel`，Esc / 关闭按钮，滚动交给 `.modal-body` 的 `overflow: auto`，焦点落在滚动
+容器上所以方向键原生可用，重开时整棵子树重新挂载即回到顶部）。Desktop 早先的形态是把三十多行
+帮助当 `role:"system"` 消息插进会话 —— 顶走对话、不可重开、没有模态语义（#876 改成面板）。
+面板正文是等宽 `<pre>`，于是**不需要 markdown 围栏**：旧形态里 transcript 的 `.msg-md-prose` 是
+`white-space: normal`，围栏外的补齐空格会被浏览器折叠成单个空格，列对齐只在围栏里成立；连带
+`CM_WEB_DISABLE_MARKDOWN`（`markdown_render=false`）下也不必再分叉（那不是「正文退化成纯文本」
+而是面板形态本身就不依赖 markdown）。分组同构（`命令 / commands` + `快捷键 / keys`），区域操作
+不搬。

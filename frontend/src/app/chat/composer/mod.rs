@@ -11,6 +11,7 @@
 
 pub(crate) mod file_drop;
 pub(super) mod follow_up;
+pub(super) mod help_panel;
 pub(super) mod image_upload;
 pub(super) mod input_stack;
 mod mirror;

@@ -19,6 +19,8 @@ pub struct ModalSignals {
     /// 壳层确认框（会话删除等；WebView 上替代 `window.confirm`）。
     pub confirm_pending: RwSignal<Vec<IdeConfirmPrompt>>,
     pub confirm_result: RwSignal<Option<IdeConfirmResult>>,
+    /// `/help` 帮助面板（#876）：只读模态，替代「往 transcript 插 system 消息」。
+    pub help_panel_open: RwSignal<bool>,
 }
 
 impl ModalSignals {
@@ -34,6 +36,7 @@ impl ModalSignals {
             changelist_fetch_nonce: RwSignal::new(0),
             confirm_pending: RwSignal::new(Vec::new()),
             confirm_result: RwSignal::new(None),
+            help_panel_open: RwSignal::new(false),
         }
     }
 

@@ -256,6 +256,8 @@ permission write keeps the chip's in-flight guard, so a command can never be loo
 / shell's own state or this transcript). Two semantics stay **deliberately un-unified** (#444): Web's `/clear` has no TUI counterpart because the TUI transcript is replayed from serve, so a local clear would come back on the next session switch — the TUI `/help` points at `/conv new` instead, and history stays on serve; and `/model` means 「persist on this device」 on Web but 「override this
 process only」 in the TUI, which both `/help` texts now state outright. `version` / `skills` / `context` / `config` / `agent` / `export` are shared heads — Web and the full-screen TUI both implement them, and `/export` is the same command name on both surfaces (TUI also keeps `/conv export`), sharing one projection.
 
+`/help` is presentation-only and no longer touches the transcript on either surface: the TUI opens its scrollable overlay, Desktop a **read-only modal panel** (`app/chat/composer/help_panel.rs` → `FocusableModalPanel`, Esc / 关闭 button, scrolling via `.modal-body`'s `overflow: auto`), both drawing the same shared entry table (#876).
+
 TUI (full-screen): `/conv list\|use\|new\|export` `/version` `/skills` `/context` `/config reload` `/agent list` `/export` `/mv <from> <to>` `/changelog` `/resume` `/copy` `/quit` and more; the line-mode repl additionally has `/conv delete` and `/version` (its other shared heads answer 「only in the full-screen
 TUI」 instead of being sent to the model). Both Web and the full-screen TUI list them in a `/` completion menu (↑↓ select, Tab/Enter accept, Esc close); the TUI builds its own candidate list (builtin + `GET /skills`) so it never offers a command without a handler. The line-mode repl has no menu.
 

@@ -136,6 +136,23 @@
   color: var(--muted);
 }
 
+/* `/help` 面板正文（#876）：等宽加 white-space: pre 保住共享左列的空格补齐 ——
+   所以正文不必再套 markdown 围栏，滚交给 `.modal-body` 的 overflow: auto。 */
+.help-panel-text {
+  margin: 0;
+  font-family: var(--font-mono);
+  font-size: var(--text-sm);
+  line-height: var(--line-body);
+  white-space: pre;
+  color: var(--text);
+}
+
+.help-panel-hint {
+  margin: 10px 0 0;
+  font-size: var(--text-sm);
+  color: var(--muted);
+}
+
 .workspace-project-pool-path {
   font-family: var(--font-mono, ui-monospace, monospace);
   word-break: break-all;

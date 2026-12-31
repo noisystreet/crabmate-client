@@ -13,6 +13,8 @@ On release: move `[Unreleased]` entries into a new version section and tag (e.g.
 
 - **Dependencies: zbus 5.19.2 + zvariant 5.15.2 clear RUSTSEC-2026-0740 / 0741.**
 
+- **Desktop `/help` opens a scrollable read-only panel; nothing lands in the transcript.** (#876)
+
 - **E2E: real-llm specs take endpoint and thinking mode from env; one default, gated.**
 
 - **E2E: the zero-tool persistence assertion locates the session by question text.**

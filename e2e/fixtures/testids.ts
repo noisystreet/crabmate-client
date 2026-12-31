@@ -43,6 +43,7 @@ export const TESTID = {
   ctxLaneDisconnect: "ctx-lane-disconnect",
   errorToast: "error-toast",
   githubEmbedPage: "github-embed-page",
+  helpPanelBody: "help-panel-body",
   hydrationParseError: "hydration-parse-error",
   hydrationRetry: "hydration-retry",
   ideEditorBody: "ide-editor-body",
