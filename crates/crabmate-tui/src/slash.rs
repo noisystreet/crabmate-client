@@ -5,7 +5,7 @@ use std::io::{self, Write};
 use crate::conv_export;
 use crate::serve::{
     ServeClient, conversation_id_for_resume, fetch_all_pages, fetch_web_sessions, fetch_workspace,
-    set_workspace,
+    set_workspace_auto_reset,
 };
 use anyhow::Result;
 use crabmate_client_api::chat_export::{ExportFormat, export_messages};
@@ -233,11 +233,25 @@ async fn handle_workspace(
         Ok(p) => p,
         Err(e) => anyhow::bail!("{e}"),
     };
-    let set = set_workspace(client, &path).await?;
-    if set.is_empty() {
+    // 一实例一工作区：409 不是死路，先复位再设（两步，中间一刻实例是 serve 默认根）。
+    let switched = match set_workspace_auto_reset(client, &path).await {
+        Ok(sw) => sw,
+        Err(e) if e.reset => anyhow::bail!(
+            "workspace is back to the serve default, but the new path did not apply: {}",
+            e.cause
+        ),
+        Err(e) => anyhow::bail!("{}", e.cause),
+    };
+    if switched.path.is_empty() {
         println!("workspace: (serve default)");
     } else {
-        println!("workspace: {set}");
+        println!("workspace: {}", switched.path);
+    }
+    if switched.reset {
+        eprintln!(
+            "note: bound to another workspace; it was reset first \
+             (the root was the serve default in between)."
+        );
     }
     if conversation_id
         .as_deref()
