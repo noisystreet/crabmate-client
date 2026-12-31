@@ -75,7 +75,10 @@ pub use http_workspace_clone::{
 };
 pub use http_workspace_fs_extra::{fetch_workspace_dir_archive, post_workspace_file_move};
 pub use http_workspace_git::fetch_workspace_git;
-pub use http_workspace_projects::{fetch_workspace_projects, post_workspace_project};
+pub use http_workspace_projects::{
+    fetch_workspace_projects, post_workspace_project, post_workspace_set_checked,
+    post_workspace_set_rebind,
+};
 pub use http_workspace_raw::{fetch_workspace_file_download, put_workspace_file_raw};
 pub use llm_secrets_local::PersistKind;
 pub use saved_models::{

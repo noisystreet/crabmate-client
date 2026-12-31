@@ -57,6 +57,13 @@ pub fn ide_menu_recent_workspaces(l: Locale) -> &'static str {
     }
 }
 
+pub fn ide_menu_reset_workspace(l: Locale) -> &'static str {
+    match l {
+        Locale::ZhHans => "恢复默认工作区根",
+        Locale::En => "Reset to the default workspace",
+    }
+}
+
 pub fn ide_menu_clone_repo(l: Locale) -> &'static str {
     match l {
         Locale::ZhHans => "Clone 远程仓库…",

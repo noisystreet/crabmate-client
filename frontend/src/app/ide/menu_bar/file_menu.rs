@@ -91,6 +91,34 @@ pub(crate) fn ShellMenuOpenWorkspaceItem(
     }
 }
 
+/// 「恢复默认工作区根」菜单项（对话 / 编辑器共用）。
+///
+/// 一实例一工作区：实例已绑定时 `POST /workspace <别的路径>` 回 409，空路径是唯一的
+/// 解绑路径 —— 没有这一项，用户只能去外面 `curl` 或重启 serve。
+#[component]
+pub(crate) fn ShellMenuResetWorkspaceItem(
+    workspace_pick: WorkspaceRootPickHandle,
+    open_menu: RwSignal<Option<IdeMenuId>>,
+    menubar_dropdown_open: RwSignal<bool>,
+) -> impl IntoView {
+    let locale = workspace_pick.locale;
+    view! {
+        <button
+            type="button"
+            class="ide-menu-item"
+            role="menuitem"
+            data-testid="shell-menu-reset-workspace"
+            prop:disabled=move || workspace_pick.pick_busy_tracked()
+            on:click=move |_| {
+                workspace_pick.spawn_reset_to_default();
+                close_menus(open_menu, menubar_dropdown_open);
+            }
+        >
+            {move || i18n::ide_menu_reset_workspace(locale.get())}
+        </button>
+    }
+}
+
 /// 「Clone 远程仓库…」（仅项目池启用时显示）。
 #[component]
 pub(crate) fn ShellMenuCloneRepoItem(
@@ -337,6 +365,11 @@ pub(crate) fn ShellTopbarFileMenu(
                     on_escape=Callback::new(move |_| close_menus(open_menu, menubar_dropdown_open))
                 >
                     <ShellMenuOpenWorkspaceItem
+                        workspace_pick=workspace_pick
+                        open_menu=open_menu
+                        menubar_dropdown_open=menubar_dropdown_open
+                    />
+                    <ShellMenuResetWorkspaceItem
                         workspace_pick=workspace_pick
                         open_menu=open_menu
                         menubar_dropdown_open=menubar_dropdown_open
