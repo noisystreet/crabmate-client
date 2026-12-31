@@ -140,6 +140,8 @@ On release: move `[Unreleased]` entries into a new version section and tag (e.g.
 
 - **TUI `/workspace`: a bound serve is auto-reset first, so switching no longer 409s.** (#888)
 
+- **Frontend: an explicit switch auto-resets a bound serve; menu resets to default.** (#890)
+
 ## [0.10.0-alpha.0] - 2026-12-20
 
 ### Added

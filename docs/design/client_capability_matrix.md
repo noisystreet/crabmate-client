@@ -81,7 +81,7 @@ Blank cells are forbidden.
 
 | Capability | Desktop | Android | Web | TUI | Notes |
 |------------|---------|---------|-----|-----|-------|
-| `GET`/`POST /workspace` (set root) | yes | yes | yes | yes | TUI: `/workspace` `/cd`. |
+| `GET`/`POST /workspace` (set root) | yes | yes | yes | yes | One workspace per instance (`409 WORKSPACE_ALREADY_SET` for a different path). Frontend (Desktop / Android / Web): an **explicit** switch auto-resets first (empty path, then the target) — the root is the serve default in between, and `/workspace <path>` adds a reset note to its notice (short-lived: the bucket reload may replace it); the file menu has **Reset to the default workspace** (no path), which no UI could do before; a session-switch replay never auto-resets and stays quiet on 409. TUI: `/workspace` `/cd`. |
 | File tree + editor view | yes | no | reduced | reduced | 注 8（见文末「表格长备注」） |
 | Read workspace file in a read-only view | yes | reduced | yes | yes | 注 7（见文末「表格长备注」） |
 | Edit and save a workspace file | yes | no | reduced | reduced | Desktop / Web: the CodeMirror tab saves via `POST /workspace/file`; Web is wide-viewport only. Android: locked off with the editor (注 8). TUI: `/editor --edit` (vim Normal / Insert), `:w` / `Ctrl+S`, `update_only = true`; no tabs, no macros / visual / `:s`, and just **one unnamed line register** (`yy` / `dd` write it, `p` / `P` put it) — 注 7. |

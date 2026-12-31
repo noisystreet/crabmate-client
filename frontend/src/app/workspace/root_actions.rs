@@ -7,6 +7,7 @@ use leptos::task::spawn_local;
 
 use crate::api::fetch_workspace_git;
 use crate::api::post_workspace_set;
+use crate::api::post_workspace_set_rebind;
 use crate::api::user_data::{put_current_web_sessions_json, sessions_put_body_json};
 use crate::app::session::export::tauri_pick_workspace_folder;
 use crate::app::session::workspace_partition::{
@@ -93,12 +94,20 @@ pub(crate) async fn commit_workspace_root(
         return false;
     }
     begin_workspace_session_persist_block();
-    let ok = match post_workspace_set(Some(path.clone()), loc).await {
-        Ok(_) => {
+    let ok = match post_workspace_set_rebind(path.clone(), loc).await {
+        Ok(sw) => {
+            // 用 serve 规范化后的路径（用户可能写 `~/proj` 或带尾斜杠）：会话分桶与
+            // `GET /workspace` 的口径必须一致，否则换桶后对不上。空串（老 serve 不带 `path`）
+            // 时退回用户输入的那个，总比往空桶名上分桶好。
+            let effective = if sw.path.trim().is_empty() {
+                path.clone()
+            } else {
+                sw.path
+            };
             finish_workspace_root_ui(
                 chat,
                 ws,
-                path,
+                effective,
                 loc,
                 WorkspaceSessionHandoff::RestoreBucketActive,
                 None,
@@ -114,6 +123,47 @@ pub(crate) async fn commit_workspace_root(
     };
     ws.workspace_set_busy.set(false);
     ok
+}
+
+/// 恢复 serve 默认工作区根（`POST /workspace` 空路径 = 解绑）。成功返回 `true`。
+///
+/// 已绑定实例**只能**这样解绑：`POST /workspace <其它路径>` 回 409，而用户显式切路径的
+/// 自动两步（`post_workspace_set_rebind`）也以「先复位」为第一步 —— 没有这个入口，
+/// 实例一旦绑上就没有任何 UI 出路。
+pub(crate) async fn commit_workspace_root_reset(
+    chat: ChatSessionSignals,
+    ws: WorkspacePanelSignals,
+    loc: Locale,
+) -> bool {
+    if !session_persist_allowed() {
+        ws.workspace_set_err
+            .set(Some(i18n::ws_browse_busy_title(loc).to_string()));
+        return false;
+    }
+    if let Err(e) = flush_current_workspace_sessions(chat, loc).await {
+        ws.workspace_set_err.set(Some(e));
+        return false;
+    }
+    begin_workspace_session_persist_block();
+    if let Err(e) = post_workspace_set(None, loc).await {
+        clear_workspace_session_persist_block();
+        ws.workspace_set_err.set(Some(e));
+        return false;
+    }
+    // 复位回带的是空串（语义＝默认根）：真实根只能问 `GET /workspace`，所以先自己重拉
+    // 一次，再走 `finish_workspace_root_ui` 的后两步（它内部会再拉一次 —— 根到手前没法
+    // 走它那一整套，宁可多一次 GET 也不往空桶名上分桶）。
+    reload_workspace_panel(ws, loc).await;
+    let path = ws.workspace_path_draft.get_untracked();
+    if path.trim().is_empty() {
+        // 复位成了，但拿不到有效根（`GET /workspace` 失败）：不把会话分到空桶上，
+        // 也不假装切换后的一切都成立。
+        clear_workspace_session_persist_block();
+        return true;
+    }
+    remember_workspace_root(&path, ws.recent_workspace_roots);
+    await_workspace_session_handoff(chat, ws.workspace_path_draft, None, &path, loc, false).await;
+    true
 }
 
 /// 切换工作区成功后的 UI：记最近路径、刷新树，并等待会话分桶落地。
@@ -305,6 +355,23 @@ impl WorkspaceRootPickHandle {
         let loc = locale.get_untracked();
         spawn_local(async move {
             let _ = commit_workspace_root(chat, ws, p, loc).await;
+        });
+    }
+
+    /// 恢复 serve 默认工作区根（空路径复位 = 解绑）。已绑定实例的唯一解绑出口。
+    pub fn spawn_reset_to_default(self) {
+        let Self {
+            locale, chat, ws, ..
+        } = self;
+        ws.workspace_set_err.set(None);
+        if workspace_inputs_blocked(ws) {
+            return;
+        }
+        ws.workspace_set_busy.set(true);
+        let loc = locale.get_untracked();
+        spawn_local(async move {
+            let _ = commit_workspace_root_reset(chat, ws, loc).await;
+            ws.workspace_set_busy.set(false);
         });
     }
 }

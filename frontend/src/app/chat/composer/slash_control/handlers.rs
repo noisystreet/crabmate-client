@@ -20,7 +20,7 @@ use crate::api::llm_secrets_local::PersistKind;
 use crate::api::{
     client_llm_storage_has_api_key, fetch_skills, fetch_status, fetch_workspace,
     load_client_llm_text_fields_from_storage, persist_client_llm_to_storage, post_config_reload,
-    post_workspace_set,
+    post_workspace_set_rebind,
 };
 use crate::app::chat::handles::ComposerStreamShell;
 use crate::app::session::ops::{
@@ -142,11 +142,19 @@ pub(super) fn handle_workspace(
     let path = args.join(" ");
     let refresh = Arc::clone(&shell.refresh_workspace);
     spawn_local(async move {
-        match post_workspace_set(Some(path), loc).await {
-            Ok(p) => {
+        match post_workspace_set_rebind(path, loc).await {
+            Ok(sw) => {
                 refresh();
                 stream.status_err.set(None);
-                push_control_slash_notice(chat, format!("工作区已切换: {p}"));
+                // 复位过就说出来（与 TUI 同一句口径）：复位与新设之间实例根是 serve 默认根。
+                // 这条通知可能很短命（换根会触发会话分桶重载，本地那条随时被服务端列表顶掉），
+                // 所以 e2e 不断言它 —— 有就比没有好，断言会假红。
+                let reset_note = if sw.reset {
+                    "（实例原绑定其它工作区，已先自动复位）"
+                } else {
+                    ""
+                };
+                push_control_slash_notice(chat, format!("工作区已切换: {}{reset_note}", sw.path));
             }
             Err(e) => stream.set_error(format!("切换失败: {e}")),
         }

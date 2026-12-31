@@ -83,6 +83,8 @@ export const TESTID = {
   shellConfirmOk: "shell-confirm-ok",
   sideColumnBackdrop: "side-column-backdrop",
   sidePanel: "side-panel",
+  chatMenuFile: "chat-menu-file",
+  shellMenuResetWorkspace: "shell-menu-reset-workspace",
   sideShellToolbar: "side-shell-toolbar",
   sideToolbarGithubRepo: "side-toolbar-github-repo",
   sideViewTrigger: "side-view-trigger",

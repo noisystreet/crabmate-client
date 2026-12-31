@@ -47,12 +47,15 @@ pub fn spawn_apply_session_bound_workspace(
     spawn_local(async move {
         ws.workspace_set_err.set(None);
         ws.workspace_set_busy.set(true);
-        match crate::api::post_workspace_set(Some(path.clone()), loc).await {
+        match crate::api::post_workspace_set_checked(path.clone(), loc).await {
             Ok(_) => {
                 crate::app::workspace::shell::reload_workspace_panel(ws, loc).await;
             }
-            Err(e) => {
-                ws.workspace_set_err.set(Some(e));
+            // 实例已绑在别的路径：**不**自动复位（把实例绑定改成这个会话存的根，正是 409
+            // 要拦的事），也不报错 —— 切会话只是「试着恢复这个会话的根」，没生效就是没生效。
+            Err(f) if f.kind == crabmate_client_api::WorkspaceSetErrorKind::AlreadySet => {}
+            Err(f) => {
+                ws.workspace_set_err.set(Some(f.message));
             }
         }
         ws.workspace_set_busy.set(false);
