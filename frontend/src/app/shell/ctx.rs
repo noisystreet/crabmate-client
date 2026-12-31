@@ -78,6 +78,23 @@ impl SessionListModalSignals {
     }
 }
 
+/// `/help` 帮助面板所需句柄（#876）：只有开关这一位 —— 语言与正文分别由
+/// [`crate::app::shell::runtime_context::ChatShellLeptosContext`] 和 `composer::slash_control`
+/// 的共享口径给（`help_rows`）。
+#[derive(Clone, Copy)]
+pub struct HelpPanelSignals {
+    pub help_panel_open: RwSignal<bool>,
+}
+
+impl HelpPanelSignals {
+    #[must_use]
+    pub fn from_app_signals(app: &AppSignals) -> Self {
+        Self {
+            help_panel_open: app.modal.help_panel_open,
+        }
+    }
+}
+
 /// 底栏状态条所需句柄（阶段 B：避免向 `side_status_stack_view` 传递整份 [`AppShellCtx`]）。
 /// 会话句柄与界面语言经 [`crate::app::shell::runtime_context::ChatShellLeptosContext`]（角色切换时清流式句柄等）。
 #[derive(Clone)]

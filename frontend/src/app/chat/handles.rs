@@ -54,6 +54,8 @@ impl ComposerStreamApprovalSignals {
 pub struct ComposerStreamModalSignals {
     pub changelist_modal_open: RwSignal<bool>,
     pub changelist_fetch_nonce: RwSignal<u64>,
+    /// `/help` 帮助面板开关（#876）：`Head::Help` 只开面板，不往 transcript 写消息。
+    pub help_panel_open: RwSignal<bool>,
 }
 
 /// IDE 编辑器布局在流式写盘后的磁盘同步触发（与 [`ShellUISignals::ide_sync_disk_nonce`] 同源）。
@@ -78,9 +80,6 @@ pub struct ComposerStreamShell {
     pub refresh_workspace: Arc<dyn Fn() + Send + Sync>,
     /// 设置页开关：是否把本轮 `context_inject` / `context_trim` 旁注画进主列（默认关）。
     pub show_turn_context_inject: RwSignal<bool>,
-    /// 与 `GET /web-ui` 的 `markdown_render` / `CM_WEB_DISABLE_MARKDOWN` 对齐：控制命令的
-    /// 正文形态要跟着它走（关掉 markdown 时不能塞等宽围栏 —— 反引号会按字面显示）。
-    pub markdown_render: RwSignal<bool>,
 }
 
 impl ComposerStreamShell {
@@ -100,13 +99,13 @@ impl ComposerStreamShell {
             modal: ComposerStreamModalSignals {
                 changelist_modal_open: app.modal.changelist_modal_open,
                 changelist_fetch_nonce: app.modal.changelist_fetch_nonce,
+                help_panel_open: app.modal.help_panel_open,
             },
             ide: ComposerStreamIdeSignals {
                 ide_sync_disk_nonce: app.shell_ui.ide_sync_disk_nonce,
             },
             refresh_workspace,
             show_turn_context_inject: app.shell_ui.show_turn_context_inject,
-            markdown_render: app.shell_ui.markdown_render,
         }
     }
 }

@@ -511,7 +511,18 @@ pub fn composer_help_group_keys(l: Locale) -> &'static str {
     }
 }
 
-/// `/help` 正文末尾那句提醒（**围栏之外**，所以不进列对齐）。
+/// `/help` 面板的标题（#876：Desktop 的帮助是只读模态面板，与 TUI 的浮层同构）。
+///
+/// 措辞跟 TUI 浮层标题的抬头（` 帮助 · Esc 关闭 · … `）对齐，只是「Esc 关闭 / 滚动」
+/// 那些提示在 Web 侧由按钮与滚动条自明，不进标题。
+pub fn composer_help_panel_title(l: Locale) -> &'static str {
+    match l {
+        Locale::ZhHans => "帮助",
+        Locale::En => "Help",
+    }
+}
+
+/// `/help` 面板底部那句提醒（单独一行，**不进**列对齐的正文块）。
 pub fn composer_help_footer(l: Locale) -> &'static str {
     match l {
         Locale::ZhHans => "/model set <id> 存本机；/clear 只清本屏，服务端历史仍在",

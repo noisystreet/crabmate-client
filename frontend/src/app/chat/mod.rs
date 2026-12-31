@@ -35,5 +35,6 @@ pub use handles::{ChatColumnShell, ComposerStreamShell};
 pub(crate) use handles::ChatComposerWires;
 
 pub(crate) use column::chat_column_view;
+pub(crate) use composer::help_panel::help_panel_view;
 pub(crate) use find::bar::ChatFindBar;
 pub(crate) use hydrate::session::bump_session_hydrate_nonce;

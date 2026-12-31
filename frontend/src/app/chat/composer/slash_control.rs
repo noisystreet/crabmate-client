@@ -64,7 +64,7 @@ fn slash_head(trimmed: &str) -> Option<String> {
         .map(|h| h.to_ascii_lowercase())
 }
 
-/// `/help` 的正文。
+/// `/help` 面板的正文行（纯函数：面板与测试共用，**不再**进 transcript）。
 ///
 /// 三件事与 TUI 共用同一口径（`tui_mode/help.rs` 的 `help_rows`）：**命令集与 usage** 来自
 /// 共享条目表（`crabmate_client_api::help`，按 `Surface::Desktop` 过滤）、**左列补齐**来自
@@ -74,11 +74,10 @@ fn slash_head(trimmed: &str) -> Option<String> {
 /// 为什么不再手写：旧版是一串按主题拼的长行，和 TUI 那份各自生长 —— 加一个命令要改两处，
 /// 漏了一处就变成「能敲但 help 不写」（`/version` 曾如此）。现在两端只共用一份命令集。
 ///
-/// 正文形态跟 `markdown_render` 走：真 → **等宽围栏**（transcript 的 markdown 正文是
-/// `white-space: normal`，即 `layout-chat.css` 的 `.msg-md-prose`，围栏外的补齐空格会被浏览器
-/// 折叠成单个空格，列对齐就只在源码里成立）；假（`CM_WEB_DISABLE_MARKDOWN`）→ 纯文本正文，
-/// 否则那三个反引号会按字面显示（列对齐在这种模式下本来也保不住）。
-fn help_text(loc: Locale, markdown_render: bool) -> String {
+/// 为什么这里没有 markdown 围栏分支（#876）：正文由 `composer::help_panel` 的
+/// `<pre>` 承载（等宽 + 空白保留），列对齐不再依赖围栏 —— 「真 → 围栏 / 假 → 纯文本」那对
+/// 形态差异随「不再往 transcript 写 `role:"system"` 消息」一起消失。
+pub(super) fn help_rows(loc: Locale) -> Vec<String> {
     let mut rows: Vec<String> = vec![i18n::composer_help_group_commands(loc).to_string()];
     for e in crabmate_client_api::help::entries(Surface::Desktop) {
         // usage 与摘要同一层覆盖：共享表的占位符是中文（TUI 的口径），英文 locale 换 ASCII。
@@ -98,19 +97,7 @@ fn help_text(loc: Locale, markdown_render: bool) -> String {
     for (keys, action) in shortcut_rows(loc) {
         rows.push(help_row(&keys, action));
     }
-
-    let body = rows.join("\n");
-    let mut out = String::new();
-    if markdown_render {
-        out.push_str("```\n");
-        out.push_str(&body);
-        out.push_str("\n```\n\n");
-    } else {
-        out.push_str(&body);
-        out.push_str("\n\n");
-    }
-    out.push_str(i18n::composer_help_footer(loc));
-    out
+    rows
 }
 
 /// 左列宽度（与 TUI 的 `help::USAGE_COL` 同一口径，数值取共享层的 `help::LEFT_COL`）。
@@ -229,11 +216,8 @@ fn dispatch_shared(
     loc: Locale,
 ) -> bool {
     match head {
-        Head::Help => set_ok(
-            ctx.chat,
-            shell,
-            help_text(loc, shell.markdown_render.get_untracked()),
-        ),
+        // `/help` 只开只读面板，不往 transcript 写 system 消息（#876）。
+        Head::Help => shell.modal.help_panel_open.set(true),
         Head::Workspace => handle_workspace(args, shell, ctx.chat, loc),
         Head::Model => handle_model(args, shell, ctx.chat, loc),
         // issue #444 PR-A：这四条一直有 UI 入口，命令形式只是第二个入口 ——
@@ -334,15 +318,16 @@ mod tests {
         }
     }
 
-    /// `/help` 正文必须覆盖本端拦截集：`/version` 曾经「能敲但 help 不写」。
+    /// `/help` 面板正文必须覆盖本端拦截集：`/version` 曾经「能敲但 help 不写」。
+    ///
+    /// 断言对象从「推给 transcript 的那段文本」换成面板直接渲染的 `help_rows`（#876）——
+    /// 覆盖面不变，只是不再经过 markdown 围栏那一层。
     #[test]
-    fn help_text_lists_every_intercepted_head() {
+    fn help_rows_list_every_intercepted_head() {
+        let text = help_rows(Locale::ZhHans).join("\n");
         for head in supported(Surface::Desktop) {
             let needle = format!("/{}", head.as_str());
-            assert!(
-                help_text(Locale::ZhHans, true).contains(&needle),
-                "help 漏了 {needle}"
-            );
+            assert!(text.contains(&needle), "help 漏了 {needle}");
         }
         for name in [
             "/agent",
@@ -359,56 +344,51 @@ mod tests {
             "/perm",
             "/status",
         ] {
-            assert!(
-                help_text(Locale::ZhHans, true).contains(name),
-                "help 漏了 {name}"
-            );
+            assert!(text.contains(name), "help 漏了 {name}");
         }
+        assert!(text.contains("命令 / commands"), "命令组标题丢了");
+        assert!(text.contains("快捷键 / keys"), "快捷键组标题丢了");
     }
 
-    /// 正文必须整块落在等宽围栏里：markdown 正文是 `white-space: normal`，围栏外的空格
-    /// 会被折叠 —— 列对齐就只剩源码里成立。
+    /// 面板正文是 `<pre>` 承载的，**不能**再出现 markdown 围栏：那三个反引号会按字面显示
+    /// （旧形态里 markdown 关掉时就是这么坏的）。
     #[test]
-    fn help_text_is_wrapped_in_a_code_fence() {
-        let text = help_text(Locale::ZhHans, true);
-        let body = text
-            .strip_prefix("```\n")
-            .and_then(|r| r.split_once("\n```\n"))
-            .expect("正文要有一对包住全部行的等宽围栏");
-        assert!(body.0.contains("命令 / commands"), "命令组标题在围栏内");
-        assert!(body.0.contains("快捷键 / keys"), "快捷键组标题在围栏内");
-    }
-
-    /// markdown 关掉（`CM_WEB_DISABLE_MARKDOWN`）时**不能**带围栏：`plaintext_to_safe_html`
-    /// 不认反引号，三个反引号会按字面显示在 `/help` 正文里。
-    #[test]
-    fn help_text_drops_the_fence_when_markdown_is_off() {
-        let text = help_text(Locale::ZhHans, false);
-        assert!(
-            !text.contains("```"),
-            "markdown 关掉时不该出现围栏标记：{text:?}"
-        );
+    fn help_rows_carry_no_markdown_fence() {
+        let text = help_rows(Locale::ZhHans).join("\n");
+        assert!(!text.contains("```"), "面板正文不该带围栏：{text:?}");
         assert!(text.contains("/version"), "命令还在");
-        assert!(text.contains("快捷键 / keys"), "分组还在");
     }
 
-    /// 英文 locale 的 `/help` 正文里不该混宽字符（共享表的 usage 用中文占位符，由
-    /// `i18n::composer_slash_usage` 覆盖；页脚同样走 i18n）。两种正文形态都查。
+    /// 英文 locale 的 `/help` 面板正文里不该混宽字符（共享表的 usage 用中文占位符，由
+    /// `i18n::composer_slash_usage` 覆盖；页脚同样走 i18n）。
     ///
     /// 判据复用共享的 `help::display_width`：纯窄字符的 `display_width` 等于字符数，混进一个
     /// 汉字（或任何全角）就立刻不相等 —— 不必在测试里再抄一份「哪些字占两格」的区间表。
     #[test]
-    fn english_help_text_has_no_wide_chars() {
+    fn english_help_rows_have_no_wide_chars() {
         use crabmate_client_api::help::display_width;
-        for markdown_render in [true, false] {
-            let text = help_text(Locale::En, markdown_render);
+        for row in help_rows(Locale::En) {
             assert_eq!(
-                display_width(&text),
-                text.chars().count(),
-                "英文 help 里混了宽字符（markdown_render={markdown_render}）：\n{text}"
+                display_width(&row),
+                row.chars().count(),
+                "英文 help 里混了宽字符：{row}"
             );
-            assert!(text.contains("/workspace [<path>|off]"), "{text}");
         }
+        let text = help_rows(Locale::En).join("\n");
+        assert!(text.contains("/workspace [<path>|off]"), "{text}");
+    }
+
+    /// `/help` 只开面板，**不往 transcript 写 `role:"system"` 消息**（#876）。
+    ///
+    /// 源码夹（与 `approval_modal` 那几条同口径）：这条臂以前走 `set_ok` 写过气泡，
+    /// 被改回去时没有别的用例会红 —— 行为侧要起 DOM，这里夹住分派形态更便宜。
+    #[test]
+    fn help_dispatch_opens_the_panel_instead_of_pushing_a_notice() {
+        let src = include_str!("slash_control.rs");
+        assert!(src.contains("Head::Help => shell.modal.help_panel_open.set(true)"));
+        // 旧形态的正文构造器应已删除（拆成两截拼串，免得不包含它也命中断言本身）。
+        let gone = format!("fn help_{}", "text");
+        assert!(!src.contains(&gone), "text 形态的 /help 正文构造器还在");
     }
 
     /// 每行的右列都从同一个显示列起（`2 + HELP_COL`）—— 含汉字的 usage 也一视同仁。

@@ -31,7 +31,7 @@ use super::super::workspace::project_modal::WorkspaceProjectModalSignals;
 use super::super::workspace::root_actions::WorkspaceRootPickHandle;
 use crate::app::ide::settings_page::IdeSettingsPageViewInput;
 use crate::app::shell::ctx::{
-    ChangelistModalSignals, MobileShellHeaderSignals, SessionListModalSignals,
+    ChangelistModalSignals, HelpPanelSignals, MobileShellHeaderSignals, SessionListModalSignals,
     SideColumnViewSignals, SidebarNavSignals, StatusBarFooterSignals,
 };
 
@@ -54,6 +54,10 @@ impl LaneRuntime {
 
     pub(crate) fn session_list_modal_signals(&self) -> SessionListModalSignals {
         SessionListModalSignals::from_app_signals(&self.signals)
+    }
+
+    pub(crate) fn help_panel_signals(&self) -> HelpPanelSignals {
+        HelpPanelSignals::from_app_signals(&self.signals)
     }
 
     pub(crate) fn workspace_project_modal_signals(&self) -> WorkspaceProjectModalSignals {

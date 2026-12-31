@@ -29,6 +29,7 @@ use super::approval_modal::ApprovalModal;
 use super::changelist::changelist_modal_view;
 use super::chat::ChatFindBar;
 use super::chat::chat_column_view;
+use super::chat::help_panel_view;
 use super::context_usage_page::ContextUsagePageView;
 use super::session_list_modal::session_list_modal_view;
 use super::settings::page::SettingsPageView;
@@ -65,6 +66,7 @@ pub(crate) fn app_body(rt: Rc<LaneRuntime>) -> AnyView {
     let mobile_shell_header_signals = rt.mobile_shell_header_signals();
     let changelist_modal_signals = rt.changelist_modal_signals();
     let session_list_modal_signals = rt.session_list_modal_signals();
+    let help_panel_signals = rt.help_panel_signals();
     let workspace_project_modal_signals = rt.workspace_project_modal_signals();
     let workspace_clone_modal_signals = rt.workspace_clone_modal_signals();
     let workspace_browser_pick_modal_signals = rt.workspace_browser_pick_modal_signals();
@@ -131,6 +133,8 @@ pub(crate) fn app_body(rt: Rc<LaneRuntime>) -> AnyView {
             </div>
 
             {session_list_modal_view(session_list_modal_signals)}
+
+            {help_panel_view(help_panel_signals)}
 
             {workspace_project_modal_view(workspace_project_modal_signals)}
 
