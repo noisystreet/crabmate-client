@@ -69,6 +69,34 @@ impl ServeClient {
             .map_err(|e| TermError::Message(format!("decode JSON from {path}: {e}")))
     }
 
+    /// `POST`，但**不**把非 2xx 压成 `TermError`：回 `(status, body 文本)`。
+    ///
+    /// 与 [`Self::put_json_conditional`] 同一个理由：`ensure_ok` 会把
+    /// `409 {"ok":false,"code":"WORKSPACE_ALREADY_SET",…}` 压成一句
+    /// `TermError::Message`（`WORKSPACE_ALREADY_SET: …`），**状态码与 `code` 一起没了** ——
+    /// 而「一实例一工作区」的判定（`classify_workspace_set_failure`）与随之而来的自动复位
+    /// 正是靠这两个值，不是靠文案。判定交给调用方（`serve::workspace`）。
+    pub async fn post_json_keep_status(
+        &self,
+        path: &str,
+        body: &Value,
+    ) -> Result<(u16, String), TermError> {
+        let url = self.url(path)?;
+        let mut headers = self.auth_headers()?;
+        headers.insert(CONTENT_TYPE, HeaderValue::from_static("application/json"));
+        let resp = self
+            .http()
+            .post(&url)
+            .headers(headers)
+            .json(body)
+            .timeout(REQUEST_TIMEOUT)
+            .send()
+            .await?;
+        let status = resp.status().as_u16();
+        let text = resp.text().await.unwrap_or_default();
+        Ok((status, text))
+    }
+
     /// `PUT` 无内容响应端点（如 `/user-data/*` 全量保存）：2xx 即成功，不解析 body。
     pub async fn put_json_no_content(&self, path: &str, body: &Value) -> Result<(), TermError> {
         let url = self.url(path)?;

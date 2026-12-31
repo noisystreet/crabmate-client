@@ -138,6 +138,8 @@ On release: move `[Unreleased]` entries into a new version section and tag (e.g.
 
 - **E2E: last 126 hand-written `customType` frames migrate; ratchet budget is zero.** (#776)
 
+- **TUI `/workspace`: a bound serve is auto-reset first, so switching no longer 409s.** (#888)
+
 ## [0.10.0-alpha.0] - 2026-12-20
 
 ### Added

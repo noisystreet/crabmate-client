@@ -37,7 +37,7 @@ use crate::serve::{
     fetch_conversation_messages, fetch_llm_overrides, fetch_mcp_servers, fetch_user_data_prefs,
     fetch_web_sessions, fetch_workspace, fetch_workspace_dir, fetch_workspace_projects,
     post_chat_branch, put_llm_overrides, put_mcp_servers, put_user_data_prefs_conditional,
-    set_session_conversation_store, set_workspace, switch_workspace_project,
+    set_session_conversation_store, set_workspace_auto_reset, switch_workspace_project,
     write_permission_level,
 };
 
@@ -430,16 +430,16 @@ fn changelog_lines(markdown: &str, scoped: bool) -> Vec<String> {
     lines
 }
 
-/// `/workspace <路径>`：按路径设置 serve 工作区根（`POST /workspace`）。
+/// `/workspace <路径>`：按路径设置 serve 工作区根（`POST /workspace`，409 时自动先复位）。
 ///
 /// 与项目池那条（`POST /workspace/projects`）是同一个后端状态的两种入口：项目池只能选
 /// 池内已有项目，这里把路径原样发出去（客户端不做白名单，能否落地由 serve 决定；
 /// 空串＝恢复 serve 默认）。
 ///
-/// 失败**不压成字符串**：`WorkspaceSetError` 带 `kind`，UI 层才能把 409
-/// `WORKSPACE_ALREADY_SET` 提示成「另起 lane」而不是「重试」。
+/// 一实例一工作区，所以 409 不是一堵墙：[`set_workspace_auto_reset`] 先发空路径复位再设，
+/// 代价（中间一刻实例回到 serve 默认根）与失败形态由返回值带给 UI 说明。
 pub(super) async fn job_workspace_set(client: &ServeClient, path: &str, out: &LaneTx) {
-    let result = set_workspace(client, path).await;
+    let result = set_workspace_auto_reset(client, path).await;
     let _ = out.send(UiEvent::WorkspaceSet(result));
 }
 

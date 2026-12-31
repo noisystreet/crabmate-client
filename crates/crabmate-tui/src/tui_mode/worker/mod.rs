@@ -33,7 +33,7 @@ use crate::serve::{
     ApprovalGate, AutoAllowOnce, ChatStreamOptions, ChatStreamOutcome,
     ConversationMessagesResponse, ServeClient, SessionIndexApplied, SessionIndexOp, StreamCancel,
     StreamResume, TermError, WebSessionsList, WorkspaceDirData, WorkspaceFile,
-    WorkspaceProjectsData, WorkspaceSetError, run_chat_stream_sink,
+    WorkspaceProjectsData, WorkspaceSwitch, WorkspaceSwitchError, run_chat_stream_sink,
 };
 use crate::turn::{AUTO_RESUME_BACKOFF, AUTO_RESUME_MAX_ATTEMPTS, auto_resume_point};
 
@@ -238,9 +238,10 @@ pub(super) enum UiEvent {
     WorkspaceMv(Result<String, String>),
     /// `/workspace <路径>` 设置结果：成功为生效路径（空串＝serve 默认根）。
     ///
-    /// 失败带 `kind`（不是裸字符串）：409 `WORKSPACE_ALREADY_SET`（一实例一工作区）
-    /// 要能提示「另起 lane」，而不是被当成普通网络错误让人重试。
-    WorkspaceSet(Result<String, WorkspaceSetError>),
+    /// 失败带 `kind`（不是裸字符串）：409 `WORKSPACE_ALREADY_SET` 在自动复位之后基本被
+    /// 两步法吃掉，剩下的 `kind` 只用于提示「另起 lane」而非「重试」。`reset` 记录
+    /// **有没有先复位过**（切换是自动两步，见 `set_workspace_auto_reset`）。
+    WorkspaceSet(Result<WorkspaceSwitch, WorkspaceSwitchError>),
     /// `crabmatectl` 控制面的实例列表（unix socket 上的 `{"op":"list"}`）。
     ///
     /// 失败给**已经面向用户**的文案（`CtlCallError::user_message`）：控制面的三类失败

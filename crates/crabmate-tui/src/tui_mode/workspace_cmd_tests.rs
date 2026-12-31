@@ -7,8 +7,10 @@ use super::{
     WsSetInput, WsSetOutcome, is_default_word, workspace_query_line, workspace_set_line,
     workspace_set_outcome, ws_set_input,
 };
-use crate::serve::{SessionIndexApplied, SessionIndexOp, SessionListRow, WorkspaceSetError};
-use crabmate_client_api::WorkspaceSetErrorKind;
+use crate::serve::{
+    SessionIndexApplied, SessionIndexOp, SessionListRow, WorkspaceSwitch, WorkspaceSwitchError,
+};
+use crabmate_client_api::{WorkspaceSetError, WorkspaceSetErrorKind};
 
 /// 普通失败（403 / 400 / 传输）：`kind` 只影响提示措辞，不影响「不许重置树」。
 fn failed(msg: &str) -> WorkspaceSetError {
@@ -24,6 +26,22 @@ fn already_set(msg: &str) -> WorkspaceSetError {
         kind: WorkspaceSetErrorKind::AlreadySet,
         message: msg.to_string(),
     }
+}
+
+/// 成功的切换结果：`reset` = 途中是否先做过一次复位。
+fn switched(path: &str, reset: bool) -> Result<WorkspaceSwitch, WorkspaceSwitchError> {
+    Ok(WorkspaceSwitch {
+        path: path.to_string(),
+        reset,
+    })
+}
+
+/// 失败的切换结果：`reset` = 失败之前复位是否已经生效（原绑定已丢）。
+fn switch_failed(
+    cause: WorkspaceSetError,
+    reset: bool,
+) -> Result<WorkspaceSwitch, WorkspaceSwitchError> {
+    Err(WorkspaceSwitchError { reset, cause })
 }
 
 /// 左栏会话行：只有 id 有意义，其余按空会话缺省。
@@ -70,9 +88,10 @@ fn query_line_covers_unset_and_error() {
 /// 服务端拒绝时，回显必须读作「失败」，不能半个字像成功。
 #[test]
 fn failed_set_never_reads_as_success() {
-    let out = workspace_set_outcome(Err(failed(
-        "工作区路径无效或不存在: No such file or directory (os error 2)",
-    )));
+    let out = workspace_set_outcome(switch_failed(
+        failed("工作区路径无效或不存在: No such file or directory (os error 2)"),
+        false,
+    ));
     match out {
         WsSetOutcome::Failed(line) => {
             assert!(line.contains("切换工作区失败"), "应明说失败：{line}");
@@ -82,14 +101,17 @@ fn failed_set_never_reads_as_success() {
             );
             assert!(!line.contains("已切换"), "失败行不能含成功措辞：{line}");
         }
-        WsSetOutcome::Switched(l) => panic!("Err 走了成功分支：{l}"),
+        other => panic!("Err 走了成功分支：{other:?}"),
     }
 }
 
 /// 409 的提示必须指向「另起 lane」，而不是让人以为换个路径重试就行。
 #[test]
 fn already_set_points_at_a_new_lane() {
-    let out = workspace_set_outcome(Err(already_set("该实例已绑定工作区 /abs/p")));
+    let out = workspace_set_outcome(switch_failed(
+        already_set("该实例已绑定工作区 /abs/p"),
+        false,
+    ));
     match out {
         WsSetOutcome::Failed(line) => {
             assert!(line.contains("一实例一工作区"), "应点明约束：{line}");
@@ -100,7 +122,7 @@ fn already_set_points_at_a_new_lane() {
             assert!(!line.contains("切换工作区失败"), "不该混成普通失败：{line}");
             assert!(!line.contains("已切换"), "失败行不能含成功措辞：{line}");
         }
-        WsSetOutcome::Switched(l) => panic!("409 走了成功分支：{l}"),
+        other => panic!("409 走了别的分支：{other:?}"),
     }
 }
 
@@ -108,23 +130,70 @@ fn already_set_points_at_a_new_lane() {
 #[test]
 fn only_confirmed_set_switches() {
     assert_eq!(
-        workspace_set_outcome(Ok("/data/proj".into())),
+        workspace_set_outcome(switched("/data/proj", false)),
         WsSetOutcome::Switched("已切换到工作区：/data/proj".into())
     );
     // serve 用空串表示恢复默认根：回显不能是空路径。
     assert_eq!(
-        workspace_set_outcome(Ok(String::new())),
+        workspace_set_outcome(switched("", false)),
         WsSetOutcome::Switched("已切换工作区：serve 默认根".into())
     );
     assert!(matches!(
-        workspace_set_outcome(Err(failed("boom"))),
+        workspace_set_outcome(switch_failed(failed("boom"), false)),
         WsSetOutcome::Failed(_)
     ));
     // 失败行与成功行必须互斥（防止有人后来把两分支合并）。
     assert_ne!(
-        workspace_set_outcome(Err(failed("x"))),
-        workspace_set_outcome(Ok("x".into()))
+        workspace_set_outcome(switch_failed(failed("x"), false)),
+        workspace_set_outcome(switched("x", false))
     );
+}
+
+/// 自动复位过就说出来：复位与新设之间实例回到 serve 默认根，
+/// 同实例上别的 client 看得见那一刻，不能让人以为是无缝的。
+#[test]
+fn auto_reset_success_says_it_reset_first() {
+    match workspace_set_outcome(switched("/data/b", true)) {
+        WsSetOutcome::Switched(line) => {
+            assert!(line.contains("/data/b"), "要回显新路径：{line}");
+            assert!(line.contains("自动复位"), "复位过就要说：{line}");
+        }
+        other => panic!("成功切换应走 Switched：{other:?}"),
+    }
+    // 没复位过就不许多嘴（同值幂等 / 实例未绑定时不该提复位）。
+    match workspace_set_outcome(switched("/data/b", false)) {
+        WsSetOutcome::Switched(line) => {
+            assert_eq!(line, "已切换到工作区：/data/b");
+            assert!(!line.contains("复位"), "没复位过不该提：{line}");
+        }
+        other => panic!("成功切换应走 Switched：{other:?}"),
+    }
+}
+
+/// 复位已生效、新设失败：根**已经变了**（停在 serve 默认根），所以要走「仍要重置树」
+/// 的那一支，文案也不能读作成功或读作「原样没动」。
+#[test]
+fn failure_after_reset_is_its_own_branch() {
+    match workspace_set_outcome(switch_failed(
+        failed("工作区路径无效或不存在: No such file or directory (os error 2)"),
+        true,
+    )) {
+        WsSetOutcome::FailedAfterReset(line) => {
+            assert!(line.contains("已复位"), "要说清复位已生效：{line}");
+            assert!(line.contains("未生效"), "要说清新路径没落地：{line}");
+            assert!(
+                line.contains("工作区路径无效或不存在"),
+                "应透传 serve 原文：{line}"
+            );
+            assert!(!line.contains("已切换"), "不能读作成功：{line}");
+        }
+        other => panic!("复位后失败应走 FailedAfterReset：{other:?}"),
+    }
+    // 复位前的失败绝不能走这一支：那时根没动，重置树只会造出一棵假树。
+    assert!(matches!(
+        workspace_set_outcome(switch_failed(failed("boom"), false)),
+        WsSetOutcome::Failed(_)
+    ));
 }
 
 /// 切换工作区后必须立刻重拉左栏，并丢掉只属于旧桶的索引记账。
@@ -244,6 +313,33 @@ fn reset_after_switch_does_not_reclaim() {
     );
     assert!(matches!(job_rx.try_recv(), Ok(WorkerJob::RefreshSessions)));
     assert!(job_rx.try_recv().is_err(), "不应再排队其它任务");
+}
+
+/// 复位已生效、新设失败：根变了，收尾必须照成功那一支走（重拉根列表与会话列表）；
+/// 复位前的普通失败绝不能触发重拉 —— 那时旧树还是对的。
+#[test]
+fn failure_after_reset_still_refetches_but_plain_failure_does_not() {
+    let client = test_client();
+    let mut prefs = test_prefs();
+    let (job_tx, job_rx) = mpsc::channel();
+    let (ui_tx, ui_rx) = mpsc::channel();
+    let mut app = test_app(&client, &mut prefs, ui_rx, ui_tx, job_tx);
+
+    app.on_workspace_set(switch_failed(failed("路径不存在"), true));
+    assert!(
+        matches!(
+            job_rx.try_recv(),
+            Ok(WorkerJob::RefreshWorkspace { keep: false, .. })
+        ),
+        "复位后根已变，必须重拉根列表"
+    );
+    assert!(matches!(job_rx.try_recv(), Ok(WorkerJob::RefreshSessions)));
+
+    app.on_workspace_set(switch_failed(failed("boom"), false));
+    assert!(
+        job_rx.try_recv().is_err(),
+        "根没动的失败不该重拉（旧树仍然正确）"
+    );
 }
 
 /// `/conv new` 的写入还在途时切了工作区：回包属于旧桶，不能在新桶里把行 id 记回来

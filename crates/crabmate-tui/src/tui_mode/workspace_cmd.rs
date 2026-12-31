@@ -12,7 +12,7 @@ use crabmate_client_api::WorkspaceSetErrorKind;
 use super::LaneApp;
 use super::state::LineKind;
 use super::worker::WorkerJob;
-use crate::serve::WorkspaceSetError;
+use crate::serve::{WorkspaceSwitch, WorkspaceSwitchError};
 use crate::workspace_path::{self, is_default_word};
 
 /// 切换成功的系统行：serve 用空路径表示「恢复默认根」，那时没有路径可打。
@@ -26,9 +26,10 @@ fn workspace_set_line(path: &str) -> String {
 
 /// 409 `WORKSPACE_ALREADY_SET` 的系统行：实例已绑别处，**换不了**。
 ///
-/// 与「切换失败」分开写，是因为两者的下一步动作不同：普通失败可以换个路径再试，
-/// 这一条再试一百次也是 409 —— 出路只有「另起 lane」或「另起 serve 实例」。
-/// `server_message` 原样带上（里面有当前绑定路径），但不从里面抠路径做判断。
+/// 自动复位（[`crate::serve::set_workspace_auto_reset`]）之后这条只在「复位本身也被挡回」时
+/// 才够得着 —— 正常路径上 409 会被两步法吃掉。留着它是因为那时再试一百次也还是 409：
+/// 出路只有「另起 lane」或「另起 serve 实例」。`server_message` 原样带上（里面有当前绑定
+/// 路径），但不从里面抠路径做判断。
 fn workspace_already_set_line(server_message: &str) -> String {
     format!(
         "该实例已绑定其它工作区（一实例一工作区）：{server_message}；\
@@ -38,25 +39,44 @@ fn workspace_already_set_line(server_message: &str) -> String {
 
 /// `/workspace <路径>` 请求结果的处理决定。
 ///
-/// 抽成纯函数是为了能测——尤其 `Failed` 这条：只有服务端**确认**成功才允许重置目录树。
-/// 请求失败时真相有两种（serve 拒绝了 / serve 改了但响应丢了，客户端无从判断），
-/// 此时顺手也重置一次树，界面就会显示一个既不是旧根、也没被确认的新根。
+/// 抽成纯函数是为了能测 —— 尤其「什么时候才允许重置目录树」。
+/// 普通失败时真相有两种（serve 拒绝了 / serve 改了但响应丢了，客户端无从判断），这种不明
+/// 状态**不**重置树：重置会让界面显示一个既不是旧根、也没被确认的新根。
+/// 「复位已生效、新路径没落地」是唯一一种根**确定变了**的失败（`FailedAfterReset`）。
 #[derive(Debug, PartialEq, Eq)]
 enum WsSetOutcome {
     /// 服务端确认切换：附带回显文案。
     Switched(String),
-    /// 请求失败：附带回显文案，**不**重置目录树。
+    /// 切换失败、但**复位已生效**：根确实变了（现在是 serve 默认根），同样要重置树。
+    FailedAfterReset(String),
+    /// 请求失败且根没动：附带回显文案，**不**重置目录树。
     Failed(String),
 }
 
-fn workspace_set_outcome(result: Result<String, WorkspaceSetError>) -> WsSetOutcome {
+fn workspace_set_outcome(result: Result<WorkspaceSwitch, WorkspaceSwitchError>) -> WsSetOutcome {
     match result {
-        Ok(path) => WsSetOutcome::Switched(workspace_set_line(&path)),
-        // 409 不是「切换失败」：这个实例不归本 lane 换工作区，重试无意义。
-        Err(e) if e.kind == WorkspaceSetErrorKind::AlreadySet => {
-            WsSetOutcome::Failed(workspace_already_set_line(&e.message))
+        Ok(sw) => WsSetOutcome::Switched(workspace_switch_line(&sw)),
+        // 复位成功、新设失败：原绑定已经丢了，界面必须跟着换成默认根那棵树。
+        Err(e) if e.reset => WsSetOutcome::FailedAfterReset(format!(
+            "已复位为 serve 默认根，但新路径未生效：{}；请重试或另起实例",
+            e.cause.message
+        )),
+        // 第一步就被 409 挡回（空路径在 server 侧永远放行，这一支只防它改语义）。
+        Err(e) if e.cause.kind == WorkspaceSetErrorKind::AlreadySet => {
+            WsSetOutcome::Failed(workspace_already_set_line(&e.cause.message))
         }
-        Err(e) => WsSetOutcome::Failed(format!("切换工作区失败：{}", e.message)),
+        Err(e) => WsSetOutcome::Failed(format!("切换工作区失败：{}", e.cause.message)),
+    }
+}
+
+/// 成功回显：自动复位过就多说一句 —— 复位与新设之间实例回到 serve 默认根，
+/// 同实例上别的 client 看得见那一刻，别让人以为是无缝的。
+fn workspace_switch_line(sw: &WorkspaceSwitch) -> String {
+    let line = workspace_set_line(&sw.path);
+    if sw.reset {
+        format!("{line}（实例原绑定其它工作区，已先自动复位）")
+    } else {
+        line
     }
 }
 
@@ -256,11 +276,20 @@ impl LaneApp<'_> {
     }
 
     /// `POST /workspace` 结果：成功后与项目池切换走同一收尾。
-    pub(super) fn on_workspace_set(&mut self, result: Result<String, WorkspaceSetError>) {
+    pub(super) fn on_workspace_set(
+        &mut self,
+        result: Result<WorkspaceSwitch, WorkspaceSwitchError>,
+    ) {
         match workspace_set_outcome(result) {
             // 只有服务端确认成功才重置树：失败时真实根未知（可能已生效也可能没），
             // 此时重置会让界面显示一个既非旧根、也未经确认的树。
             WsSetOutcome::Switched(line) => {
+                self.st.push_line(LineKind::System, &line);
+                self.reset_workspace_after_switch();
+            }
+            // 例外：复位已确认、新路径没落地。原绑定已经丢了，旧树必然过期，
+            // 与成功一样要重拉（保留旧树 = 右栏画着上一个项目，而 serve 已回到默认根）。
+            WsSetOutcome::FailedAfterReset(line) => {
                 self.st.push_line(LineKind::System, &line);
                 self.reset_workspace_after_switch();
             }

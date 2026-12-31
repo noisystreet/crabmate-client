@@ -202,11 +202,23 @@ api_base = "http://127.0.0.1:8082"
 
 **服务端的约束**（`POST /workspace` 的 409 语义；权威在 Server repo 的 `docs/design/ctl_workspace_unset.md` §2 ①，本仓不复制其正文）：实例已绑定某个路径后再提交**不同**路径返回 `409 WORKSPACE_ALREADY_SET`，不会静默换根 —— 一实例一工作区。
 
-三条直接后果（都已落地）：
+四条直接后果（都已落地）：
 
 1. **lane 行只写连接名，不带工作区末段**（曾短暂试过 `名字 · 项目名`，已撤掉）：那一行是十几列的窄条，末段会把名字挤掉，而「这条连的是哪个工作区」在右栏目录树的标题里本来就有（`basename` 左对齐），`/lane` 也列出全部实例。要在一屏里区分两条 lane 的工作区，看右栏标题（当前 lane）或 `/lane`，不再从 lane 行里挤。`LaneEntry` 只带 `label` / `status` / 读数，仍不向渲染层暴露 lane 内部状态。
-2. **409 不等于「切换失败」**。`crabmate-client-api` 的 `classify_workspace_set_failure(status, body)` 把「409 + **顶层** `code == WORKSPACE_ALREADY_SET`」单独判成 `WorkspaceSetErrorKind::AlreadySet`（其余仍走 `Failed` + 服务端原文）；`UiEvent::WorkspaceSet` 因此携带结构化的 `WorkspaceSetError` 而不是裸字符串。TUI 的提示是「该实例已绑定其它工作区（一实例一工作区）：<服务端原文>；换工作区请另起 lane 或另起 serve 实例」—— 措辞刻意不提「重试」，因为重试永远不会成功。**不从文案里抠当前绑定路径**：要根就另外 `GET /workspace`。
+2. **409 不等于「切换失败」**。`crabmate-client-api` 的 `classify_workspace_set_failure(status, body)` 把「409 + **顶层** `code == WORKSPACE_ALREADY_SET`」单独判成 `WorkspaceSetErrorKind::AlreadySet`（其余仍走 `Failed` + 服务端原文）；`UiEvent::WorkspaceSet` 因此携带结构化的 `WorkspaceSetError` 而不是裸字符串。TUI 的提示是「该实例已绑定其它工作区（一实例一工作区）：<服务端原文>；换工作区请另起 lane 或另起 serve 实例」—— 措辞刻意不提「重试」，因为重试永远不会成功。**不从文案里抠当前绑定路径**：要根就另外 `GET /workspace`。（自动复位上线后，这条只在复位本身被挡回时才够得着，见 ④）
 3. **不给 lane 加「工作区切换历史」**：那是把「一个 client 管多个工作区」塞回一个实例上，与 409 直接冲突。要并行不同工作区就**再加一条 lane**（§5.1 的默认拓扑本来就是「一 workspace 一 serve」）。
+
+4. **409 之后自动复位**（已落地）：`/workspace <path>` 不再把那堵墙推给用户 ——
+   `crate::serve::workspace::set_workspace_auto_reset` 在 `AlreadySet` 时补两步：先
+   `POST /workspace {"path":""}`（复位，server 对空路径永远放行）再重发原路径。两步**不是原子的**：
+   复位与新设之间实例根是 serve 默认根，同实例的其它 client（另一条 lane / Desktop / Web）看得见那一刻，
+   所以回显明写「实例原绑定其它工作区，已先自动复位」。「复位成功、新设失败」是独立的一支
+   （`WsSetOutcome::FailedAfterReset`）：根**已经变了**（停在默认根），照样重置目录树并重拉，文案写
+   「已复位为 serve 默认根，但新路径未生效」。同值幂等、实例未绑定仍是**一次**请求（`reset = false`）。
+   顺带修掉的：`set_workspace` 原走 `post_json`，`ensure_ok` 把 409 那具 body 压成一句
+   `TermError::Message`（`WORKSPACE_ALREADY_SET: …`），**状态码与 `code` 一起丢**，`AlreadySet` 这一支
+   从来没被走到过；现在改走 `post_json_keep_status`（与 `put_json_conditional` 同一个理由），
+   纯判定落在 `set_workspace_response` 上可单测。
 
 **未做**：`/lane new` 之后立即探测该实例工作区的专门提示 —— 新增 lane 的首拉会带上 `GET /workspace`（`LaneApp::bootstrap`，见 §4.8），「待绑定」只在右栏标题里体现。Desktop / Web 侧的同名问题（切会话自动重放旧路径撞 409）不在本文件的 §1–§8 范围内（Desktop 走 §9.4.1 的多窗口路线）。
 
