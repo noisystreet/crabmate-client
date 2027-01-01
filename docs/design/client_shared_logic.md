@@ -14,6 +14,7 @@
 > **`/status?view=shell` 的客户端投影 `status_shell`（#895）已落地**（见 §4.31）：TUI 两处手写 JSON key 删掉 —— 一处吃共享投影，一处直接吃契约 `StatusShellView`  
 > **设置的层次取值 `setting_layer`（#896）已落地**（见 §4.32）：`Layer` / `Effective<T>` / `resolve_layer` 下沉；TUI 的 `effective_value` 与 Desktop 状态栏两个 `status_bar_effective_*` 用同一个「谁赢」  
 > **TUI 接入 `turn_lifecycle`（#898）已落地**（见 §4.19）：`UiState::turn` 取代布尔 `st.running`，代际随 `TurnRequest` → `UiEvent::Turn` 回传、旧代际事件丢弃  
+> **外链 scheme 判定收回共享解析（`external_link_scheme_in`，#899）已落地**（见 §4.33）：TUI 删掉自写的 `has_web_scheme`；放行集仍归本端且**有意**更窄，只开 http / https  
 > **范围**：`frontend`（WASM）、`crabmate-connect`（Desktop/Android 壳）、`crabmate-tui`（远程终端）之间的重复逻辑（原 `crabmate-tui-core` 已并入 `crabmate-tui` `src/serve/`，见 §2 注记）  
 > **关联**：[remote_cli_tui.md](./remote_cli_tui.md)、[tauri_gui_mvp_design.md](./tauri_gui_mvp_design.md)、[contract_pin.md](./contract_pin.md)、产品面对照 [client_capability_matrix.md](./client_capability_matrix.md)；Server [`client_shell_split.md`](https://github.com/noisystreet/CrabMate/blob/main/docs/design/client_shell_split.md)
 
@@ -956,6 +957,29 @@ Desktop 的 `model` 只 trim、`llm_context_tokens` 只认正数（`0` / 非数�
 的 role / session_mode / thinking 是**两态 UI 选择**（「default」哨兵项）而非三层取值，
 不走 `resolve_layer`。
 
+### 4.33 外链 scheme 的解析与放行集（`external_link`，#688 / #899 已落地）
+
+外链 scheme 的**判定**早就在共享层（`crabmate_client_api::external_link`，Desktop 壳的
+`open_external_url` 与 Web UI 的点击拦截共用一份），但 TUI 自己又写了一份**解析**：
+`tui_mode/links.rs` 的 `has_web_scheme`（`to_ascii_lowercase()` 后比 `http://` / `https://` 前缀）。
+**放行集**的差异是有意的（TUI 把地址交给 `xdg-open` 一类本机程序，远端会话还降级成剪贴板文本，
+`mailto:` / `tel:` 不该放行），但「什么算 scheme、大小写怎么归一」不该有两份（#899）。
+
+| 项 | 规则 |
+|----|------|
+| `external_link_scheme(url)` | RFC 3986 §3.1 的 scheme 前缀（`ALPHA *( ALPHA / DIGIT / "+" / "-" / "." )`），结果小写；`/x:y`、`a/b:c`、`#c`、`//host:443/x` 都不是 scheme |
+| `external_link_scheme_in(url, allowed)` | 解析 + **调用方给的**放行集（#899 新增，放行集成了参数） |
+| `external_link_scheme_allowed(url)` | 等价于 `external_link_scheme_in(url, EXTERNAL_LINK_SCHEMES)`；Desktop 壳 / Web UI 走它 |
+| `EXTERNAL_LINK_SCHEMES` | `http` / `https` / `mailto` / `tel` |
+
+**放行集按壳分、且有意不同**：TUI 的 `TUI_LINK_SCHEMES = ["http", "https"]`（`tui_mode/links.rs`）
+比共享清单窄 —— `mailto:` / `tel:` 不放开；TUI 的 `sanitize` 仍自留控制字符与 `MAX_URL_LEN` 门。
+单测钉住两条：(1) TUI 的集是共享清单的子集（共享层删 scheme 时先撞它）、`mailto:` / `tel:`
+在两个集里答案不同；(2) 已知差异 —— 换 RFC 3986 解析后 `//` 不再是必要条件，`http:example.com` /
+`https:/x` 也放行（旧前缀比较会拒），scheme 仍是 http(s)，交出去的面没变。
+
+**删掉的那一份**：`has_web_scheme`（TUI 自写解析）。**没动**：Desktop / Web 的放行集。
+
 ## 5. 明确不共享
 
 | 类别 | 原因 | 代表 |
@@ -1009,6 +1033,7 @@ Desktop 的 `model` 只 trim、`llm_context_tokens` 只认正数（`0` / 非数�
 | **#895** ✅ | `status_shell`：`/status?view=shell` 的客户端投影（`StatusShellProjection` + `project_status_shell`）下沉，键名用**契约实例**钉住；TUI `serve_defaults::from_status` 吃投影、`/status` 命令改吃契约 `StatusShellView`（见 §4.31） | 共享层 4 条新用例（含契约实例那条）；client-api 528 / tui 1619 / frontend 1088 全绿 |
 | **#896** ✅ | `setting_layer`：`Layer` / `Effective<T>` / `resolve_layer` 下沉（override ＞ user-data ＞ `/status` 默认 ＞ 跟随，归一化留端）；TUI `effective_value` 改委托、Desktop 两个 `status_bar_effective_*` 改走同一判定并补 2 条用例（见 §4.32） | 共享层 3 条新用例；client-api 531 / tui 1620 / frontend 1090 全绿 |
 | **#898** ✅ | TUI 接入 `turn_lifecycle`：`UiState::turn` + `attach_generation`（`tui_mode/turn_state.rs`），`running()` = `turn_lifecycle_coarse_busy`；代际随 `TurnRequest` → `UiEvent::Turn` 回传，旧代际事件丢弃；流内只喂 3 个 `SseControl`（见 §4.19） | TUI 4 条新用例（含「旧代际事件丢弃且不能收掉新一轮」，当前视图与停泊槽各一条）；tui 1620 → 1624 全绿；`check.sh` ok |
+| **#899** ✅ | `external_link_scheme_in(url, allowed)`：放行集变成调用方参数，`external_link_scheme_allowed` 改为复用；TUI 删自写的 `has_web_scheme`，`sanitize` 改调共享解析 + 本端 `TUI_LINK_SCHEMES`（只开 http / https，见 §4.33） | 共享层 1 条 + TUI 2 条新用例（含「TUI 的集 ⊆ 共享清单」）；client-api 532 / tui 1626 全绿；`check.sh` ok |
 
 **建议开工顺序**：S0 → S1–S4 → S5a / S5 health → S5 slash / paths / messages（均已完成）→ **S6a → S6b → S6c → S6d**（均已完成；S6e 亦已落地，见 §4.22）→ **S7a**（已完成）→ **S8 / S9 / S10**（均已完成）→ **S7b**（已完成，见 §4.22）→ **S15**（`turn_lifecycle` 归约，已完成，见 §4.19）。
 
