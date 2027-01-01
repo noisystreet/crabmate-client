@@ -259,7 +259,7 @@
 
 .chat-tui-transcript::selection,
 .chat-tui-transcript *::selection {
-  background: color-mix(in srgb, var(--accent) 54%, transparent);
+  background: var(--selection-bg-soft);
 }
 
 .chat-tui-turn {
@@ -1878,6 +1878,16 @@ html[lang="zh-CN"] .md-code-block__copy-zh {
   z-index: 1;
   color: transparent;
   caret-color: var(--text);
+}
+
+/* 输入框选区：与聊天区同一档半透明强调色（`--selection-bg-soft`）。
+   必须**显式写在这条 textarea 上**、且必须是半透明：可见字形在下面的镜像层，走全局 `::selection`
+   （不透明底）在 WebKit 下会被画成近黑 —— 实测与理由见 `tokens.css` 的 `--selection-bg-soft`。
+   `color: transparent` 是**有意**的：选中时别把 textarea 的字再画一遍压在镜像字上（会变粗 /
+   差半像素）；字形始终由镜像层提供，这条规则只负责「色块」。 */
+.composer-input--mirror-overlay::selection {
+  background: var(--selection-bg-soft);
+  color: transparent;
 }
 
 /* 镜像层与透明 textarea 叠放：任何 padding/border/异化字号或字重都会改变视觉宽度，
