@@ -695,10 +695,13 @@ pub fn settings_models_delete_apply_btn(l: Locale) -> &'static str {
     }
 }
 
-pub fn settings_models_presets_persist_failed(l: Locale) -> &'static str {
+/// 模型列表还没与服务端对齐过（水合未成功）就点了保存 —— 拒绝写入，免得拿空列表覆盖。
+pub fn settings_models_presets_not_synced(l: Locale) -> &'static str {
     match l {
-        Locale::ZhHans => "无法保存模型列表（本机存储不可用或写入失败）。",
-        Locale::En => "Could not save the model list (local storage unavailable or write failed).",
+        Locale::ZhHans => "尚未从服务器读到模型列表，本次未保存（请稍后重试）。",
+        Locale::En => {
+            "The model list has not been read from the server yet; nothing was saved (try again shortly)."
+        }
     }
 }
 

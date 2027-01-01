@@ -19,8 +19,7 @@ use crate::api::client_llm_storage::{
 use crate::api::llm_secrets_local::PersistKind;
 use crate::api::{
     client_llm_storage_has_api_key, fetch_skills, fetch_status, fetch_workspace,
-    load_client_llm_text_fields_from_storage, persist_client_llm_to_storage, post_config_reload,
-    post_workspace_set_rebind,
+    load_client_llm_text_fields_from_storage, post_config_reload, post_workspace_set_rebind,
 };
 use crate::app::chat::handles::ComposerStreamShell;
 use crate::app::session::ops::{
@@ -467,14 +466,21 @@ pub(super) fn handle_model(
         return;
     }
     let (base, _old, temp, ctx_tok, think) = load_client_llm_text_fields_from_storage();
-    match persist_client_llm_to_storage(&base, name, &temp, &ctx_tok, &think, None, loc) {
-        Ok(()) => set_ok(
-            chat,
-            shell,
-            format!("已设 model={name}（已同步 user-data）"),
-        ),
-        Err(e) => set_err(shell, format!("写入失败: {e}")),
-    }
+    // 写回要等 `GET` → 合并 → `PUT` 的真实结果才知道成没成（此前 fire-and-forget，失败照样报「已同步」）。
+    let model = name.to_string();
+    let shell = shell.clone();
+    spawn_local(async move {
+        match persist_client_llm_to_storage_async(&base, &model, &temp, &ctx_tok, &think, None, loc)
+            .await
+        {
+            Ok(_) => set_ok(
+                chat,
+                &shell,
+                format!("已设 model={model}（已同步 user-data）"),
+            ),
+            Err(e) => set_err(&shell, format!("写入失败: {e}")),
+        }
+    });
 }
 
 pub(super) fn handle_api_base(
@@ -504,14 +510,22 @@ pub(super) fn handle_api_base(
         return;
     }
     let (_old, model, temp, ctx_tok, think) = load_client_llm_text_fields_from_storage();
-    match persist_client_llm_to_storage(url, &model, &temp, &ctx_tok, &think, None, loc) {
-        Ok(()) => set_ok(
-            chat,
-            shell,
-            format!("已设 api_base={url}（已同步 user-data）"),
-        ),
-        Err(e) => set_err(shell, format!("写入失败: {e}")),
-    }
+    let base_url = url.to_string();
+    let shell = shell.clone();
+    spawn_local(async move {
+        match persist_client_llm_to_storage_async(
+            &base_url, &model, &temp, &ctx_tok, &think, None, loc,
+        )
+        .await
+        {
+            Ok(_) => set_ok(
+                chat,
+                &shell,
+                format!("已设 api_base={base_url}（已同步 user-data）"),
+            ),
+            Err(e) => set_err(&shell, format!("写入失败: {e}")),
+        }
+    });
 }
 
 pub(super) fn handle_context(shell: &ComposerStreamShell, chat: ChatSessionSignals, loc: Locale) {

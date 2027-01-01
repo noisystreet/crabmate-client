@@ -43,7 +43,7 @@ pub use browser::{
     set_api_base_url, set_api_base_url_with, set_web_api_bearer_token, web_api_bearer_token_is_set,
 };
 pub use chat_stream::{ChatStreamCallbacks, OnToolCallFn, SendChatStreamParams, send_chat_stream};
-pub use client_llm_cache::load_llm_thinking_mode_initial;
+pub use client_llm_cache::{llm_overrides_hydrated, load_llm_thinking_mode_initial};
 #[allow(unused_imports)] // 对外 re-export；壳内设置页等按需引用
 pub use client_llm_storage::{
     clear_client_llm_api_key_storage, clear_executor_llm_api_key_storage,
@@ -85,7 +85,7 @@ pub use saved_models::{
     ExecutorLlmDraftSignals, MainLlmDraftSignals, SavedModelPreset,
     apply_saved_model_preset_to_executor_fields, apply_saved_model_preset_to_main_fields,
     load_saved_model_presets_from_storage, matching_saved_preset_index,
-    persist_saved_model_presets_to_storage, persist_saved_model_presets_to_storage_async,
+    persist_saved_model_presets_to_storage_async, persist_saved_model_presets_with_feedback,
 };
 pub use session_store::post_session_conversation_store;
 #[allow(unused_imports)] // 对外 re-export；壳内设置/断开等按需引用

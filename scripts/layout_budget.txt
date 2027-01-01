@@ -15,10 +15,10 @@
 
 # --- 上限警戒线（<=）---
 crates/crabmate-tui/src/tui_mode   max=65261  scope=recursive
-frontend/src/app/chat              max=31256  scope=recursive
+frontend/src/app/chat              max=31270  scope=recursive
 crates/crabmate-client-api/src     max=19699  scope=recursive
 frontend/src/app/shell             max=7579   scope=recursive
-frontend/src/app/settings          max=7410   scope=recursive
+frontend/src/app/settings          max=7439   scope=recursive
 
 # --- app 域目录名单（frontend/src/app 的直接子目录；管新增 / 消失，不管行数）---
 # 已有上限条目的目录（chat / shell / settings）不必在此重复 —— 上限条目已算登记。

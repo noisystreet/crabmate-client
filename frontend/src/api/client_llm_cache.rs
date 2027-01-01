@@ -22,6 +22,11 @@ pub(crate) struct LlmMem {
     pub(crate) execution_mode: String,
     pub(crate) readonly_ttl_follow_server: bool,
     pub(crate) saved_models: Vec<Value>,
+    /// 是否**成功**与服务端 `llm-overrides` 对齐过一次（`false` = 缓存还没被服务端的值填过）。
+    ///
+    /// 「已保存模型」是整表替换：没对齐过就写，等于拿一张空列表把盘上那份抹掉
+    /// （Server #1689）。所以它挡住 `saved_models` 的写，直到水合真的成功。
+    pub(crate) hydrated: bool,
 }
 
 pub fn with_mem<R>(f: impl FnOnce(&LlmMem) -> R) -> R {
@@ -104,9 +109,21 @@ pub async fn hydrate_from_server(loc: crate::i18n::Locale) {
     hydrate_llm_secrets_from_secure_store().await;
     hydrate_github_secrets_from_secure_store().await;
 
-    let file = fetch_llm_overrides(loc).await.unwrap_or_default();
+    // 密钥槽读的是**本机钥匙串**，跟这次 GET 成不成功无关：先同步进缓存（`chat` 请求体读它），
+    // 免得下面那条早退顺手把密钥状态也一并冻住。
     let client_key = client_llm_api_key();
     let executor_key = executor_llm_api_key();
+    with_mem_mut(|m| {
+        m.api_key = client_key;
+        m.executor_api_key = executor_key;
+    });
+
+    // 取不到就**保持缓存其余字段原样**并就此返回：`unwrap_or_default()` 会把 `saved_models`
+    // （和 `execution_mode`）一起清空，之后任意一次 `PUT /user-data/llm-overrides`
+    // （服务端是整文件替换）就把盘上那份写没了（Server #1689）。
+    let Ok(file) = fetch_llm_overrides(loc).await else {
+        return;
+    };
     let saved = migrate_saved_models_secrets_to_local(file.saved_models).await;
 
     with_mem_mut(|m| {
@@ -119,9 +136,14 @@ pub async fn hydrate_from_server(loc: crate::i18n::Locale) {
         m.executor_model = file.executor_llm.model.unwrap_or_default();
         m.execution_mode = file.execution_mode.unwrap_or_default();
         m.saved_models = saved;
-        m.api_key = client_key;
-        m.executor_api_key = executor_key;
+        m.hydrated = true;
     });
+}
+
+/// 缓存是否已**成功**与服务端 `llm-overrides` 对齐过（供「已保存模型」的写闸使用）。
+#[must_use]
+pub fn llm_overrides_hydrated() -> bool {
+    with_mem(|m| m.hydrated)
 }
 
 #[cfg(test)]
