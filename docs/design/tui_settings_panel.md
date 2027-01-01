@@ -75,12 +75,12 @@ Desktop 设置共 8 个分区（`settings_page`）。逐区对齐结论见下表
 
 **模型（写 `/user-data/llm-overrides` 的 `client_llm.*`，合并保真）**
 
-| 字段 | Desktop 对照键 | 控件 | 空值 / 默认 | 校验（对齐 `settings_commit.rs` / 草稿默认） |
+| 字段 | Desktop 对照键 | 控件 | 空值 / 默认 | 校验（`crabmate_client_api::settings_input`，两端同一份） |
 |---|---|---|---|---|
 | 模型名 | `client_llm.model` | 文本 | 空 = 跟随 server | 自由文本 |
-| 网关 / API Base | `client_llm.api_base` | 预设下拉（server/ollama/deepseek/minimax/zhipu/moonshot/custom）+ 自定义 URL 文本 | `server` = 空（沿用服务端）；其余填 URL | 需 `http(s)://` 前缀（对齐 `client_llm_presets.rs` 与前端 URL 校验） |
+| 网关 / API Base | `client_llm.api_base` | 预设下拉（server/ollama/deepseek/minimax/zhipu/moonshot/custom）+ 自定义 URL 文本 | `server` = 空（沿用服务端）；其余填 URL | 需是绝对 `http(s)` 基址（判据 = `normalize_api_base`，与 Desktop 同一份；**大小写敏感**） |
 | 温度 | `client_llm.temperature`（Desktop 随轮单独 `chat_temperature_override`） | 数值文本 | 空 = 跟随 server | `0.0..=2.0` |
-| 上下文长度 | `client_llm.llm_context_tokens` | 数值文本 | 空 = 跟随 server | 正整数 ≤ 10_000_000（`settings_commit.rs` 同区间） |
+| 上下文长度 | `client_llm.llm_context_tokens` | 数值文本 | 空 = 跟随 server | 正整数 ≤ 10_000_000（`settings_input::CONTEXT_TOKENS_MAX`） |
 | 思考模式 | `client_llm.llm_thinking_mode` | 枚举 | `server` | `server / on / off` |
 | API 密钥 | 钥匙串 `SecretSlot::ClientLlm`（不是 serve 字段） | password 编辑 + 清除 | 未设 = 跟随 server 服务端 `API_KEY` | 仅本机，不回显明文；有「已设」标记 |
 

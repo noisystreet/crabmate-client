@@ -351,7 +351,10 @@ pub(crate) fn SettingsWebApiBearerBlock(
     }
 }
 
-/// 校验（http/https 前缀）并保存 API 基址；反馈与 dirty nonce 一并更新。
+/// 校验并保存 API 基址；反馈与 dirty nonce 一并更新。
+///
+/// 判据在共享层 `crabmate_client_api::api_base_is_valid`（与 `normalize_api_base`
+/// 同一口径、与 TUI 同一份）—— 原先这里是第三份内联 `starts_with("http://")`。
 ///
 /// `scope` 是**显式**带进来的那一份 holder（#558）：调用方传前台默认的那份，将来每条
 /// lane 各传自己的，这一层不用改。
@@ -365,7 +368,7 @@ fn save_api_base_click(
     let loc = locale.get_untracked();
     let raw = draft.get_untracked();
     let trimmed = raw.trim();
-    if !trimmed.is_empty() && !(trimmed.starts_with("http://") || trimmed.starts_with("https://")) {
+    if !crabmate_client_api::api_base_is_valid(trimmed) {
         feedback.set(Some(i18n::settings_api_base_invalid(loc).to_string()));
         return;
     }

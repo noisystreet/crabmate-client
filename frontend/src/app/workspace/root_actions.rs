@@ -116,13 +116,46 @@ pub(crate) async fn commit_workspace_root(
             true
         }
         Err(e) => {
-            clear_workspace_session_persist_block();
-            ws.workspace_set_err.set(Some(e));
+            ws.workspace_set_err.set(Some(e.cause.message));
+            if e.reset {
+                // 复位那一步已经生效：实例现在停在 serve 默认根，原绑定回不来了 —— 界面必须
+                // 跟着换（与 TUI 的 `FailedAfterReset` 同一支），否则树与标题停在旧根上，
+                // 看着像什么都没发生。
+                adopt_serve_default_root(chat, ws, loc).await;
+            } else {
+                clear_workspace_session_persist_block();
+            }
             false
         }
     };
     ws.workspace_set_busy.set(false);
     ok
+}
+
+/// 实例的根已回到 serve 默认根之后：把界面跟过去（重拉面板、记最近路径、会话分桶交接）。
+///
+/// 两条路径共用：用户显式「恢复默认根」（[`commit_workspace_root_reset`]）与
+/// 「复位已生效、新路径没落地」（[`commit_workspace_root`] 的 `reset: true` 分支）。
+/// 后者根**也已经变了**，所以不能只报一句失败把旧根留在屏上。
+///
+/// 复位回带的是空串（语义＝默认根）：真实根只能问 `GET /workspace`，所以先自己重拉一次，
+/// 再走 handoff 那两步（`finish_workspace_root_ui` 内部会再拉一次 —— 根到手前没法走它那
+/// 一整套，宁可多一次 GET 也不往空桶名上分桶）。
+async fn adopt_serve_default_root(
+    chat: ChatSessionSignals,
+    ws: WorkspacePanelSignals,
+    loc: Locale,
+) {
+    reload_workspace_panel(ws, loc).await;
+    let path = ws.workspace_path_draft.get_untracked();
+    if path.trim().is_empty() {
+        // 复位成了，但拿不到有效根（`GET /workspace` 失败）：不把会话分到空桶上，
+        // 也不假装切换后的一切都成立。
+        clear_workspace_session_persist_block();
+        return;
+    }
+    remember_workspace_root(&path, ws.recent_workspace_roots);
+    await_workspace_session_handoff(chat, ws.workspace_path_draft, None, &path, loc, false).await;
 }
 
 /// 恢复 serve 默认工作区根（`POST /workspace` 空路径 = 解绑）。成功返回 `true`。
@@ -150,19 +183,7 @@ pub(crate) async fn commit_workspace_root_reset(
         ws.workspace_set_err.set(Some(e));
         return false;
     }
-    // 复位回带的是空串（语义＝默认根）：真实根只能问 `GET /workspace`，所以先自己重拉
-    // 一次，再走 `finish_workspace_root_ui` 的后两步（它内部会再拉一次 —— 根到手前没法
-    // 走它那一整套，宁可多一次 GET 也不往空桶名上分桶）。
-    reload_workspace_panel(ws, loc).await;
-    let path = ws.workspace_path_draft.get_untracked();
-    if path.trim().is_empty() {
-        // 复位成了，但拿不到有效根（`GET /workspace` 失败）：不把会话分到空桶上，
-        // 也不假装切换后的一切都成立。
-        clear_workspace_session_persist_block();
-        return true;
-    }
-    remember_workspace_root(&path, ws.recent_workspace_roots);
-    await_workspace_session_handoff(chat, ws.workspace_path_draft, None, &path, loc, false).await;
+    adopt_serve_default_root(chat, ws, loc).await;
     true
 }
 

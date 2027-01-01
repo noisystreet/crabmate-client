@@ -8,6 +8,7 @@
 > **过程段折叠（#737 ②）P0 对照表已落**（§4.24；P1 只抽阈值与形状）；**思考模式 S7b（#737 ⑤）已定权威口径**（契约三态，共享 `llm_thinking_mode_for_chat_body`）  
 > **工具卡输入搬运（#737 ③）已落地**：`crabmate_client_api::tool_card_input`（方向 `client-api → tool-card`，见 §4.25）  
 > **请求错误带结构化 status（`ApiHttpError`，#746）已落地**：`http_error_status_code` 括号反解删除，dir/file 回退链读字段（前端内部，未共享，见 §4.26）  
+> **设置输入的校验边界 `settings_input`（#892）与工作区 409 的「复位 → 再设」编排 `workspace_switch_step`（#893）已落地**（见 §4.27 / §4.28）；TUI ↔ Desktop 的盘点索引是 #900（子 issue #892–#899）  
 > **范围**：`frontend`（WASM）、`crabmate-connect`（Desktop/Android 壳）、`crabmate-tui`（远程终端）之间的重复逻辑（原 `crabmate-tui-core` 已并入 `crabmate-tui` `src/serve/`，见 §2 注记）  
 > **关联**：[remote_cli_tui.md](./remote_cli_tui.md)、[tauri_gui_mvp_design.md](./tauri_gui_mvp_design.md)、[contract_pin.md](./contract_pin.md)、产品面对照 [client_capability_matrix.md](./client_capability_matrix.md)；Server [`client_shell_split.md`](https://github.com/noisystreet/CrabMate/blob/main/docs/design/client_shell_split.md)
 
@@ -757,6 +758,60 @@ TUI 的 `tool_row.rs`（`pub(crate) use` 转出旧名 `card_input_from_result`�
 「422 但文案没提字段」与「文案提了字段但状态码不是 422」都不算旧后端不认 `create_directory`；
 `String::from` 取到的就是渲染后的文案。
 
+### 4.27 设置输入的校验边界（`settings_input`，#892 已落地）
+
+设置页（Desktop `frontend/src/app/settings/`）与 TUI 设置面板各校验同一批输入框的保存值，
+**边界与判定两份**，靠注释「对齐 Desktop」维持 —— 而 api base 那一条**已经分叉**：
+
+| 字段 | TUI（改前） | Desktop（改前） |
+|---|---|---|
+| temperature | `tui_mode/settings.rs::is_valid_temperature`（`0.0..=2.0` 且 `is_finite`） | `app/settings/commit.rs::validate_temperature_override`（同边界，但分「不可解析 / 越界」两条文案） |
+| context tokens | `is_valid_context_tokens` + `CONTEXT_TOKENS_MAX = 10_000_000` | `validate_llm_context_tokens_override`，上限是**字面量** `10_000_000` |
+| api base | `validate_api_base`（`to_ascii_lowercase()` 后比 `http(s)://`） | `app/settings/sections.rs` 内联的**大小写敏感** `starts_with` |
+
+共享实现（`crabmate_client_api::settings_input`）：
+
+| 项 | 规则 |
+|----|------|
+| `NumberField` | `Empty`（trim 后空 = 未设置，两端都当合法）/ `Valid` / `Unparsable` / `OutOfRange` |
+| `temperature_input` | `0.0..=2.0` 且 `is_finite`；`inf` / `nan` 落 `OutOfRange`（保住 Desktop 原先「越界」那条文案，不让它变成「不是数字」） |
+| `context_tokens_input` | `u64` 且 `<= CONTEXT_TOKENS_MAX`（`0` 可存，只是不随轮发送） |
+| `api_base_is_valid` | 空 = 合法；否则必须被 `normalize_api_base` 认作绝对 `http(s)` 基址 |
+| 常量 | `TEMPERATURE_MIN` / `TEMPERATURE_MAX` / `CONTEXT_TOKENS_MAX` |
+
+**行为变化（有意，仅一处）**：`api_base_is_valid` 取 `normalize_api_base` 的口径（大小写敏感）
+⇒ TUI 不再放行 `HTTPS://x`（原先保存时放行、出站时被规范化丢成空串）。Desktop 行为不变；
+TUI `settings_tests.rs` 那条「前缀大小写不敏感」断言随之改写。
+
+**留端**：文案（i18n / 终端中文常量）与校验时机；**思考模式**不收 —— TUI 接受
+`server` / `on` / `off` 三态、Desktop 只有 `on` / `off`，那是 UI 能力差异（§4.12），不是重复实现。
+
+### 4.28 工作区 409 的「复位 → 再设」（`workspace_switch_step`，#893 已落地）
+
+`POST /workspace` 一实例一工作区：实例已绑在 A 时提交 B 回 `409 WORKSPACE_ALREADY_SET`，原地换根
+只有「空路径复位 → 再设」一条路。分类器早已共享（`classify_workspace_set_failure`），但**编排与
+结果形状**两端在同一个 commit 窗口里各写一遍（TUI `a82c4bf0` / #888，Desktop `225c2ff0` / #890），
+并已分叉：TUI 的失败带 `reset`（分「原绑定没动」与「已复位、新路径没落地」），Desktop 只剩一句
+文案 —— 后者的真实根**已经变了**，界面却停在旧根上。
+
+共享实现（`crabmate_client_api::workspace`）：
+
+| 项 | 规则 |
+|----|------|
+| `WorkspaceSwitch { path, reset }` | 显式切换的结果；`reset` 说明途中先发过一次空路径复位 |
+| `WorkspaceSwitchError { reset, cause }` | `reset: true` = 复位那一步已生效（实例现在停在 serve 默认根，原绑定回不来了） |
+| `WorkspaceSwitchStep` | `Switched` / `ResetThenRetry` / `Failed` |
+| `workspace_switch_step(already_reset, outcome)` | 唯一决策点：**只有 `AlreadySet` 且还没复位过**才 `ResetThenRetry`（其它失败不重复打请求）；复位之后再撞不再重试 |
+
+两端各留 ~10 行 IO 循环（TUI `serve/workspace.rs::set_workspace_auto_reset` / Desktop
+`api/http_workspace_projects.rs::post_workspace_set_rebind`）。Desktop 同时删掉本地
+`WorkspaceSetFailure`（与共享 `WorkspaceSetError` 逐字段同形）并补上 `reset: true` 分支：
+`commit_workspace_root` 那一支调 `adopt_serve_default_root`（与「恢复默认根」共用：重拉面板 + 会话
+分桶），`/workspace <path>` 的失败提示也分成两句。
+
+**留端**：文案（TUI 中文行 / Desktop i18n）、后台回放那条**刻意不**自动复位的路径
+（`post_workspace_set_checked` / `session/workspace_bind.rs`）、`/workspace/projects` 的 409。
+
 ## 5. 明确不共享
 
 | 类别 | 原因 | 代表 |
@@ -803,6 +858,8 @@ TUI 的 `tool_row.rs`（`pub(crate) use` 转出旧名 `card_input_from_result`�
 | **#737 ②** ✅（P0） | 过程段折叠的段划分对照表（§4.24）；P1 只抽**阈值**（`message_card::MIN_PROCESS_RUN`）与**形状判定**（删 Desktop 两个本地镜像方法） | 段切分谓词 / 段键 / 折叠机制**判决不抽**（理由见 §4.24）；两端单测全绿 |
 | **#737 ③** ✅ | `tool_card_input`：`ToolResultInfo → ToolCardInput` 的逐字段搬运下沉（`tool_card_input_from_result` / `tool_card_input_running`），删两端副本与 `message_format/tool_card` 子模块；依赖方向 **`client-api → tool-card`**（记进 `AGENTS.md` 边界段） | 4 条共享用例（逐字段 / 缺省 / 运行态两例）；`card_input_running` 变体一并合并；两端单测全绿 |
 | **#737 低优先** ✅ | `slash_menu::builtin_insert(head, Surface)`：内置命令的菜单插入文本单源（三处两端口径差异显式化：`/settings` 尾随空格、`/config reload`、`/agent list`）；端内 `builtin_item` 只剩文案 match | 2 条守卫用例（每个 head 的首词 = 正名 / 三处差异逐条）；两端既有菜单用例全绿 |
+| **#892** ✅ | `settings_input`：设置输入的校验边界下沉（`temperature_input` / `context_tokens_input` / `api_base_is_valid` + 三个常量）；TUI `is_valid_*` 与 Desktop `validate_*` 退化成「映射到文案」的薄壳，`api_base` 改吃 `normalize_api_base` 的口径（见 §4.27） | 共享层 11 条新用例；client-api 516 / tui 1620 / frontend 1088 全绿；`api_base` 的大小写分叉消掉（TUI 不再放行 `HTTPS://x`） |
+| **#893** ✅ | `workspace_switch_step` + `WorkspaceSwitch` / `WorkspaceSwitchError` / `WorkspaceSwitchStep` 下沉；两端各留 IO 循环，Desktop 删本地 `WorkspaceSetFailure` 并补 `reset: true` 分支（见 §4.28） | 共享层 6 条新用例；tui 1620 / frontend 1088 全绿；`check.sh` ok |
 
 **建议开工顺序**：S0 → S1–S4 → S5a / S5 health → S5 slash / paths / messages（均已完成）→ **S6a → S6b → S6c → S6d**（均已完成；S6e 亦已落地，见 §4.22）→ **S7a**（已完成）→ **S8 / S9 / S10**（均已完成）→ **S7b**（已完成，见 §4.22）→ **S15**（`turn_lifecycle` 归约，已完成，见 §4.19）。
 

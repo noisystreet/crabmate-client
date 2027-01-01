@@ -45,6 +45,7 @@ pub mod session_ensure;
 pub mod session_mode;
 pub mod session_model;
 pub mod sessions;
+pub mod settings_input;
 pub mod slash_args;
 pub mod slash_caps;
 pub mod slash_heads;
@@ -132,12 +133,17 @@ pub use session_model::{
 pub use sessions::{
     SessionListRow, conversation_id_for_resume, session_row_conversation_id_for_resume,
 };
+pub use settings_input::{
+    CONTEXT_TOKENS_MAX, NumberField, TEMPERATURE_MAX, TEMPERATURE_MIN, api_base_is_valid,
+    context_tokens_input, temperature_input,
+};
 pub use tool_display::{ToolDisplayInput, is_placeholder_summary, tool_display_line};
 pub use url::normalize_api_base;
 pub use workspace::{
     WORKSPACE_ALREADY_SET, WorkspaceDirData, WorkspaceDirEntry, WorkspaceInfo,
-    WorkspaceProjectsData, WorkspaceSetError, WorkspaceSetErrorKind,
-    classify_workspace_set_failure, parse_workspace_project_open_body, parse_workspace_set_ok_body,
+    WorkspaceProjectsData, WorkspaceSetError, WorkspaceSetErrorKind, WorkspaceSwitch,
+    WorkspaceSwitchError, WorkspaceSwitchStep, classify_workspace_set_failure,
+    parse_workspace_project_open_body, parse_workspace_set_ok_body, workspace_switch_step,
 };
 
 pub use workspace_git::{

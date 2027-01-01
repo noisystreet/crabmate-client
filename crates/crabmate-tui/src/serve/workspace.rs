@@ -6,7 +6,7 @@ use serde_json::{Value, json};
 
 use crabmate_client_api::{
     WorkspaceSetErrorKind, classify_workspace_set_failure, parse_workspace_project_open_body,
-    parse_workspace_set_ok_body, paths, percent_encode_unreserved,
+    parse_workspace_set_ok_body, paths, percent_encode_unreserved, workspace_switch_step,
 };
 
 use crate::serve::client::ServeClient;
@@ -14,6 +14,7 @@ use crate::serve::error::TermError;
 
 pub use crabmate_client_api::{
     WorkspaceDirData, WorkspaceDirEntry, WorkspaceInfo, WorkspaceProjectsData, WorkspaceSetError,
+    WorkspaceSwitch, WorkspaceSwitchError, WorkspaceSwitchStep,
 };
 
 /// 当前工作区根（`GET /workspace`）。
@@ -236,26 +237,9 @@ fn set_workspace_response(status: u16, text: &str) -> Result<String, WorkspaceSe
     Err(err)
 }
 
-/// [`set_workspace_auto_reset`] 的结果：值得对用户说出来的是**有没有先复位过**。
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct WorkspaceSwitch {
-    /// 生效路径（空串＝serve 默认根）。
-    pub path: String,
-    /// 途中是否先发过一次空路径复位（实例原本绑在别的路径上）。
-    pub reset: bool,
-}
-
-/// [`set_workspace_auto_reset`] 的失败：分「原绑定没动」与「已复位、新路径没落地」。
-///
-/// 两者不能都报成「切换失败」：后者的真实根**已经变了**（现在是 serve 默认根），
-/// 界面上的目录树与标题必须跟着换，而且原绑定回不来了。
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct WorkspaceSwitchError {
-    /// 复位是否已生效（真＝实例现在停在 serve 默认根，原绑定已丢）。
-    pub reset: bool,
-    /// 失败原因（带 409 的 `kind`）。
-    pub cause: WorkspaceSetError,
-}
+// `WorkspaceSwitch` / `WorkspaceSwitchError` 的形状在共享层（文件顶部的 `pub use`）：
+// 「成功带 `reset`、失败也带 `reset`」必须两端同一份 —— Desktop 早先没有第二个字段，
+// 于是「复位已生效、新设失败」那一支被压成了一句裸文案，界面停在旧根上。
 
 /// 切换工作区根；遇 `409 WORKSPACE_ALREADY_SET` 自动走「先复位、再设」两步。
 ///
@@ -271,32 +255,25 @@ pub async fn set_workspace_auto_reset(
     client: &ServeClient,
     path: &str,
 ) -> Result<WorkspaceSwitch, WorkspaceSwitchError> {
-    match set_workspace(client, path).await {
-        Ok(switched) => Ok(WorkspaceSwitch {
-            path: switched,
-            reset: false,
-        }),
-        Err(e) if e.kind == WorkspaceSetErrorKind::AlreadySet => {
-            // 复位这一步就失败：原绑定没动（空路径在 server 侧永远放行，这里只可能是
-            // 传输/权限问题）。
-            set_workspace(client, "")
-                .await
-                .map_err(|cause| WorkspaceSwitchError {
-                    reset: false,
-                    cause,
-                })?;
-            let switched = set_workspace(client, path)
-                .await
-                .map_err(|cause| WorkspaceSwitchError { reset: true, cause })?;
-            Ok(WorkspaceSwitch {
-                path: switched,
-                reset: true,
-            })
+    // 编排的判定在共享层（`workspace_switch_step`）：只有 `AlreadySet` 才复位，
+    // 复位之后再撞也不再重试。这里只做 IO。
+    let mut reset = false;
+    loop {
+        match workspace_switch_step(reset, set_workspace(client, path).await) {
+            WorkspaceSwitchStep::Switched(sw) => return Ok(sw),
+            WorkspaceSwitchStep::Failed(e) => return Err(e),
+            WorkspaceSwitchStep::ResetThenRetry => {
+                // 复位这一步就失败：原绑定没动（空路径在 server 侧永远放行，这里只可能是
+                // 传输/权限问题）。
+                if let Err(cause) = set_workspace(client, "").await {
+                    return Err(WorkspaceSwitchError {
+                        reset: false,
+                        cause,
+                    });
+                }
+                reset = true;
+            }
         }
-        Err(cause) => Err(WorkspaceSwitchError {
-            reset: false,
-            cause,
-        }),
     }
 }
 

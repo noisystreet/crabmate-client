@@ -156,7 +156,16 @@ pub(super) fn handle_workspace(
                 };
                 push_control_slash_notice(chat, format!("工作区已切换: {}{reset_note}", sw.path));
             }
-            Err(e) => stream.set_error(format!("切换失败: {e}")),
+            // 复位已生效、新路径没落地：根**已经变了**（现在是 serve 默认根），树得跟着换 ——
+            // 与 TUI 的 `FailedAfterReset` 同一支，措辞也同一句口径。
+            Err(e) if e.reset => {
+                refresh();
+                stream.set_error(format!(
+                    "已复位为 serve 默认根，但新路径未生效: {}",
+                    e.cause.message
+                ));
+            }
+            Err(e) => stream.set_error(format!("切换失败: {}", e.cause.message)),
         }
     });
 }

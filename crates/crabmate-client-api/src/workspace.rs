@@ -178,6 +178,65 @@ pub fn classify_workspace_set_failure(status: u16, val: &Value) -> WorkspaceSetE
     }
 }
 
+/// 一次「显式切换」的结果（两端同一份形状）：`path` 是 serve 规范化后的生效路径，
+/// `reset` 说明途中先发过一次空路径复位（实例原本绑在别的路径上）。
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct WorkspaceSwitch {
+    pub path: String,
+    pub reset: bool,
+}
+
+/// 显式切换的失败。
+///
+/// `reset: true` = 复位那一步**已经生效**：实例现在停在 serve 默认根，原绑定回不来了。
+/// 调用方必须跟着换界面（目录树 / 标题 / 会话分桶），不能只报一句「切换失败」——
+/// TUI 的 `FailedAfterReset` 是这一支，Desktop 早先把它压成了裸文案。
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct WorkspaceSwitchError {
+    pub reset: bool,
+    pub cause: WorkspaceSetError,
+}
+
+/// 一次 `POST /workspace` 之后该做什么（编排的**判定**，IO 留端）。
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum WorkspaceSwitchStep {
+    /// 切换成功。
+    Switched(WorkspaceSwitch),
+    /// `409 WORKSPACE_ALREADY_SET` 且还没复位过 → 发一次**空路径**复位，再用同一路径重试。
+    ResetThenRetry,
+    /// 终态失败（「复位后再设仍失败」也走这里，那时 `reset` 为真）。
+    Failed(WorkspaceSwitchError),
+}
+
+/// 显式切换的下一步：把「上一次 `POST /workspace` 的结果」喂进来。
+///
+/// 一实例一工作区的换根只有一条合法路径 —— **空路径复位 → 再设**（server 对空路径永远
+/// 放行），而且**只有** [`WorkspaceSetErrorKind::AlreadySet`] 才走（其它失败重试也不会
+/// 成功，不重复打请求）。两步不是原子的：复位与新设之间实例根是 serve 默认根，同实例别的
+/// client 看得见 —— 所以结果带 `reset`，由界面把这件事说出来。
+///
+/// `already_reset` 是「这次调用之前是否已经发过复位」。复位请求本身失败时不进本函数：
+/// 调用方直接报 [`WorkspaceSwitchError`] 且 `reset: false`（原绑定没动）。
+#[must_use]
+pub fn workspace_switch_step(
+    already_reset: bool,
+    outcome: Result<String, WorkspaceSetError>,
+) -> WorkspaceSwitchStep {
+    match outcome {
+        Ok(path) => WorkspaceSwitchStep::Switched(WorkspaceSwitch {
+            path,
+            reset: already_reset,
+        }),
+        Err(cause) if !already_reset && cause.kind == WorkspaceSetErrorKind::AlreadySet => {
+            WorkspaceSwitchStep::ResetThenRetry
+        }
+        Err(cause) => WorkspaceSwitchStep::Failed(WorkspaceSwitchError {
+            reset: already_reset,
+            cause,
+        }),
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -309,6 +368,77 @@ mod tests {
         assert_eq!(e.message, "no such");
         let e = parse_workspace_project_open_body(&json!({"ok": false})).unwrap_err();
         assert_eq!(e.kind, WorkspaceSetErrorKind::RejectedWithoutDetail);
+    }
+
+    // —— 显式切换的编排（409 复位 → 再设）——
+
+    fn already_set() -> WorkspaceSetError {
+        classify_workspace_set_failure(
+            409,
+            &json!({"ok": false, "code": WORKSPACE_ALREADY_SET, "error": "该实例已绑定工作区 /a"}),
+        )
+    }
+
+    fn other_failure() -> WorkspaceSetError {
+        classify_workspace_set_failure(403, &json!({"ok": false, "error": "路径越界"}))
+    }
+
+    #[test]
+    fn first_try_ok_is_not_a_reset() {
+        let step = workspace_switch_step(false, Ok("/p/a".into()));
+        assert_eq!(
+            step,
+            WorkspaceSwitchStep::Switched(WorkspaceSwitch {
+                path: "/p/a".into(),
+                reset: false
+            })
+        );
+    }
+
+    /// 撞 409 只问一次复位：`already_reset` 为真之后再撞也不重试（不循环打请求）。
+    #[test]
+    fn already_set_asks_for_a_reset_once() {
+        assert_eq!(
+            workspace_switch_step(false, Err(already_set())),
+            WorkspaceSwitchStep::ResetThenRetry
+        );
+        assert!(matches!(
+            workspace_switch_step(true, Err(already_set())),
+            WorkspaceSwitchStep::Failed(e) if e.reset
+        ));
+    }
+
+    #[test]
+    fn ok_after_reset_reports_the_reset() {
+        let step = workspace_switch_step(true, Ok("/p/b".into()));
+        assert_eq!(
+            step,
+            WorkspaceSwitchStep::Switched(WorkspaceSwitch {
+                path: "/p/b".into(),
+                reset: true
+            })
+        );
+    }
+
+    /// 复位已生效而新设失败：`reset` 必须为真 —— 根**已经变了**，界面得跟着换。
+    #[test]
+    fn failure_after_reset_keeps_the_reset_flag() {
+        match workspace_switch_step(true, Err(other_failure())) {
+            WorkspaceSwitchStep::Failed(e) => {
+                assert!(e.reset, "复位那一步已生效");
+                assert_eq!(e.cause.kind, WorkspaceSetErrorKind::Failed);
+                assert_eq!(e.cause.message, "路径越界");
+            }
+            other => panic!("应判成失败：{other:?}"),
+        }
+    }
+
+    #[test]
+    fn non_conflict_failure_never_resets() {
+        match workspace_switch_step(false, Err(other_failure())) {
+            WorkspaceSwitchStep::Failed(e) => assert!(!e.reset, "原绑定没动"),
+            other => panic!("应判成失败：{other:?}"),
+        }
     }
 
     // —— 契约对齐钉（0.5.2 `cm_api_contract::workspace`）——
