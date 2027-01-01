@@ -1115,7 +1115,7 @@ pub fn tool_display_line(input: &ToolDisplayInput<'_>) -> Option<String>;
 `GET /conversation/messages` 的 `layout` 是**会话级**元数据（不随 `limit` / `before_index`
 切片），服务端对 v2 会话稳定写 `layout_schema_version = 2` 并逐段给出
 `segment_kind` / `before_tool_call_id` / `turn_id`。`crates/crabmate-client-api/src/layout_projection.rs`
-把它当**校验器 + 行键来源**用，规则如下（纯函数、无 IO，Web 已接，TUI 可复用）：
+把它当**校验器 + 行键来源**用，规则如下（纯函数、无 IO；Web 已接，**TUI 判为不需要**，理由见本节末）：
 
 1. 只有 `layout_schema_version >= 2` 才参与；`None` / 老版本直接回落 legacy。
 2. 本地行按 user 行切回合，服务端段按相邻同 `turn_id` 分组；页首那个 user 行不在本页的
@@ -1139,6 +1139,11 @@ pub fn tool_display_line(input: &ToolDisplayInput<'_>) -> Option<String>;
 合并侧（`frontend/src/app/chat/hydrate/session.rs`）：先丢「已被结果卡代表的调用短卡」再映射
 （否则段数与本地工具行数必然对不上），映射成功**且真的落了 v2 键**才 stamp v2，此后同一会话
 只追加服务端新回合（按「本页覆盖的 local user 数」对齐，翻过更早页后仍能追加）。
+
+**TUI 不接入（#900 盘点结论）**：TUI 的历史回放是扁平的 `Vec<LogLine>` **行下标模型**
+（`tui_mode/history.rs` 里没有行键概念，`layout_schema_version` / `segment_kind` 在 TUI 零引用）。
+本模块做的是「按段对齐后**改写已持久化行的 id**」，而 TUI 既没有 `StoredMessage` 数组、也不按 id
+做 diff ⇒ 没有可改写的键，复用不成立。若将来 TUI 引入稳定行键，再回头评估（#900 记为「不单独开 issue」）。
 
 ### 11.1 更早一页（`before_index`）为什么只做页内编号
 
