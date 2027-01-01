@@ -150,7 +150,7 @@ impl LaneApp<'_> {
     /// 把一条事件应用到**停泊**的会话上：换进 → 既有分派 → 换回。
     ///
     /// 返回 `false` = 那条会话不在槽里（已被丢弃 / 从未停泊）、或它的事件是**上一轮**的
-    /// （代际不等）—— 都直接丢弃，静默写进当前会话才是更坏的结果。
+    /// （代际不等，且不是 `TurnDone`）—— 都直接丢弃，静默写进当前会话才是更坏的结果。
     pub(super) fn apply_to_parked(
         &mut self,
         key: &Option<String>,
@@ -162,7 +162,11 @@ impl LaneApp<'_> {
         };
         // 代际不等 = **上一轮**的迟到事件（这条会话被让位后又开了新一轮）：写进去就是把
         // 上一轮的尾巴接在新一轮的正文后面。丢弃，与当前视图那条路同一个判据（#898）。
-        if slot.st.attach_generation != attach_generation {
+        //
+        // 例外是 `TurnDone`：那一轮的**记账**还得做（#907），所以借位进去只跑记账那条路
+        // （`settle_discarded_turn_done`），状态一格不碰 —— 槽里那一轮还在跑。
+        let stale = slot.st.attach_generation != attach_generation;
+        if stale && !matches!(ev, UiEvent::TurnDone { .. }) {
             self.parked.insert(key.clone(), slot);
             return false;
         }
@@ -179,7 +183,18 @@ impl LaneApp<'_> {
         // 借位期间不许「回合结束顺手把排队消息发出去」：那会在用户看不见的会话里开一轮新
         // 回合，抢占串行 worker（见 `drafts::flush_queued_after_turn` 的守卫）。
         let outer = std::mem::replace(&mut self.in_borrow, true);
-        self.on_msg(ev);
+        match ev {
+            // 上一轮的 `TurnDone`：#907 的「只记账」那条路（借位态下 `flush_queued_after_turn`
+            // 本来就不发排队消息，所以这里也不会在用户看不见的会话里开新回合）。
+            UiEvent::TurnDone {
+                outcome,
+                error,
+                interrupted,
+            } if stale => {
+                self.settle_discarded_turn_done(attach_generation, outcome, error, interrupted);
+            }
+            ev => self.on_msg(ev),
+        }
         self.in_borrow = outer;
         let updated = self.take_current_session();
         // 首轮可能刚刚绑定 `conversation_id`：用**当前** id 作键，下一个增量仍找得到它。

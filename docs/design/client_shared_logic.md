@@ -545,10 +545,22 @@ TUI 目前只消费 `coarse_busy`（TUI 的状态行不分「模型在生成」/
 
 **唯一的语义变化 = 代际丢弃**（本 issue 的目的）：上一轮的迟到事件不再落进新一轮的 transcript，
 也不再收掉新一轮的「在跑」（旧实现里那条 `TurnDone` 会把 `running` / `cancel_sent` 一起清掉）。
-**代价（follow-up）**：被顶掉那一轮的 `on_turn_done` 记账 —— `record_turn_outcome` 的 resume 点、
-`fold_after_turn`、排队消息 `flush_queued_after_turn`、澄清问卷 `open_clarify_after_turn` —— 不再跑
-（旧行为是「照跑，但把新一轮的状态清掉」）。更正确的形态是给「被丢弃的 `TurnDone`」一条**只记账、
-不碰状态**的路径，另开 issue 决定（**#907**）。
+当时代价是「被顶掉那一轮不记账」（`record_turn_outcome` 的 resume 点 / `fold_after_turn` / 排队消息 /
+澄清问卷都不再跑），**#907 已把它补上**：
+
+| 项 | 结论（#907，`tui_mode/turn_done.rs`） |
+|----|------|
+| 两半拆开 | `on_turn_done` = `release_turn_state`（状态：`running()` / `cancel_sent` / `cancel` 槽 / `turn_started` / 面板锁 / `quit_pending` 退出闸）+ `settle_turn`（记账）+ `wrap_up_after_turn`（折叠 → 排队 → 问卷） |
+| 底稿 | `dispatch_turn` 覆盖 `sent_turn` / `cancel_sent` / 用量诊断**之前**收下 `SupersededTurn`（代际 + 断点原文 + 取消标志 + 诊断状态）存进 `UiState`（随会话走，停泊槽也带） |
+| 认领 | 迟到的 `TurnDone` 按代际认领底稿（当前视图那条路与停泊槽那条路各一处）；**认不上就仍然丢弃** —— 没有可记的事实，硬写只会把别人的账记到这一轮头上 |
+| 只记账 | 会话 id 与标题回填 / 用量水合 / 断点（用那一轮的原文）/ 用量诊断（用那一轮的序号）/ 会话刷新意图；出错行写明「（上一轮，已被顶掉）」 |
+| 不碰状态 | `running()` 不落、`cancel_sent` 不清、取消槽不撤、面板不解锁、退出闸不落地 |
+| 收口三件 | 折叠 / 排队消息 / 澄清问卷**只在当前没在跑时**做 —— 在跑时折叠会把这一轮的过程行按上一轮的结局贴标签、排队消息会抢跑；那些行在同一个 transcript 里，等这一轮自己的 `TurnDone` 收口时不丢 |
+
+**仍按既有行为丢弃的一种**（不是代际问题，早于 #898 就如此）：会话被让位（`abandon_parked_turns`
+已经 `release_turn()`）后**回到该会话、视图已空闲**，此时那一轮的 `TurnDone` 代际相符但
+`running()` 为假 → 落不到直派那条路。它没有底稿（没人 dispatch 过新一轮），要补得让「让位」也留
+底稿，属后续议题。
 
 ### 4.20 块级 Markdown 切分（#600 已落地；结论：**不共享**）
 

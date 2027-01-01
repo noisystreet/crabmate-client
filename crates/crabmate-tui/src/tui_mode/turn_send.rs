@@ -102,6 +102,12 @@ impl LaneApp<'_> {
         // 与 `view_offset = 0` 配套：视口状态有两份，只清一份会让「在顶」残留到下一帧。
         self.st.body_at_top = false;
         self.st.release_search_anchor();
+        // 上一轮若还没收到 `TurnDone`（正被这一轮顶掉）：先把它那三格的底稿收下来 ——
+        // 下面几行都会覆盖掉（断点原文 / 取消标志 / 用量诊断），迟到的 `TurnDone` 只记账时
+        // 要用（#907）。代际读的是**覆盖前**那个，也就是上一轮自己的代际。
+        if let Some(echo) = self.sent_turn.take() {
+            self.st.stash_superseded_turn(echo, self.st.cancel_sent);
+        }
         // 断点要能把这一轮原样重发出去（`/resume`）。
         self.sent_turn = Some(TurnEcho {
             message: opts.message.clone(),

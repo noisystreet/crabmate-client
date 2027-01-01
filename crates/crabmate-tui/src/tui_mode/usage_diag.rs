@@ -13,7 +13,9 @@
 use serde_json::{Map, Value};
 
 /// 一轮回合的用量诊断状态；由事件循环单线程触碰。
-#[derive(Debug, Default)]
+///
+/// `Clone`：被顶掉那一轮的诊断状态要在 `dispatch_turn` 覆盖前留一份底稿（#907）。
+#[derive(Debug, Default, Clone)]
 pub struct TurnUsageDiag {
     seq: u64,
     measured: bool,

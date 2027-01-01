@@ -173,9 +173,26 @@ impl LaneApp<'_> {
             TurnSession::Of {
                 session: id,
                 attach_generation,
-            } => {
-                self.apply_to_parked(&id, attach_generation, ev);
-            }
+            } => match ev {
+                // 上一轮的 `TurnDone` 迟到（`id` 是当前会话、**代际不符**）：只记账（#907）。
+                // 状态那一半一格都不能碰 —— 这一轮还在跑，松手就是「突然空闲」。
+                //
+                // 代际**相符**的不走这里：那是这一轮自己（当前没在跑 ⇒ 会话被让位后又回到它，
+                // 属 §4.19 记的「仍按既有行为丢弃」）。`None` 键（未绑定会话）自带歧义，靠
+                // 「同一时刻只有一条未绑定会话」的单槽不变量排除，与直派那条路同一个前提。
+                UiEvent::TurnDone {
+                    outcome,
+                    error,
+                    interrupted,
+                } if id == self.st.conversation_id
+                    && attach_generation != self.st.attach_generation =>
+                {
+                    self.settle_discarded_turn_done(attach_generation, outcome, error, interrupted);
+                }
+                ev => {
+                    self.apply_to_parked(&id, attach_generation, ev);
+                }
+            },
         }
     }
 }
