@@ -546,7 +546,7 @@ TUI 目前只消费 `coarse_busy`（TUI 的状态行不分「模型在生成」/
 **代价（follow-up）**：被顶掉那一轮的 `on_turn_done` 记账 —— `record_turn_outcome` 的 resume 点、
 `fold_after_turn`、排队消息 `flush_queued_after_turn`、澄清问卷 `open_clarify_after_turn` —— 不再跑
 （旧行为是「照跑，但把新一轮的状态清掉」）。更正确的形态是给「被丢弃的 `TurnDone`」一条**只记账、
-不碰状态**的路径，另开 issue 决定。
+不碰状态**的路径，另开 issue 决定（**#907**）。
 
 ### 4.20 块级 Markdown 切分（#600 已落地；结论：**不共享**）
 
