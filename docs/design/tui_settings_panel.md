@@ -194,6 +194,10 @@ Desktop 设置共 8 个分区（`settings_page`）。逐区对齐结论见下表
 | 无 override，serve user-data 有值 | user-data 值 |
 | 都无 | `(跟随 server)`——附 `/status?view=shell` 取到的默认值（可读） |
 
+顺序判定不在 TUI 本地：`crabmate_client_api::setting_layer::resolve_layer`（#896 下沉，见
+[client_shared_logic.md](./client_shared_logic.md) §4.32）—— 本表只是它的显示层投影，
+要改「谁赢」只改共享层一处。
+
 保存后：override 清空（值已落到 user-data 层），行回到「user-data 值」显示；仅**本地行为**类字段留在进程内（当前面板没有这类字段——本地行为分区未落地）。
 
 ---

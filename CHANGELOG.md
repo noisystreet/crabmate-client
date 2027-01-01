@@ -11,6 +11,8 @@ On release: move `[Unreleased]` entries into a new version section and tag (e.g.
 
 ## [Unreleased]
 
+- **Setting layers resolve from one shared ordering (override > stored > status).** (#896)
+
 - **Dependencies: ammonia 4.2.9 clears RUSTSEC-2026-0756 (a deep CSS-style panic).**
 
 - **TUI reads `/status?view=shell` via the contract type and one shared projection.** (#895)

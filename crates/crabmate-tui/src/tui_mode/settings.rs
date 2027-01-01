@@ -342,55 +342,31 @@ pub fn is_valid_context_tokens(v: &str) -> bool {
 }
 
 /// 单字段生效值的来源层（面板行显示用）。
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Layer {
-    /// 本进程 override（SessionPrefs；随行带 `*`）。
-    Override,
-    /// serve user-data 已存值（跨端共享）。
-    Stored,
-    /// `/status?view=shell` serve 默认（override 与 user-data 都没有时只读提示）。
-    Default,
-    /// 三层都没有 → 跟随 server。
-    Follow,
-}
+///
+/// 定义在共享层：`crabmate_client_api::Layer` —— 与 Desktop 状态栏取数用同一套
+/// 「override ＞ user-data ＞ serve 默认 ＞ 跟随」。
+pub use crabmate_client_api::Layer;
 
 /// 单字段三层合成的显示结果。
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct EffectiveView {
-    pub layer: Layer,
-    /// 显示值（`Follow` 层为 `None`）。
-    pub value: Option<String>,
-}
+///
+/// 名字沿用 `EffectiveView`（既有调用点不动），形状是共享层的 `Effective<String>`。
+pub type EffectiveView = crabmate_client_api::Effective<String>;
 
 /// 三层合成（override ＞ user-data ＞ serve 默认）；空白一律视为未设置。
+///
+/// 顺序判定在共享层（`resolve_layer`），这里只做本端的归一化：`normalize_str` 把空白折成
+/// `None`（各字段「什么算有值」不同，共享层不吃这一步）。
 #[must_use]
 pub fn effective_value(
     local: Option<&str>,
     stored: Option<&str>,
     remote: Option<&str>,
 ) -> EffectiveView {
-    if let Some(v) = local.and_then(normalize_str) {
-        return EffectiveView {
-            layer: Layer::Override,
-            value: Some(v),
-        };
-    }
-    if let Some(v) = stored.and_then(normalize_str) {
-        return EffectiveView {
-            layer: Layer::Stored,
-            value: Some(v),
-        };
-    }
-    match remote.and_then(normalize_str) {
-        Some(v) => EffectiveView {
-            layer: Layer::Default,
-            value: Some(v),
-        },
-        None => EffectiveView {
-            layer: Layer::Follow,
-            value: None,
-        },
-    }
+    crabmate_client_api::resolve_layer(
+        local.and_then(normalize_str),
+        stored.and_then(normalize_str),
+        remote.and_then(normalize_str),
+    )
 }
 
 /// 随轮发送用的两层合成（override ＞ user-data）；空白不发送（回落 serve 默认）。

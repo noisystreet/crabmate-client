@@ -12,6 +12,7 @@
 > **权限意图的写入守卫 `permission_intent`（#894）已落地**（见 §4.29）：TUI 那份手写的 `status_values` 删掉，`perm` 段显示文本由 `permission::perm_display_with` 一次合成  
 > **主题 slug 名字表 `theme_slug`（#897）已落地**（见 §4.30）：Web 的 `THEME_SLUGS` / `THEME_CSS_SLUGS` 改 re-export，TUI 加「共享表全覆盖」守卫  
 > **`/status?view=shell` 的客户端投影 `status_shell`（#895）已落地**（见 §4.31）：TUI 两处手写 JSON key 删掉 —— 一处吃共享投影，一处直接吃契约 `StatusShellView`  
+> **设置的层次取值 `setting_layer`（#896）已落地**（见 §4.32）：`Layer` / `Effective<T>` / `resolve_layer` 下沉；TUI 的 `effective_value` 与 Desktop 状态栏两个 `status_bar_effective_*` 用同一个「谁赢」  
 > **范围**：`frontend`（WASM）、`crabmate-connect`（Desktop/Android 壳）、`crabmate-tui`（远程终端）之间的重复逻辑（原 `crabmate-tui-core` 已并入 `crabmate-tui` `src/serve/`，见 §2 注记）  
 > **关联**：[remote_cli_tui.md](./remote_cli_tui.md)、[tauri_gui_mvp_design.md](./tauri_gui_mvp_design.md)、[contract_pin.md](./contract_pin.md)、产品面对照 [client_capability_matrix.md](./client_capability_matrix.md)；Server [`client_shell_split.md`](https://github.com/noisystreet/CrabMate/blob/main/docs/design/client_shell_split.md)
 
@@ -903,6 +904,34 @@ dump，且更贴近「没有」；整个解析失败时该命令报错而不是�
 **留端**：那行 dump 的排版与措辞；`/permission` 与 `/workspace/git` 的另两次 worker 拉取
 （`/status` 本来就不带这两块）。**不为它改契约**：`?view=shell` 仍是「壳层所需字段的稳定子集」。
 
+### 4.32 设置的层次取值（`setting_layer`，#896 已落地）
+
+「这一项此刻用的是哪一层的值」原先两端各写各的：TUI 是 `tui_mode/settings.rs` 的 `Layer` /
+`EffectiveView` / `effective_value`（override ＞ user-data ＞ `/status` 默认 ＞ 跟随，面板每行
+显示来源层）；Desktop 是 `app_prefs.rs` 的 `status_bar_effective_model` /
+`status_bar_effective_llm_context_tokens`（只有两层，各自手写「空白算未设置」）。
+
+共享实现（`crabmate_client_api::setting_layer`）：
+
+| 项 | 规则 |
+|----|------|
+| `Layer` | `Override` / `Stored` / `Default` / `Follow` 四层，含义两端同一份 |
+| `Effective<T>` | `{ layer, value }`；`Follow` 恒 `value: None`，其余三层恒有值 |
+| `resolve_layer(o, s, d)` | 只做**顺序判定**：取第一个 `Some`，全空即 `Follow` |
+
+**归一化留端**（本模块不 trim / 不判空 / 不解析数字）：各字段「什么算有值」不同 ——
+Desktop 的 `model` 只 trim、`llm_context_tokens` 只认正数（`0` / 非数字与空串一样让位），TUI
+一律 `normalize_str`（空白 → `None`）。所以 `resolve_layer` 只吃**已经归一过**的 `Option<T>`。
+
+**接入**：TUI 的 `Layer` 改 `pub use`、`EffectiveView` 变 `Effective<String>` 的别名
+（`effective_value` 只留 `normalize_str`）；Desktop 两个 `status_bar_effective_*` 改走
+`resolve_layer(None, stored, …)`（Desktop 没有本进程 override，第一层恒 `None`），并补 2 条
+用例钉住各自的「什么算存了」。
+
+**不为它动的**：归一化规则、状态栏的占位符（`-` / `0`）、TUI 面板每行的显示文案；Desktop
+的 role / session_mode / thinking 是**两态 UI 选择**（「default」哨兵项）而非三层取值，
+不走 `resolve_layer`。
+
 ## 5. 明确不共享
 
 | 类别 | 原因 | 代表 |
@@ -954,6 +983,7 @@ dump，且更贴近「没有」；整个解析失败时该命令报错而不是�
 | **#894** ✅ | `permission_intent`：写入守卫（`plan_level_write`）、落盘体（`permission_level_patch`）与「算不算确认」（`confirms_intent`）下沉；TUI 删 `status_values` / `perm_value`，`StatusInfo` 三个权限字段并成一个合成文本（见 §4.29） | 共享层 4 条新用例 + TUI 侧 2 条 `bound` 接线用例；client-api 520 / tui 1618 / frontend 1088 全绿；`check.sh` ok |
 | **#897** ✅ | `theme_slug`：主题 slug 名字表（`THEME_CSS_SLUGS` / `THEME_SLUGS` / `THEME_SYSTEM` / `DEFAULT_THEME_SLUG` / `normalize_theme_slug`）下沉；Web 改 re-export，TUI 加「共享表全覆盖」守卫（见 §4.30） | 共享层 4 条新用例 + TUI 1 条覆盖守卫；client-api 524 / tui 1619 / frontend 1088 全绿 |
 | **#895** ✅ | `status_shell`：`/status?view=shell` 的客户端投影（`StatusShellProjection` + `project_status_shell`）下沉，键名用**契约实例**钉住；TUI `serve_defaults::from_status` 吃投影、`/status` 命令改吃契约 `StatusShellView`（见 §4.31） | 共享层 4 条新用例（含契约实例那条）；client-api 528 / tui 1619 / frontend 1088 全绿 |
+| **#896** ✅ | `setting_layer`：`Layer` / `Effective<T>` / `resolve_layer` 下沉（override ＞ user-data ＞ `/status` 默认 ＞ 跟随，归一化留端）；TUI `effective_value` 改委托、Desktop 两个 `status_bar_effective_*` 改走同一判定并补 2 条用例（见 §4.32） | 共享层 3 条新用例；client-api 531 / tui 1620 / frontend 1090 全绿 |
 
 **建议开工顺序**：S0 → S1–S4 → S5a / S5 health → S5 slash / paths / messages（均已完成）→ **S6a → S6b → S6c → S6d**（均已完成；S6e 亦已落地，见 §4.22）→ **S7a**（已完成）→ **S8 / S9 / S10**（均已完成）→ **S7b**（已完成，见 §4.22）→ **S15**（`turn_lifecycle` 归约，已完成，见 §4.19）。
 
