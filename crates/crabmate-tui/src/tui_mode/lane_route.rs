@@ -28,16 +28,35 @@ use super::state::LineKind;
 use super::worker::{LaneId, UiEvent};
 use super::{LaneApp, TuiApp};
 
-/// 一条出站事件**归谁**：非回合事件，还是某一轮回合（带它归属的会话）。
+/// 一条出站事件**归谁**：非回合事件，还是某一轮回合（带它归属的会话与回合代际）。
 ///
 /// 与 Desktop 的 `Idle` / `Bound { session_id }` 两态同构 —— 那边也是靠两个变体而不是
 /// 「`Option<session_id>`」来避免同一个歧义。
+///
+/// `attach_generation` 回答的是同一个问题的另一半：「**哪一轮**」。会话归属只能区分
+/// 「写哪个 transcript」，区分不了「同一会话的前一轮与后一轮」—— 旧的 `TurnDone` 会把新
+/// 一轮的 `running` / `cancel_sent` 清掉（#898）。代际由 `UiState::begin_turn` 抬、经
+/// `TurnRequest` 交给 worker、再随事件回来，与 UI 侧不等的直接丢弃（不靠时间戳）。
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(super) enum TurnSession {
     /// 非回合事件（会话刷新 / 工作区 / 历史分页 / ctl…）：写当前会话，不需要归属。
     Global,
-    /// 某一轮回合；`None` = 发出时还没绑定会话（`/conv new` 之后的首轮）。
-    Of(Option<String>),
+    /// 某一轮回合；`session: None` = 发出时还没绑定会话（`/conv new` 之后的首轮）。
+    Of {
+        session: Option<String>,
+        /// 发出这条事件的回合代际（`TurnRequest.attach_generation`）。
+        attach_generation: u64,
+    },
+}
+
+impl TurnSession {
+    /// 由 `UiEvent::Turn` 的三个字段直接构造（`mod.rs` 那条漏拆路径只留一行调用）。
+    pub(super) fn of(session: Option<String>, attach_generation: u64) -> Self {
+        Self::Of {
+            session,
+            attach_generation,
+        }
+    }
 }
 
 /// 带来源 lane 的事件发送端：**lane 自己的出站事件一律经它发**。
@@ -68,15 +87,18 @@ impl LaneTx {
         }
     }
 
-    /// 派生一个「贴了回合归属」的发送端：之后经它发出的事件都带 `session`。
+    /// 派生一个「贴了回合归属」的发送端：之后经它发出的事件都带 `session` 与本轮代际。
     ///
     /// 回合代码（`run_turn_job` / `UiSink` / 审批 gate）因此不必逐条记得写归属 ——
     /// 与 `LaneTx` 存在的理由相同：漏一处就是静默串台，而静默串台比崩溃难查得多。
-    pub(super) fn with_session(&self, session: Option<String>) -> Self {
+    pub(super) fn with_turn(&self, session: Option<String>, attach_generation: u64) -> Self {
         Self {
             lane: self.lane,
             tx: self.tx.clone(),
-            session: TurnSession::Of(session),
+            session: TurnSession::Of {
+                session,
+                attach_generation,
+            },
         }
     }
 
@@ -84,8 +106,12 @@ impl LaneTx {
     pub(super) fn send(&self, ev: UiEvent) -> Result<(), TermError> {
         let ev = match &self.session {
             // 已经包过的不再套第二层（`Turn` 只由这里产生，重复包装只会让解包漏一层）。
-            TurnSession::Of(session) if !matches!(&ev, UiEvent::Turn { .. }) => UiEvent::Turn {
+            TurnSession::Of {
+                session,
+                attach_generation,
+            } if !matches!(&ev, UiEvent::Turn { .. }) => UiEvent::Turn {
                 session: session.clone(),
+                attach_generation: *attach_generation,
                 ev: Box::new(ev),
             },
             _ => ev,
@@ -99,31 +125,56 @@ impl LaneTx {
 /// 拆掉 [`UiEvent::Turn`] 的包装：`(归属, 内层事件)`；非回合事件得到 [`TurnSession::Global`]。
 pub(super) fn split_turn(ev: UiEvent) -> (TurnSession, UiEvent) {
     match ev {
-        UiEvent::Turn { session, ev } => (TurnSession::Of(session), *ev),
+        UiEvent::Turn {
+            session,
+            attach_generation,
+            ev,
+        } => (
+            TurnSession::Of {
+                session,
+                attach_generation,
+            },
+            *ev,
+        ),
         other => (TurnSession::Global, other),
     }
 }
 
 impl LaneApp<'_> {
-    /// 回合类事件入口：`session` 是它**归属的会话**。
+    /// 回合类事件入口：`session` 是它**归属的会话**（外加回合代际）。
     ///
-    /// - 归属等于当前会话（或非回合事件）→ 走既有分派；
+    /// - 归属等于当前会话、且代际相同（或非回合事件）→ 走既有分派；
     /// - 归属是**已停泊**的会话（用户切走的那条）→ 借位应用到它自己那份状态上，
     ///   于是后台回合的正文完整累积，切回来即见；
-    /// - 其余（那条会话已不在内存里）→ 丢弃。写进当前会话就是串台，而串台比丢一条
-    ///   增量难查得多（`mod.rs` 的 `FromLane` 分支写的是同一句）。
+    /// - 其余（那条会话已不在内存里 / 代际是上一轮）→ 丢弃。写进当前会话就是串台，
+    ///   而串台比丢一条增量难查得多（`mod.rs` 的 `FromLane` 分支写的是同一句）。
     pub(super) fn on_turn_event(&mut self, session: TurnSession, ev: UiEvent) {
         match session {
             TurnSession::Global => self.on_msg(ev),
-            // 「归属相同」还要**这一条视图正在跑**才算数。只比 `conversation_id` 会把
-            // 「A 的首轮」（未绑定，`None`）和「`/conv new` 出来的空会话」（同样 `None`）
-            // 当成同一条：A 的增量就会写进那个空会话的首屏。同一条 lane 串行只跑一轮，
-            // 所以「当前视图没在跑」时到达的回合事件一定是停泊会话的。
-            TurnSession::Of(id) if id == self.st.conversation_id && self.st.running => {
+            // 「归属相同」还要**这一条视图正在跑**、且**回合代际也相同**才算数。只比
+            // `conversation_id` 会把「A 的首轮」（未绑定，`None`）和「`/conv new` 出来的
+            // 空会话」（同样 `None`）当成同一条。同一条 lane 串行只跑一轮，所以「当前视图
+            // 没在跑」时到达的回合事件一定是停泊会话的。
+            //
+            // 代际不等 = 上一轮的迟到事件（该会话被让位后又开了新一轮）：**丢弃**，
+            // 不写进新一轮的 transcript，也不让它收掉新一轮的「在跑」。
+            TurnSession::Of {
+                session: id,
+                attach_generation,
+            } if id == self.st.conversation_id
+                && self.st.running()
+                && attach_generation == self.st.attach_generation =>
+            {
                 self.on_msg(ev);
             }
-            TurnSession::Of(id) => {
-                self.apply_to_parked(&id, ev);
+            // 其余都归停泊槽那条路：归属是别的会话 → 写它自己的槽（代际不等则丢）；
+            // 归属是当前会话、但上一轮的（代际不符，或当前视图没在跑）→ 当前会话不在
+            // `parked` 里，`apply_to_parked` 查不到槽就丢弃。
+            TurnSession::Of {
+                session: id,
+                attach_generation,
+            } => {
+                self.apply_to_parked(&id, attach_generation, ev);
             }
         }
     }
@@ -148,7 +199,9 @@ impl TuiApp<'_> {
         self.mark_background_unread(id, &ev);
         // 停泊**会话**弹审批同理：浮层画在它自己的 `st` 上，屏幕上完全不可见。
         if matches!(&ev, UiEvent::Approval { .. })
-            && let TurnSession::Of(parked) = &session
+            && let TurnSession::Of {
+                session: parked, ..
+            } = &session
         {
             self.announce_parked_approval(id, parked);
         }

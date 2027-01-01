@@ -13,6 +13,7 @@
 > **主题 slug 名字表 `theme_slug`（#897）已落地**（见 §4.30）：Web 的 `THEME_SLUGS` / `THEME_CSS_SLUGS` 改 re-export，TUI 加「共享表全覆盖」守卫  
 > **`/status?view=shell` 的客户端投影 `status_shell`（#895）已落地**（见 §4.31）：TUI 两处手写 JSON key 删掉 —— 一处吃共享投影，一处直接吃契约 `StatusShellView`  
 > **设置的层次取值 `setting_layer`（#896）已落地**（见 §4.32）：`Layer` / `Effective<T>` / `resolve_layer` 下沉；TUI 的 `effective_value` 与 Desktop 状态栏两个 `status_bar_effective_*` 用同一个「谁赢」  
+> **TUI 接入 `turn_lifecycle`（#898）已落地**（见 §4.19）：`UiState::turn` 取代布尔 `st.running`，代际随 `TurnRequest` → `UiEvent::Turn` 回传、旧代际事件丢弃  
 > **范围**：`frontend`（WASM）、`crabmate-connect`（Desktop/Android 壳）、`crabmate-tui`（远程终端）之间的重复逻辑（原 `crabmate-tui-core` 已并入 `crabmate-tui` `src/serve/`，见 §2 注记）  
 > **关联**：[remote_cli_tui.md](./remote_cli_tui.md)、[tauri_gui_mvp_design.md](./tauri_gui_mvp_design.md)、[contract_pin.md](./contract_pin.md)、产品面对照 [client_capability_matrix.md](./client_capability_matrix.md)；Server [`client_shell_split.md`](https://github.com/noisystreet/CrabMate/blob/main/docs/design/client_shell_split.md)
 
@@ -501,7 +502,7 @@ override，随**下一条**消息进 `permission_level`，`off` 清除；**不�
 | 端 | 路径 |
 |----|------|
 | frontend | `frontend/src/app/chat/turn_lifecycle/mod.rs` 退化成 13 行 `pub(crate) use`；原 `reducer.rs`（279 行）与 `tests.rs`（226 行）删除 |
-| tui | **未接入**：只有布尔 `st.running`（`tui_mode/turn_send.rs` 置位 / 清位），没有 `TurnLifecycleState`。要接得先有中间层 S2 的状态机，本步只留接入点 |
+| tui | **已接入（#898）**：`UiState::turn`（`TurnLifecycleState`）+ `attach_generation`，见 `tui_mode/turn_state.rs`；`running()` 直接问 `turn_lifecycle_coarse_busy`（旧的 `st.running: bool` 删除） |
 
 共享实现（`crabmate_client_api::turn_lifecycle`）：
 
@@ -524,6 +525,28 @@ override，随**下一条**消息进 `permission_level`，`off` 清除；**不�
 **代价对照**：改造前 Web 有状态机、TUI 只有布尔旗标，跨端一致性靠人读代码；改造后至少「同一端内多个消费点」由编译器保证同源（改一处就全部改到）。跨端一致性仍取决于 TUI 是否真接入 —— 这也是本步把自己限制在「只搬不改」的原因，语义调整留给中间层 S2。
 
 **回归**：8 个测试随迁（client-api 289 → 297），前端 `wasm32` clippy 干净；`app/mod.rs` 的模块别名未动，`crate::app::turn_lifecycle::…` 与 `crate::app::chat::turn_lifecycle::…` 两条既有路径都继续成立，8 处消费点零改动。
+
+**TUI 接入（#898，`tui_mode/turn_state.rs`）**：
+
+| 项 | 形状 |
+|----|------|
+| 状态 | `UiState::turn`（`TurnLifecycleState`）；`running()` = `turn_lifecycle_coarse_busy(turn)`，原 `st.running: bool` 删掉（读点 41 处 / 21 个文件改调方法；写点改 `begin_turn()` / `release_turn()`，多数在测试夹具） |
+| 开回合 / 收尾 | `begin_turn()`（代际 +1 + `AttachPrepared`，`dispatch_turn` 唯一调用） / `release_turn()`（`ShellReleased`：`TurnDone`、停泊槽被让位、worker 已退出） |
+| 流内事件 | 只喂三种：正文 / 思维链增量 → `ModelTextDelta`，`ToolStart` → `ToolCallDeclared`，`ToolEnd` → `ToolResult` |
+| 代际 | `attach_generation` 随 `TurnRequest` 给 worker、再贴回 `UiEvent::Turn`；`on_turn_event` / `apply_to_parked` 按它丢弃上一轮的迟到事件 |
+
+**只搬不改的两条边界**：① **不**喂 `StreamDone` / `StreamError` / `StreamUserAbort` /
+`UserAbortRequested` —— TUI 的终局只有 `TurnDone` 一处，多喂一个会把 `running()` 提前拉低
+（`cancel_sent` 仍是独立的一格：「已请求取消但还没收尾」共享层没有对应格）；② 四个谓词里
+TUI 目前只消费 `coarse_busy`（TUI 的状态行不分「模型在生成」/「工具在跑」两个 chip），
+`model_ui_busy` / `tool_ui_busy` 已在状态里算着，接入点见 `turn_state` 用例。
+
+**唯一的语义变化 = 代际丢弃**（本 issue 的目的）：上一轮的迟到事件不再落进新一轮的 transcript，
+也不再收掉新一轮的「在跑」（旧实现里那条 `TurnDone` 会把 `running` / `cancel_sent` 一起清掉）。
+**代价（follow-up）**：被顶掉那一轮的 `on_turn_done` 记账 —— `record_turn_outcome` 的 resume 点、
+`fold_after_turn`、排队消息 `flush_queued_after_turn`、澄清问卷 `open_clarify_after_turn` —— 不再跑
+（旧行为是「照跑，但把新一轮的状态清掉」）。更正确的形态是给「被丢弃的 `TurnDone`」一条**只记账、
+不碰状态**的路径，另开 issue 决定。
 
 ### 4.20 块级 Markdown 切分（#600 已落地；结论：**不共享**）
 
@@ -984,6 +1007,7 @@ Desktop 的 `model` 只 trim、`llm_context_tokens` 只认正数（`0` / 非数�
 | **#897** ✅ | `theme_slug`：主题 slug 名字表（`THEME_CSS_SLUGS` / `THEME_SLUGS` / `THEME_SYSTEM` / `DEFAULT_THEME_SLUG` / `normalize_theme_slug`）下沉；Web 改 re-export，TUI 加「共享表全覆盖」守卫（见 §4.30） | 共享层 4 条新用例 + TUI 1 条覆盖守卫；client-api 524 / tui 1619 / frontend 1088 全绿 |
 | **#895** ✅ | `status_shell`：`/status?view=shell` 的客户端投影（`StatusShellProjection` + `project_status_shell`）下沉，键名用**契约实例**钉住；TUI `serve_defaults::from_status` 吃投影、`/status` 命令改吃契约 `StatusShellView`（见 §4.31） | 共享层 4 条新用例（含契约实例那条）；client-api 528 / tui 1619 / frontend 1088 全绿 |
 | **#896** ✅ | `setting_layer`：`Layer` / `Effective<T>` / `resolve_layer` 下沉（override ＞ user-data ＞ `/status` 默认 ＞ 跟随，归一化留端）；TUI `effective_value` 改委托、Desktop 两个 `status_bar_effective_*` 改走同一判定并补 2 条用例（见 §4.32） | 共享层 3 条新用例；client-api 531 / tui 1620 / frontend 1090 全绿 |
+| **#898** ✅ | TUI 接入 `turn_lifecycle`：`UiState::turn` + `attach_generation`（`tui_mode/turn_state.rs`），`running()` = `turn_lifecycle_coarse_busy`；代际随 `TurnRequest` → `UiEvent::Turn` 回传，旧代际事件丢弃；流内只喂 3 个 `SseControl`（见 §4.19） | TUI 4 条新用例（含「旧代际事件丢弃且不能收掉新一轮」，当前视图与停泊槽各一条）；tui 1620 → 1624 全绿；`check.sh` ok |
 
 **建议开工顺序**：S0 → S1–S4 → S5a / S5 health → S5 slash / paths / messages（均已完成）→ **S6a → S6b → S6c → S6d**（均已完成；S6e 亦已落地，见 §4.22）→ **S7a**（已完成）→ **S8 / S9 / S10**（均已完成）→ **S7b**（已完成，见 §4.22）→ **S15**（`turn_lifecycle` 归约，已完成，见 §4.19）。
 

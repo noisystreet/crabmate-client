@@ -608,7 +608,7 @@ mod tests {
         let mut prefs = [test_prefs(), test_prefs()];
         let mut app = test_shell(&client, &mut prefs);
         // 当前 lane 空闲，后台那条在跑。
-        app.lanes[1].st.running = true;
+        app.lanes[1].st.begin_turn();
         app.lanes[1].turn_started = Some(Instant::now());
 
         let left = app
@@ -620,7 +620,7 @@ mod tests {
         );
 
         // 全空闲才回到「没有动画」，此时才轮到 1s 兜底。
-        app.lanes[1].st.running = false;
+        app.lanes[1].st.release_turn();
         assert!(app.next_spinner_tick().is_none());
     }
 

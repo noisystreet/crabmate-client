@@ -89,6 +89,7 @@ mod test_support;
 mod text;
 pub(crate) mod tool_summary;
 mod turn_send;
+mod turn_state;
 mod usage_hydrate;
 mod wind_down;
 mod worker;
@@ -440,7 +441,7 @@ impl LaneApp<'_> {
             self.apply_control(control);
             return;
         }
-        if self.st.running {
+        if self.st.running() {
             // 忙时不再丢弃：文本进排队槽，回合正常结束后自动发出（Esc 清队）。
             self.queue_submit(&trimmed);
             return;
@@ -461,7 +462,7 @@ impl LaneApp<'_> {
                 if !stopping {
                     self.exit = true;
                 }
-                if self.st.running {
+                if self.st.running() {
                     self.quit_pending = true;
                 }
             }
@@ -660,7 +661,7 @@ impl LaneApp<'_> {
         // 排队处置取决于这一轮怎么结束：先记标志（下面会复位 / move 走 error）；中断也算非正常。
         let cancelled = self.st.cancel_sent;
         let failed = error.is_some() || interrupted.is_some();
-        self.st.running = false;
+        self.st.release_turn();
         self.st.cancel_sent = false;
         self.cancel = None;
         self.turn_started = None;
@@ -717,7 +718,11 @@ impl LaneApp<'_> {
             // 回合归属包装：外层（`TuiApp::on_msg`）已用 `lane_route::split_turn` 拆过；
             // 走到这里说明某条路径漏拆，就地拆开交给归属分派 —— 静默丢弃会让那一轮的
             // 正文凭空消失，比多一次递归难查得多。
-            UiEvent::Turn { session, ev } => self.on_turn_event(TurnSession::Of(session), *ev),
+            UiEvent::Turn {
+                session,
+                attach_generation,
+                ev,
+            } => self.on_turn_event(TurnSession::of(session, attach_generation), *ev),
             UiEvent::Key(key) => self.on_key(key),
             // 粘贴整段进输入框（不改焦点、不提交）：见 `paste` 模块头注释。
             UiEvent::Paste(text) => self.on_paste(text),
@@ -727,12 +732,15 @@ impl LaneApp<'_> {
             UiEvent::Resize => {}
             UiEvent::Text(delta) => {
                 self.st.turn_usage_diag.mark_model_output();
+                // 回合生命周期（#898）：正文增量 → 共享 `SseControl::ModelTextDelta`。
+                self.st.turn_stream_model_output();
                 self.st.stream_delta(LineKind::Assistant, &delta);
             }
             UiEvent::Skills(result) => self.st.set_skills(result),
             UiEvent::TurnBranched(result) => self.on_turn_branched(result),
             UiEvent::Thinking(delta) => {
                 self.st.turn_usage_diag.mark_model_output();
+                self.st.turn_stream_model_output();
                 self.st.stream_delta(LineKind::Thinking, &delta);
             }
             UiEvent::System(line) => self.st.push_line(LineKind::System, line.trim()),
@@ -765,6 +773,7 @@ impl LaneApp<'_> {
                 path,
             } => {
                 self.st.turn_usage_diag.mark_model_output();
+                self.st.turn_stream_tool_declared();
                 let row = self.st.tool_start(&tool_call_id, &name, note.as_deref());
                 // 起点就记下**参数侧**的文件（#845）：工具还在跑时 `/detail` 的 `o` 已经能开。
                 // 结果那帧**若带** `primary_path`，下方会覆写它（`None` 是 no-op —— 不会把这条抹掉）。
@@ -779,6 +788,7 @@ impl LaneApp<'_> {
                 path,
             } => {
                 self.st.turn_usage_diag.mark_model_output();
+                self.st.turn_stream_tool_result();
                 let row =
                     self.st
                         .tool_end(&tool_call_id, &name, ok, note.as_deref(), detail.as_deref());

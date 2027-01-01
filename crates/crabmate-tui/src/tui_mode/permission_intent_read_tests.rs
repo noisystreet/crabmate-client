@@ -53,7 +53,7 @@ fn a_cancelled_first_turn_keeps_the_perm_segment() {
 
     // 首轮进行中：还没有会话 id，状态行靠裸 `/permission` 的估算值撑住（`~approved`）。
     app.st.serve_defaults = Some(defaults_with_permission("approved"));
-    app.st.running = true;
+    app.st.begin_turn();
     assert_eq!(
         app.status_info().permission.as_deref(),
         Some("~approved"),

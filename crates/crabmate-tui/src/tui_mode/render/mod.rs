@@ -414,7 +414,7 @@ pub(super) fn sidebar_rows_rebuild(
             row,
             st.conversation_id.as_deref(),
             st.active_session_id.as_deref(),
-            st.running,
+            st.running(),
         );
         rows.push(selected_row(st, marks.text(row, width), st.selected == i));
     }

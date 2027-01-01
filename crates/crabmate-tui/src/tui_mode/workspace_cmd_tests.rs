@@ -393,7 +393,7 @@ fn project_switch_is_refused_while_a_turn_is_running() {
     let (job_tx, job_rx) = mpsc::channel();
     let (ui_tx, ui_rx) = mpsc::channel();
     let mut app = test_app(&client, &mut prefs, ui_rx, ui_tx, job_tx);
-    app.st.running = true;
+    app.st.begin_turn();
     app.st.ws_pick = Some(WsPickState {
         enabled: true,
         projects: vec!["proj".into()],

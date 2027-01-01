@@ -107,7 +107,7 @@ impl LaneApp<'_> {
             message: opts.message.clone(),
             conversation_id: opts.conversation_id.clone(),
         });
-        self.st.running = true;
+        self.st.begin_turn();
         self.st.cancel_sent = false;
         // 逐轮用量诊断的复位点（#472）：只有从这里复位，上一轮的「收到过快照」才不会漏到
         // 这一轮 —— 漏了就会把缺帧的轮次误记成已实测。
@@ -121,12 +121,15 @@ impl LaneApp<'_> {
         self.cancel = Some(cancel.clone());
         let job = TurnRequest {
             session: opts.conversation_id.clone(),
+            // 本轮的代际：`begin_turn` 刚抬的那个（上面那行）。worker 只是沿途把它贴回
+            // 每条出站事件，UI 侧靠它丢弃上一轮的迟到事件（#898）。
+            attach_generation: self.st.attach_generation,
             opts,
             cancel,
             yes: self.yes,
         };
         if self.job_tx.send(WorkerJob::Turn(Box::new(job))).is_err() {
-            self.st.running = false;
+            self.st.release_turn();
             self.sent_turn = None;
             self.st.push_line(LineKind::System, "回合 worker 已退出");
         }

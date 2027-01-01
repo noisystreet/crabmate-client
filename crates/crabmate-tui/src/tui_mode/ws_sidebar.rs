@@ -390,7 +390,7 @@ pub(super) fn sessions_content(
         &st.sessions,
         st.conversation_id.as_deref(),
         st.active_session_id.as_deref(),
-        st.running,
+        st.running(),
         width,
         &visible,
     );

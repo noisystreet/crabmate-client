@@ -128,7 +128,7 @@ impl LaneApp<'_> {
         let keys: Vec<Option<String>> = self
             .parked
             .iter()
-            .filter(|(_, slot)| slot.st.running)
+            .filter(|(_, slot)| slot.st.running())
             .map(|(key, _)| key.clone())
             .collect();
         for key in &keys {
@@ -140,7 +140,7 @@ impl LaneApp<'_> {
             if let Some(cancel) = slot.cancel.take() {
                 cancel.cancel();
             }
-            slot.st.running = false;
+            slot.st.release_turn();
             slot.st.cancel_sent = true;
             slot.st.push_line(LineKind::System, notice);
         }
@@ -149,16 +149,27 @@ impl LaneApp<'_> {
 
     /// 把一条事件应用到**停泊**的会话上：换进 → 既有分派 → 换回。
     ///
-    /// 返回 `false` = 那条会话不在槽里（已被丢弃 / 从未停泊），事件直接丢弃 —— 静默写进
-    /// 当前会话才是更坏的结果。
-    pub(super) fn apply_to_parked(&mut self, key: &Option<String>, ev: UiEvent) -> bool {
+    /// 返回 `false` = 那条会话不在槽里（已被丢弃 / 从未停泊）、或它的事件是**上一轮**的
+    /// （代际不等）—— 都直接丢弃，静默写进当前会话才是更坏的结果。
+    pub(super) fn apply_to_parked(
+        &mut self,
+        key: &Option<String>,
+        attach_generation: u64,
+        ev: UiEvent,
+    ) -> bool {
         let Some(slot) = self.parked.remove(key) else {
             return false;
         };
+        // 代际不等 = **上一轮**的迟到事件（这条会话被让位后又开了新一轮）：写进去就是把
+        // 上一轮的尾巴接在新一轮的正文后面。丢弃，与当前视图那条路同一个判据（#898）。
+        if slot.st.attach_generation != attach_generation {
+            self.parked.insert(key.clone(), slot);
+            return false;
+        }
         // 同一归属且**当前正在跑**时才该走直派；两条未绑定会话（键都是 `None`）里，
         // 正在跑的那条是「前一个视图」，没在跑的那条才是这里的合法目标。
         debug_assert!(
-            self.st.conversation_id != *key || !self.st.running,
+            self.st.conversation_id != *key || !self.st.running(),
             "归属相同且当前在跑时不该走停泊路径（应当直接分派）"
         );
         // 当前视图整体取出而**不**入 `parked`：两条未绑定会话的键都是 `None`，存回去会覆盖
@@ -200,7 +211,7 @@ mod tests {
     fn a_parked_session_keeps_its_deltas_out_of_the_current_transcript() {
         let mut app = lane();
         app.st.conversation_id = Some("A".into());
-        app.st.running = true;
+        app.st.begin_turn();
         app.on_msg(UiEvent::System("A 的上一段".into()));
         let before = app.st.lines.len();
 
@@ -211,7 +222,10 @@ mod tests {
 
         // A 的回合仍在跑，增量到达 —— 只能进它自己的槽。
         app.on_turn_event(
-            TurnSession::Of(Some("A".into())),
+            TurnSession::Of {
+                session: Some("A".into()),
+                attach_generation: 1,
+            },
             UiEvent::System("A 的后续".into()),
         );
         assert_eq!(app.st.lines.len(), 0, "A 的增量绝不能写进 B 的 transcript");
@@ -225,20 +239,20 @@ mod tests {
             parked.st.lines.len(),
             before
         );
-        assert!(parked.st.running, "在途标记跟着会话进槽");
+        assert!(parked.st.running(), "在途标记跟着会话进槽");
     }
 
     #[test]
     fn restoring_a_parked_session_rebinds_without_refetching_history() {
         let mut app = lane();
         app.st.conversation_id = Some("A".into());
-        app.st.running = true;
+        app.st.begin_turn();
         app.park_current_session();
         app.st.conversation_id = Some("B".into());
 
         assert!(app.restore_parked_session(&Some("A".into())));
         assert_eq!(app.st.conversation_id, Some("A".into()));
-        assert!(app.st.running, "接回来的会话仍是「正在生成」");
+        assert!(app.st.running(), "接回来的会话仍是「正在生成」");
         assert!(
             app.st.history_pending.is_none(),
             "槽里就是最新内容，不该再发 GET /conversation/messages"
@@ -251,7 +265,10 @@ mod tests {
         let mut app = lane();
         app.st.conversation_id = Some("B".into());
         app.on_turn_event(
-            TurnSession::Of(Some("X".into())),
+            TurnSession::Of {
+                session: Some("X".into()),
+                attach_generation: 1,
+            },
             UiEvent::System("不属于任何在内存里的会话".into()),
         );
         assert_eq!(app.st.lines.len(), 0, "写进当前会话就是串台");
@@ -261,13 +278,13 @@ mod tests {
     fn sending_a_new_turn_stops_the_parked_ones() {
         let mut app = lane();
         app.st.conversation_id = Some("A".into());
-        app.st.running = true;
+        app.st.begin_turn();
         app.park_current_session();
         app.st.conversation_id = Some("B".into());
 
         assert_eq!(app.abandon_parked_turns("让位"), 1, "后台那一轮应当让位");
         let parked = app.parked.get(&Some("A".into())).expect("A 仍在槽里");
-        assert!(!parked.st.running, "让位之后不再是「正在生成」");
+        assert!(!parked.st.running(), "让位之后不再是「正在生成」");
         assert!(
             parked.st.cancel_sent,
             "取消已经请求过（与 Ctrl+C 同一条路）"
@@ -279,7 +296,7 @@ mod tests {
     fn a_parked_delta_leaves_the_composer_and_its_cursor_alone() {
         let mut app = lane();
         app.st.conversation_id = Some("A".into());
-        app.st.running = true;
+        app.st.begin_turn();
         app.st.set_input("ab");
         app.st.cursor_left();
         app.st.insert_char('X');
@@ -289,7 +306,10 @@ mod tests {
         app.park_current_session();
         app.st.conversation_id = Some("B".into());
         app.on_turn_event(
-            TurnSession::Of(Some("A".into())),
+            TurnSession::Of {
+                session: Some("A".into()),
+                attach_generation: 1,
+            },
             UiEvent::System("A 的增量".into()),
         );
 
@@ -311,13 +331,19 @@ mod tests {
         let mut app = lane();
         // A 的首轮：还没绑定 id。
         app.st.conversation_id = None;
-        app.st.running = true;
+        app.st.begin_turn();
         app.park_current_session();
         // `/conv new` 出来的空会话：同样没有 id，但没在跑。
         app.st.conversation_id = None;
-        app.st.running = false;
+        app.st.release_turn();
 
-        app.on_turn_event(TurnSession::Of(None), UiEvent::System("A 的增量".into()));
+        app.on_turn_event(
+            TurnSession::Of {
+                session: None,
+                attach_generation: 1,
+            },
+            UiEvent::System("A 的增量".into()),
+        );
 
         assert_eq!(app.st.lines.len(), 0, "未绑定首轮的增量不能写进新空会话");
         let parked = app.parked.get(&None).expect("A 的槽还在");
@@ -328,17 +354,17 @@ mod tests {
     fn winding_down_also_stops_the_parked_turns() {
         let mut app = lane();
         app.st.conversation_id = Some("A".into());
-        app.st.running = true;
+        app.st.begin_turn();
         app.park_current_session();
         app.st.conversation_id = Some("B".into());
-        assert!(!app.st.running, "当前视图本来就是空闲的");
+        assert!(!app.st.running(), "当前视图本来就是空闲的");
 
         // Ctrl+C / `/quit` / `/lane detach` 共用这个入口。
         app.wind_down();
 
         let parked = app.parked.get(&Some("A".into())).expect("A 仍在槽里");
         assert!(
-            !parked.st.running,
+            !parked.st.running(),
             "收尾要连停泊会话的回合一起停，否则 serve 侧白跑一轮、worker 也退不干净"
         );
     }
@@ -349,13 +375,16 @@ mod tests {
 
         let mut app = lane();
         app.st.conversation_id = Some("A".into());
-        app.st.running = true;
+        app.st.begin_turn();
         app.st.queue_message("下一句");
         app.park_current_session();
         app.st.conversation_id = Some("B".into());
 
         app.on_turn_event(
-            TurnSession::Of(Some("A".into())),
+            TurnSession::Of {
+                session: Some("A".into()),
+                attach_generation: 1,
+            },
             UiEvent::TurnDone {
                 outcome: ChatStreamOutcome::default(),
                 error: None,
@@ -379,5 +408,46 @@ mod tests {
         app.st.selected = 3;
         app.restore_parked_session(&Some("A".into()));
         assert_eq!(app.st.selected, 3, "光标属于侧栏，不随会话进槽");
+    }
+
+    /// 上一轮的迟到事件也进不了停泊槽：这条会话被让位后又开了新一轮（代际 2），
+    /// 旧代际（1）的增量与 `TurnDone` 都要被挡在槽外（#898）。
+    #[test]
+    fn a_stale_generation_does_not_land_in_the_parked_slot() {
+        let mut app = lane();
+        app.st.conversation_id = Some("A".into());
+        app.st.begin_turn();
+        app.st.begin_turn(); // 代际 2
+        app.park_current_session();
+        app.st.conversation_id = Some("B".into());
+        let before = app
+            .parked
+            .get(&Some("A".into()))
+            .expect("A 在槽里")
+            .st
+            .lines
+            .len();
+
+        app.on_turn_event(
+            TurnSession::Of {
+                session: Some("A".into()),
+                attach_generation: 1,
+            },
+            UiEvent::System("上一轮的尾巴".into()),
+        );
+        let parked = app.parked.get(&Some("A".into())).expect("A 仍在槽里");
+        assert_eq!(parked.st.lines.len(), before, "旧代际的增量不能写进槽");
+        assert!(parked.st.running(), "旧代际也不能把新一轮的「在跑」收掉");
+
+        // 当前代际的照常落进去。
+        app.on_turn_event(
+            TurnSession::Of {
+                session: Some("A".into()),
+                attach_generation: 2,
+            },
+            UiEvent::System("这一轮的增量".into()),
+        );
+        let parked = app.parked.get(&Some("A".into())).expect("A 仍在槽里");
+        assert!(parked.st.lines.len() > before, "当前代际的增量该进槽");
     }
 }

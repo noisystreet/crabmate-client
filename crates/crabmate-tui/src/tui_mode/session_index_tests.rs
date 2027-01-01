@@ -299,7 +299,7 @@ fn leaving_a_live_unbound_session_keeps_its_row() {
     let (ui_tx, ui_rx) = mpsc::channel();
     let mut app = test_app(&client, &mut prefs, ui_rx, ui_tx, job_tx);
     app.index.local_new_session = Some("s_new".into());
-    app.st.running = true; // 首轮还在跑，cid 还没回来
+    app.st.begin_turn(); // 首轮还在跑，cid 还没回来
 
     app.leave_current_for_switch(Some("s1".into()));
 
@@ -369,7 +369,7 @@ fn selecting_the_kept_unbound_row_returns_to_the_parked_session() {
 
     // 停泊槽里那条未绑定会话（键 `None`）。
     app.st.conversation_id = None;
-    app.st.running = true;
+    app.st.begin_turn();
     app.st.push_line(LineKind::User, "还没绑定的一轮");
     app.park_current_session();
     // 当前视图是已绑定的 A；左栏里留着未绑定那条的行。
@@ -383,7 +383,7 @@ fn selecting_the_kept_unbound_row_returns_to_the_parked_session() {
     app.use_selected();
 
     assert!(app.st.conversation_id.is_none(), "接回的是那条未绑定会话");
-    assert!(app.st.running, "接回后仍是「正在生成」");
+    assert!(app.st.running(), "接回后仍是「正在生成」");
     assert_eq!(
         app.index.local_new_session.as_deref(),
         Some("s_new"),
@@ -475,7 +475,7 @@ fn deleting_the_kept_unbound_row_clears_the_record() {
     let mut app = test_app(&client, &mut prefs, ui_rx, ui_tx, job_tx);
     // 槽里那条未绑定会话（键 `None`）+ 左栏留住的行。
     app.st.conversation_id = None;
-    app.st.running = true;
+    app.st.begin_turn();
     app.st.push_line(LineKind::User, "还没绑定的一轮");
     app.park_current_session();
     app.st.conversation_id = Some("cA".into());

@@ -238,7 +238,7 @@ pub(super) struct UiIndexState {
 impl LaneApp<'_> {
     /// `/conv new`：清空当前会话，并把新会话登记进服务端索引（左栏立即能看到，Web 端同步可见）。
     pub(super) fn new_session(&mut self) {
-        if self.st.running {
+        if self.st.running() {
             self.st
                 .push_line(LineKind::System, "回合进行中：结束后再新建会话");
             return;
@@ -597,7 +597,7 @@ impl LaneApp<'_> {
     /// 一条谁也不再动的「0 消息」空会话，正是 Web `reclaim_disposable_blank_session` 要
     /// 回收掉的东西。
     pub(super) fn unbound_session_worth_keeping(&self) -> bool {
-        self.st.running
+        self.st.running()
             || self
                 .st
                 .lines

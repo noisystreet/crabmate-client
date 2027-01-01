@@ -172,9 +172,9 @@ impl TuiApp<'_> {
     /// 但逐条**均分剩余**预算：某条 lane 的 serve 不可达时会一直吃到截止时刻，均分之后
     /// 它最多吃掉 1/N，其余 lane 仍有窗口把那句草稿写出去。
     pub(super) async fn flush_all_before_exit(&mut self) -> Vec<String> {
-        // 任一 lane 仍在跑 ⇒ 强退预算。比只看当前 lane 的 `st.running` 准：
+        // 任一 lane 仍在跑 ⇒ 强退预算。比只看当前 lane 的 `st.running()` 准：
         // 聚焦的那条空闲、后台还在生成时，同样不该等它落定。
-        let end = exit_flush_deadline(self.lanes.iter().any(|l| l.st.running));
+        let end = exit_flush_deadline(self.lanes.iter().any(|l| l.st.running()));
         let count = self.lanes.len();
         let mut warns = Vec::new();
         for (i, lane) in self.lanes.iter_mut().enumerate() {

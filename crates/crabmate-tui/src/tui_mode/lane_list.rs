@@ -444,7 +444,7 @@ fn lane_status(lane: &super::LaneApp<'_>) -> LaneStatus {
         LaneStatus::Quitting
     } else if lane.st.approval.is_some() {
         LaneStatus::WaitingApproval
-    } else if lane.st.running {
+    } else if lane.st.running() {
         LaneStatus::Running
     } else {
         LaneStatus::Idle

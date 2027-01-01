@@ -95,7 +95,7 @@ impl LaneApp<'_> {
         // 不做「先改意图、等回合结束再落盘」：那正是中间态的来源 —— 意图立刻变、生效投影
         // 要等写回包（而 worker 串行，写权限排在回合后面），状态行于是挂着
         // `意图→生效`，读起来像「服务端把我钳制了」，实际只是还没发出去。
-        let plan = plan_level_write(self.st.running, self.st.conversation_id.is_some());
+        let plan = plan_level_write(self.st.running(), self.st.conversation_id.is_some());
         if plan == LevelWritePlan::RefusedTurnRunning {
             self.st.push_line(
                 LineKind::System,
@@ -343,7 +343,7 @@ impl LaneApp<'_> {
     /// 回合进行中同样不开（与 [`Self::apply_permission_level`] 同一条守卫）：开一个选不动的
     /// 菜单比直接说原因更困惑，而菜单本身就是**写入**入口，没有只看不写的用法。
     pub(super) fn open_permission_menu(&mut self, anchor: Rect) {
-        if self.st.running {
+        if self.st.running() {
             self.st.push_line(
                 LineKind::System,
                 concat!(
@@ -577,7 +577,7 @@ mod session_guard_tests {
 
         app.st.conversation_id = Some("A".to_string());
         app.st.serve_defaults = Some(defaults_with_permission("approved"));
-        app.st.running = true;
+        app.st.begin_turn();
 
         let before = app.st.lines.len();
         app.apply_permission_level("unrestricted");
@@ -626,7 +626,7 @@ mod session_guard_tests {
         let mut app = app(&client, &mut prefs, job_tx);
 
         app.st.serve_defaults = Some(defaults_with_permission("approved"));
-        app.st.running = true;
+        app.st.begin_turn();
 
         let before = app.st.lines.len();
         app.open_permission_menu(ratatui::layout::Rect::new(0, 0, 4, 1));
