@@ -54,6 +54,7 @@ pub mod slash_menu;
 pub mod slash_render;
 pub mod sse_dispatch;
 pub mod sse_frame;
+pub mod status_shell;
 pub mod theme_slug;
 pub mod timeline_skill;
 pub mod tool_card_input;
@@ -142,6 +143,7 @@ pub use settings_input::{
     CONTEXT_TOKENS_MAX, NumberField, TEMPERATURE_MAX, TEMPERATURE_MIN, api_base_is_valid,
     context_tokens_input, temperature_input,
 };
+pub use status_shell::{StatusShellProjection, project_status_shell};
 pub use theme_slug::{
     DEFAULT_THEME_SLUG, THEME_CSS_SLUGS, THEME_SLUGS, THEME_SYSTEM, normalize_theme_slug,
 };

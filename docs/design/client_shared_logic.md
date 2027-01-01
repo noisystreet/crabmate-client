@@ -11,6 +11,7 @@
 > **设置输入的校验边界 `settings_input`（#892）与工作区 409 的「复位 → 再设」编排 `workspace_switch_step`（#893）已落地**（见 §4.27 / §4.28）；TUI ↔ Desktop 的盘点索引是 #900（子 issue #892–#899）  
 > **权限意图的写入守卫 `permission_intent`（#894）已落地**（见 §4.29）：TUI 那份手写的 `status_values` 删掉，`perm` 段显示文本由 `permission::perm_display_with` 一次合成  
 > **主题 slug 名字表 `theme_slug`（#897）已落地**（见 §4.30）：Web 的 `THEME_SLUGS` / `THEME_CSS_SLUGS` 改 re-export，TUI 加「共享表全覆盖」守卫  
+> **`/status?view=shell` 的客户端投影 `status_shell`（#895）已落地**（见 §4.31）：TUI 两处手写 JSON key 删掉 —— 一处吃共享投影，一处直接吃契约 `StatusShellView`  
 > **范围**：`frontend`（WASM）、`crabmate-connect`（Desktop/Android 壳）、`crabmate-tui`（远程终端）之间的重复逻辑（原 `crabmate-tui-core` 已并入 `crabmate-tui` `src/serve/`，见 §2 注记）  
 > **关联**：[remote_cli_tui.md](./remote_cli_tui.md)、[tauri_gui_mvp_design.md](./tauri_gui_mvp_design.md)、[contract_pin.md](./contract_pin.md)、产品面对照 [client_capability_matrix.md](./client_capability_matrix.md)；Server [`client_shell_split.md`](https://github.com/noisystreet/CrabMate/blob/main/docs/design/client_shell_split.md)
 
@@ -873,6 +874,35 @@ TUI palette 逐槽钉住）。TUI 的两个**终端独有**名字（`shadcn-tran
 出现在 `THEME_NAMES` 里；`THEME_NAMES` 比共享表多出来的只能是那两个终端独有名字
 （`TERMINAL_ONLY_THEME_NAMES`）；`system` 不得进 `THEME_NAMES`（终端拿不到 OS 明暗）。
 
+### 4.31 `/status?view=shell` 的客户端投影（`status_shell`，#895 已落地）
+
+`GET /status?view=shell` 的字段，Desktop 走契约类型
+`crabmate::cm_api_contract::StatusShellView`，TUI 却是**手写 JSON key**：
+`tui_mode/serve_defaults.rs::from_status` 的 `v.get("model")` / `"default_agent_role_id"` /
+`"default_session_mode"` / `"agent_role_ids"` / `conversation_store_sqlite_*`，外加
+`slash.rs::handle_status` 又一遍（`status` / `model` / `api_base` / `default_agent_role_id` /
+`default_session_mode` / `executor_model` / `llm_context_tokens` / `context_char_budget`）。
+契约字段改名时 Desktop 编译期红；TUI **静默变空** —— `/agent list` 说「该 serve 未提供
+`agent_role_ids`」、设置面板把「未提供」显示成「关」，读起来像服务端配置问题。
+
+共享实现（`crabmate_client_api::status_shell`，纯解析）：
+
+| 项 | 规则 |
+|----|------|
+| `StatusShellProjection` | 壳层需要的子集。**`Option` = 这个 serve 没给该字段**（老版本），与「给了 `false` / 空串」不是一回事 —— 所以**不**套契约的 `#[serde(default)]`（`conversation_store_sqlite_active` 的「未提供」与「关」在面板上是两个操作），`default_session_mode` 也**不**套它的 `default = "act"` |
+| `project_status_shell(&Value)` | 入站宽容：缺字段 / 类型不符一律当「没给」，不报错（老 serve 与未来新字段都不能让 `/status` 整块拿不到） |
+| 键名单源 | `projection_matches_every_contract_field`：用**契约实例**序列化出来的 JSON 投影、逐字段断言 —— 契约改名转红 |
+
+**TUI 的两处接入**：`serve_defaults.rs::from_status` 吃投影（并删掉本地的 `string_list` /
+`baseline_by_role`）；`/status` 命令（`slash.rs::handle_status`）直接
+`serde_json::from_value::<StatusShellView>` —— 那里要打印 8 个标量，契约类型最省事（改名即编译
+报错）。两处**行为差异（有意）**：`default_session_mode` 缺省打印契约默认 `act`（原先是 `-`）、
+`llm_context_tokens` / `context_char_budget` 为 `0` 时打印 `-`（原先打 `0`）—— 都是给人看的一行
+dump，且更贴近「没有」；整个解析失败时该命令报错而不是逐项打 `-`。
+
+**留端**：那行 dump 的排版与措辞；`/permission` 与 `/workspace/git` 的另两次 worker 拉取
+（`/status` 本来就不带这两块）。**不为它改契约**：`?view=shell` 仍是「壳层所需字段的稳定子集」。
+
 ## 5. 明确不共享
 
 | 类别 | 原因 | 代表 |
@@ -923,6 +953,7 @@ TUI palette 逐槽钉住）。TUI 的两个**终端独有**名字（`shadcn-tran
 | **#893** ✅ | `workspace_switch_step` + `WorkspaceSwitch` / `WorkspaceSwitchError` / `WorkspaceSwitchStep` 下沉；两端各留 IO 循环，Desktop 删本地 `WorkspaceSetFailure` 并补 `reset: true` 分支（见 §4.28） | 共享层 6 条新用例；tui 1620 / frontend 1088 全绿；`check.sh` ok |
 | **#894** ✅ | `permission_intent`：写入守卫（`plan_level_write`）、落盘体（`permission_level_patch`）与「算不算确认」（`confirms_intent`）下沉；TUI 删 `status_values` / `perm_value`，`StatusInfo` 三个权限字段并成一个合成文本（见 §4.29） | 共享层 4 条新用例 + TUI 侧 2 条 `bound` 接线用例；client-api 520 / tui 1618 / frontend 1088 全绿；`check.sh` ok |
 | **#897** ✅ | `theme_slug`：主题 slug 名字表（`THEME_CSS_SLUGS` / `THEME_SLUGS` / `THEME_SYSTEM` / `DEFAULT_THEME_SLUG` / `normalize_theme_slug`）下沉；Web 改 re-export，TUI 加「共享表全覆盖」守卫（见 §4.30） | 共享层 4 条新用例 + TUI 1 条覆盖守卫；client-api 524 / tui 1619 / frontend 1088 全绿 |
+| **#895** ✅ | `status_shell`：`/status?view=shell` 的客户端投影（`StatusShellProjection` + `project_status_shell`）下沉，键名用**契约实例**钉住；TUI `serve_defaults::from_status` 吃投影、`/status` 命令改吃契约 `StatusShellView`（见 §4.31） | 共享层 4 条新用例（含契约实例那条）；client-api 528 / tui 1619 / frontend 1088 全绿 |
 
 **建议开工顺序**：S0 → S1–S4 → S5a / S5 health → S5 slash / paths / messages（均已完成）→ **S6a → S6b → S6c → S6d**（均已完成；S6e 亦已落地，见 §4.22）→ **S7a**（已完成）→ **S8 / S9 / S10**（均已完成）→ **S7b**（已完成，见 §4.22）→ **S15**（`turn_lifecycle` 归约，已完成，见 §4.19）。
 
