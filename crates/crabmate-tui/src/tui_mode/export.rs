@@ -25,7 +25,7 @@ pub(super) fn run_command(app: &mut LaneApp<'_>, cmd: Result<ExportCmd, String>)
     };
     let bound = app.st.conversation_id.clone();
     let conversation_id = match gate(
-        app.st.running,
+        app.st.running(),
         app.export_in_flight,
         cmd.id.as_deref(),
         bound.as_deref(),

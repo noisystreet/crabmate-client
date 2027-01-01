@@ -281,16 +281,19 @@ pub(super) enum UiEvent {
     },
     /// skill 目录（`GET /skills`，供 `/` 补全菜单的 skill 候选）。
     Skills(Result<SkillsPayload, String>),
-    /// 回合类事件 + **归属会话**（见 [`TurnSession`]）。
+    /// 回合类事件 + **归属会话** + **回合代际**（见 [`TurnSession`]）。
     ///
-    /// 只由 [`LaneTx::with_session`] 产生：回合的正文 / 工具行 / 审批 / 收尾全部经它包一层，
-    /// 于是「用户切到别的会话之后才到达的增量」有归属可认（`TuiApp::on_turn_event`）。
+    /// 只由 [`LaneTx::with_turn`] 产生：回合的正文 / 工具行 / 审批 / 收尾全部经它包一层，
+    /// 于是「用户切到别的会话之后才到达的增量」有归属可认（`TuiApp::on_turn_event`），
+    /// 而「同一会话的上一轮尾巴」有代际可丢（#898）。
     /// 为什么用包装变体而不拆 `LaneEvent`：`UiEvent` 有 25+ 变体、70+ 处构造与匹配，
     /// 拆开会让每个 struct 变体多补一层括号 —— 与 `Inbound` 用 `FromLane(LaneId, …)`
     /// 包装是同一个理由（issue #347）。
     Turn {
         /// 归属的会话 id（`None` = 首轮还没绑定）。
         session: Option<String>,
+        /// 发出这条事件的回合代际（`TurnRequest.attach_generation`）。
+        attach_generation: u64,
         ev: Box<UiEvent>,
     },
 }
@@ -307,8 +310,11 @@ pub(super) struct TurnRequest {
     pub opts: ChatStreamOptions,
     pub cancel: StreamCancel,
     pub yes: bool,
-    /// 本轮归属的会话：由 [`LaneTx::with_session`] 贴到每条出站事件上。
+    /// 本轮归属的会话：由 [`LaneTx::with_turn`] 贴到每条出站事件上。
     pub session: Option<String>,
+    /// 本轮的 attach 代际（`UiState::begin_turn` 抬的那个）：worker 只是把它沿途贴回去，
+    /// UI 侧据此丢弃上一轮的迟到事件（#898）。
+    pub attach_generation: u64,
 }
 
 /// worker 任务：回合 / 会话与工作区刷新 / 状态刷新（复用同一 runtime 与连接池）。
@@ -585,7 +591,7 @@ fn run_turn_job(
 ) {
     // 本轮回合的**每一条**出站事件（正文 / 思维链 / 工具行 / 审批 / 收尾）都贴会话归属：
     // 用户切走之后到达的增量因此认得出自己的槽（见 `worker::split_turn`）。
-    let out = &out.with_session(job.session.clone());
+    let out = &out.with_turn(job.session.clone(), job.attach_generation);
     let result = rt.block_on(async {
         let mut sink = UiSink::new(out.clone());
         let mut gate: Box<dyn ApprovalGate> = if job.yes {

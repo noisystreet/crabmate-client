@@ -71,7 +71,7 @@ impl LaneApp<'_> {
                 self.overrides.thinking.as_deref(),
                 self.persisted.as_ref(),
             ),
-            running: self.st.running,
+            running: self.st.running(),
             cancel_sent: self.st.cancel_sent,
             // 权限等级随 `ServeDefaults` 一起来（worker 同任务拉 `/permission`）；显示文本怎么
             // 合成见 `perm_status_text`（`None` = 意图与生效都不知道，渲染层画占位 `—`）。

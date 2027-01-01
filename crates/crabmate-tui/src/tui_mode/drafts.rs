@@ -346,7 +346,7 @@ mod tests {
         let (ui_tx, ui_rx) = mpsc::channel();
         let mut app = test_app(&client, &mut prefs, ui_rx, ui_tx, job_tx);
 
-        app.st.running = true;
+        app.st.begin_turn();
         app.st.set_input("下一句");
         app.on_submit();
 
@@ -370,14 +370,14 @@ mod tests {
         let (ui_tx, ui_rx) = mpsc::channel();
         let mut app = test_app(&client, &mut prefs, ui_rx, ui_tx, job_tx);
 
-        app.st.running = true;
+        app.st.begin_turn();
         app.st.set_input("下一句");
         app.on_submit();
 
         app.on_turn_done(ChatStreamOutcome::default(), None, None);
 
         assert!(app.st.queued.is_none(), "发出去之后队列应清空");
-        assert!(app.st.running, "排队消息应开出一轮新回合");
+        assert!(app.st.running(), "排队消息应开出一轮新回合");
         assert!(
             job_rx.try_iter().any(|j| matches!(j, WorkerJob::Turn(_))),
             "新回合必须真的交给 worker，否则界面显示在跑、实际没发"
@@ -393,7 +393,7 @@ mod tests {
         let (ui_tx, ui_rx) = mpsc::channel();
         let mut app = test_app(&client, &mut prefs, ui_rx, ui_tx, job_tx);
 
-        app.st.running = true;
+        app.st.begin_turn();
         app.st.set_input("下一句");
         app.on_submit();
         app.st.cancel_sent = true;
@@ -406,7 +406,7 @@ mod tests {
             "下一句",
             "取消的回合不该替用户把排队消息发出去"
         );
-        assert!(!app.st.running);
+        assert!(!app.st.running());
         assert!(
             job_rx.try_iter().all(|j| !matches!(j, WorkerJob::Turn(_))),
             "取消后不该自动开新回合"
@@ -422,14 +422,14 @@ mod tests {
         let (ui_tx, ui_rx) = mpsc::channel();
         let mut app = test_app(&client, &mut prefs, ui_rx, ui_tx, job_tx);
 
-        app.st.running = true;
+        app.st.begin_turn();
         app.st.set_input("下一句");
         app.on_submit();
 
         app.on_turn_done(ChatStreamOutcome::default(), Some("boom".into()), None);
 
         assert_eq!(app.st.input_snapshot(), "下一句", "出错的回合不该自动发送");
-        assert!(!app.st.running);
+        assert!(!app.st.running());
         assert!(
             job_rx.try_iter().all(|j| !matches!(j, WorkerJob::Turn(_))),
             "出错后不该自动开新回合"

@@ -22,7 +22,7 @@ impl LaneApp<'_> {
     /// 打开设置面板（`/settings` / F2）。回合进行中打开为只读并提示；
     /// 持久层快照尚未拉到（如启动时拉取失败）时借机重试一次。
     pub(crate) fn open_settings(&mut self) {
-        let read_only = self.st.running;
+        let read_only = self.st.running();
         let mut panel = SettingsPanel::new(read_only);
         // API 密钥"已设"判定：本进程 override（CLI/env）非空，或钥匙串该槽有值。
         let override_set = self

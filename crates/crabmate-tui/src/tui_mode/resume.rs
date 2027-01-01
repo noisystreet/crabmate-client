@@ -113,7 +113,7 @@ impl LaneApp<'_> {
 
     /// `/resume`：用记录的断点重发上一轮（`stream_resume:{job_id, after_seq}`）。
     pub(super) fn resume_turn(&mut self) {
-        if self.st.running {
+        if self.st.running() {
             self.st.push_line(
                 LineKind::System,
                 "回合进行中：先 Ctrl+C 取消，结束后再 /resume",

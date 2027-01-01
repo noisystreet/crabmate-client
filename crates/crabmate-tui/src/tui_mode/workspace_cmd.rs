@@ -171,7 +171,7 @@ impl LaneApp<'_> {
         arg: Option<String>,
         resolve: impl FnOnce(&str) -> Result<String, String>,
     ) {
-        if self.st.running {
+        if self.st.running() {
             self.st
                 .push_line(LineKind::System, "回合进行中：结束后再切换工作区");
             return;
@@ -356,7 +356,7 @@ impl LaneApp<'_> {
         // 与 `/workspace <路径>` 同一条守卫：回合中换根，飞行中的工具没有确定的根可依。
         // 调用方已把选择视图置 busy；这里借结果回调就地解锁并显示原因，否则 Enter 会
         // 被 busy 永久挡住且用户看不到任何反馈。
-        if self.st.running {
+        if self.st.running() {
             self.st
                 .ws_pick_switch_result(Err("回合进行中：结束后再切换工作区".to_string()));
             return;

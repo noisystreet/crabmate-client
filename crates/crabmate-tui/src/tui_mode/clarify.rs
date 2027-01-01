@@ -80,7 +80,7 @@ impl LaneApp<'_> {
     /// 新回合，此时开浮层既挡住它的 transcript，又留下一个可按 Enter 的模态 ——
     /// 而 Enter 会再发一轮，两个流并发写同一条 lane。
     pub(super) fn open_clarify_after_turn(&mut self) {
-        if self.st.clarify.is_some() && !self.st.running {
+        if self.st.clarify.is_some() && !self.st.running() {
             self.st.clarify_open = true;
         }
     }
@@ -212,7 +212,7 @@ impl LaneApp<'_> {
         // 回合在跑就不能发：`dispatch_turn` 会顶掉 `cancel` / `sent_turn`（旧回合再也
         // 取消不了、`/resume` 指向错的那轮），两个 SSE 流写进同一条 lane，先结束的那个
         // `TurnDone` 还会把 `running` 清成空闲。浮层留着，答完再提交。
-        if self.st.running {
+        if self.st.running() {
             self.st.push_line(
                 LineKind::System,
                 "回合进行中：等它结束后再提交问卷（答案还在）",

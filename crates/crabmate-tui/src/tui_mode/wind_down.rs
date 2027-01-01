@@ -38,7 +38,7 @@ impl LaneApp<'_> {
         // 说的那种窗口 —— serve 侧白跑一轮，worker 还要等整轮跑完才回到 `recv`，
         // `/lane detach` 与 `/quit` 因此变慢（用户看到的是「退出了但进程还赖着」）。
         self.abandon_parked_turns("已请求取消（这条连接正在收尾）");
-        if !self.st.running {
+        if !self.st.running() {
             // 没有在跑的回合：`cancel` 与浮层此时不该在（`on_turn_done` 会清），
             // 真在也是上一轮收尾的残留，不动它。
             return WindDown {
@@ -63,7 +63,7 @@ impl LaneApp<'_> {
     /// 两个调用点都据此决定「再按一次就走」还是「先等它收尾」，不必各写一遍
     /// `running` / `cancel_sent` 的组合判断。
     pub(super) fn request_stop(&mut self, notice: &str) -> bool {
-        if !self.st.running || self.st.cancel_sent {
+        if !self.st.running() || self.st.cancel_sent {
             return false;
         }
         let stopped = self.wind_down();

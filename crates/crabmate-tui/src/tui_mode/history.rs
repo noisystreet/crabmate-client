@@ -86,7 +86,7 @@ pub(super) fn on_result(
     };
     let pending_matches = pending.conversation_id == conversation_id;
     let applies = should_apply_reply(
-        app.st.running,
+        app.st.running(),
         pending_matches,
         app.st.conversation_id.as_deref() == Some(conversation_id),
     );
@@ -237,7 +237,7 @@ pub(super) fn load_older_on_top(app: &mut LaneApp<'_>) {
 /// 门控求值：`/older` 与「到顶续翻」必须共用同一组理由，否则两条路径会各自漂移。
 fn gate_older(app: &LaneApp<'_>) -> OlderGate {
     older_gate(
-        app.st.running,
+        app.st.running(),
         app.st.history_pending.is_some(),
         app.st.conversation_id.as_deref(),
         app.st.history_page.as_ref(),
@@ -274,7 +274,7 @@ fn on_older_result(
 ) {
     let waiting = app.st.history_page.is_some_and(|page| page.loading);
     let same_session = app.st.conversation_id.as_deref() == Some(conversation_id);
-    if !waiting || !same_session || app.st.running {
+    if !waiting || !same_session || app.st.running() {
         app.st.set_older_loading(false);
         return;
     }

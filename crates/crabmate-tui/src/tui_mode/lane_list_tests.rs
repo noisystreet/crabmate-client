@@ -364,12 +364,12 @@ fn background_lane_spinner_follows_the_clock() {
     let mut prefs = [test_prefs(), test_prefs()];
     let (mut app, _jobs) = test_shell_with_jobs(&client, &mut prefs);
     // 两条都在跑：当前 lane 刚发出，后台那条已经跑了 0.25s。
-    app.lanes[0].st.running = true;
+    app.lanes[0].st.begin_turn();
     app.lanes[0].turn_started = Some(std::time::Instant::now());
     let behind = std::time::Instant::now()
         .checked_sub(std::time::Duration::from_millis(250))
         .expect("系统时钟不支持回退 Instant");
-    app.lanes[1].st.running = true;
+    app.lanes[1].st.begin_turn();
     app.lanes[1].turn_started = Some(behind);
 
     let entries = app.lane_entries();
@@ -387,7 +387,7 @@ fn cancelling_lane_does_not_spin() {
     let client = test_client();
     let mut prefs = [test_prefs()];
     let (mut app, _jobs) = test_shell_with_jobs(&client, &mut prefs);
-    app.lanes[0].st.running = true;
+    app.lanes[0].st.begin_turn();
     app.lanes[0].st.cancel_sent = true;
     app.lanes[0].turn_started = Some(std::time::Instant::now());
     assert!(app.lane_entries()[0].pulse.is_none(), "取消中不该继续呼吸");

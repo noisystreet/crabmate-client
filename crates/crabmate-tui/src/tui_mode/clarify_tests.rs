@@ -124,7 +124,7 @@ fn submit_is_refused_while_a_turn_runs() {
     let mut lane = test_app(&client, &mut prefs, rx, tx, job_tx);
     lane.begin_clarify(info(&["名字"]));
     lane.st.clarify_open = true;
-    lane.st.running = true;
+    lane.st.begin_turn();
 
     lane.on_key(KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE));
 
@@ -144,12 +144,12 @@ fn overlay_waits_while_a_turn_is_running() {
     let (job_tx, job_rx) = mpsc::channel();
     let mut lane = test_app(&client, &mut prefs, rx, tx, job_tx);
     lane.begin_clarify(info(&["名字"]));
-    lane.st.running = true;
+    lane.st.begin_turn();
 
     lane.open_clarify_after_turn();
     assert!(!lane.st.clarify_open, "回合在跑时不能展开浮层");
 
-    lane.st.running = false;
+    lane.st.release_turn();
     lane.open_clarify_after_turn();
     assert!(lane.st.clarify_open, "回合结束才展开");
     drop(job_rx);

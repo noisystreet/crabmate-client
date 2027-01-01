@@ -105,7 +105,7 @@ impl LaneApp<'_> {
     ///
     /// 三条拒绝都写清「为什么现在不行」，而不是按下去没反应 —— 这是 issue #422 的第 3 条。
     fn conv_turn_gate(&mut self) -> Option<String> {
-        if self.st.running {
+        if self.st.running() {
             self.st
                 .push_line(LineKind::System, "回合进行中：先停止（Ctrl+C）再动上一轮");
             return None;

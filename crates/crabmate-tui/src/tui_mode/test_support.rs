@@ -502,8 +502,8 @@ mod tests {
         let client = test_client();
         let mut prefs = [test_prefs(), test_prefs()];
         let mut app = test_shell(&client, &mut prefs);
-        app.lanes[0].st.running = true;
-        app.lanes[1].st.running = true;
+        app.lanes[0].st.begin_turn();
+        app.lanes[1].st.begin_turn();
 
         // lane-2 的 worker 报回合结束：走的是它自己的出口。
         let out = LaneTx::new(app.lanes[1].id, app.lanes[1].tx.clone());
@@ -520,9 +520,12 @@ mod tests {
             .expect("外壳通道里应有一条事件");
         app.on_msg(ev);
 
-        assert!(app.lanes[0].st.running, "lane-1 的回合还在跑，不能被动结束");
         assert!(
-            !app.lanes[1].st.running,
+            app.lanes[0].st.running(),
+            "lane-1 的回合还在跑，不能被动结束"
+        );
+        assert!(
+            !app.lanes[1].st.running(),
             "回合结束只清自己那条 lane 的 running"
         );
     }
@@ -544,12 +547,12 @@ mod tests {
         let client = test_client();
         let mut prefs = [test_prefs(), test_prefs(), test_prefs(), test_prefs()];
         let mut app = test_shell(&client, &mut prefs);
-        app.lanes[0].st.running = true;
-        app.lanes[1].st.running = true;
+        app.lanes[0].st.begin_turn();
+        app.lanes[1].st.begin_turn();
         let (answer, _answer_rx) = mpsc::channel();
         app.lanes[1].st.begin_approval(&approval_req("rm"), answer);
         // lane-4 的 `/quit` 还在等它这一轮结束：回合仍在跑，但状态必须已经显示「要退出」。
-        app.lanes[3].st.running = true;
+        app.lanes[3].st.begin_turn();
         app.lanes[3].quit_pending = true;
 
         let entries = app.lane_entries();
@@ -601,7 +604,7 @@ mod tests {
         let mut prefs = [test_prefs(), test_prefs()];
         let mut app = test_shell(&client, &mut prefs);
         let (answer, answer_rx) = mpsc::channel();
-        app.lanes[1].st.running = true;
+        app.lanes[1].st.begin_turn();
         app.lanes[1].st.begin_approval(&approval_req("rm"), answer);
 
         app.cancel_lane("lane-2");
@@ -616,7 +619,7 @@ mod tests {
             "要标成「取消」，否则排队消息会被当成正常完成自动发出去"
         );
         assert!(
-            app.lanes[1].st.running,
+            app.lanes[1].st.running(),
             "running 留到 TurnDone 再清（与 Ctrl+C 同口径）"
         );
     }
@@ -631,7 +634,7 @@ mod tests {
         let mut prefs = [test_prefs()];
         let mut app = test_shell(&client, &mut prefs);
         let (answer, answer_rx) = mpsc::channel();
-        app.lanes[0].st.running = true;
+        app.lanes[0].st.begin_turn();
         app.lanes[0].st.begin_approval(&approval_req("rm"), answer);
         let cancel = StreamCancel::new();
         app.lanes[0].cancel = Some(cancel.clone());
@@ -657,7 +660,7 @@ mod tests {
         let client = test_client();
         let mut prefs = [test_prefs()];
         let mut app = test_shell(&client, &mut prefs);
-        app.lanes[0].st.running = true;
+        app.lanes[0].st.begin_turn();
         let cancel = StreamCancel::new();
         app.lanes[0].cancel = Some(cancel.clone());
 
@@ -697,7 +700,7 @@ mod tests {
         let mut prefs = [test_prefs()];
         let mut app = test_shell(&client, &mut prefs);
         let (answer, answer_rx) = mpsc::channel();
-        app.lanes[0].st.running = true;
+        app.lanes[0].st.begin_turn();
         app.lanes[0].st.begin_approval(&approval_req("rm"), answer);
 
         app.lanes[0].apply_control(Control::Quit);
@@ -722,7 +725,7 @@ mod tests {
         let mut app = test_shell(&client, &mut prefs);
         // 一个**从未装配**的 LaneId：等价于那条 lane 已被 `/lane detach` 摘掉。
         let gone = LaneId(app.next_lane_id);
-        app.lanes[0].st.running = true;
+        app.lanes[0].st.begin_turn();
 
         app.on_msg(Inbound::FromLane(
             gone,
@@ -734,7 +737,7 @@ mod tests {
         ));
 
         assert!(
-            app.lanes[0].st.running,
+            app.lanes[0].st.running(),
             "没有归属的回合结束不能清掉当前 lane 的 running（那正是串台）"
         );
     }
@@ -771,7 +774,7 @@ mod tests {
         let client = test_client();
         let mut prefs = [test_prefs(), test_prefs()];
         let mut app = test_shell(&client, &mut prefs);
-        app.lanes[1].st.running = true;
+        app.lanes[1].st.begin_turn();
         let cancel = StreamCancel::new();
         app.lanes[1].cancel = Some(cancel.clone());
 
@@ -801,7 +804,7 @@ mod tests {
         let mut prefs = [test_prefs(), test_prefs()];
         let mut app = test_shell(&client, &mut prefs);
         let (answer, answer_rx) = mpsc::channel();
-        app.lanes[1].st.running = true;
+        app.lanes[1].st.begin_turn();
         app.lanes[1].st.begin_approval(&approval_req("rm"), answer);
 
         app.detach_lane("lane-2");
@@ -834,7 +837,7 @@ mod tests {
         let client = test_client();
         let mut prefs = [test_prefs(), test_prefs()];
         let mut app = test_shell(&client, &mut prefs);
-        app.lanes[1].st.running = true;
+        app.lanes[1].st.begin_turn();
         app.lanes[1].st.queue_message("排队的那句");
         app.cancel_lane("lane-2");
 
@@ -890,7 +893,7 @@ mod tests {
         let mut lane = test_app(&client, &mut prefs, ui_rx, ui_tx, job_tx);
         // 假装 worker 正握着某个 job 的令牌。
         let mut interrupted = lane.job_cancel.arm();
-        assert!(!lane.st.running, "前提：没有回合在跑");
+        assert!(!lane.st.running(), "前提：没有回合在跑");
 
         let stopped = lane.wind_down();
 

@@ -170,7 +170,7 @@ impl LaneApp<'_> {
         let row = self.st.sessions[idx].clone();
         let is_current =
             self.st.row_in_use(&row) || self.index.local_new_session.as_deref() == Some(local_id);
-        if self.st.running && is_current {
+        if self.st.running() && is_current {
             self.st
                 .push_line(LineKind::System, "会话正在生成中：先停止（Ctrl+C）再删除");
             return;

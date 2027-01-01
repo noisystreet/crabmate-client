@@ -20,6 +20,7 @@
 pub use crabmate_client_api::message_card::ToolOutcome;
 
 use crabmate_client_api::expand::ExpandOpen;
+use crabmate_client_api::turn_lifecycle::TurnLifecycleState;
 
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -272,8 +273,16 @@ pub struct UiState {
     pub history_pending: Option<HistoryRequest>,
     /// 历史分页游标（`/older`）；`None` = 当前 transcript 不能往前翻。
     pub history_page: Option<HistoryPage>,
-    /// 是否有回合在跑（SSE 任务未结束）。
-    pub running: bool,
+    /// 本会话的回合生命周期（共享归约 `crabmate_client_api::turn_lifecycle`）。
+    ///
+    /// 「在跑吗」由它算（`turn_state::UiState::running`）—— 原先是一个自置的布尔
+    /// `running`，答不出「是哪一轮」（#898）。
+    pub turn: TurnLifecycleState,
+    /// 本会话的 attach 代际：每开一轮 +1（`begin_turn`）。
+    ///
+    /// 随 `TurnRequest` 发给 worker、再贴到它发的每条出站事件上；与它不等的上一轮事件
+    /// 直接丢弃（`lane_route::on_turn_event`），不靠时间戳。
+    pub attach_generation: u64,
     /// 当前回合是否已发过取消（第二次 Ctrl+C = 强退）。
     pub cancel_sent: bool,
     /// 回合进行中按 Enter 排队的下一句（回合**正常**结束后自动发出；Esc 清队）。
