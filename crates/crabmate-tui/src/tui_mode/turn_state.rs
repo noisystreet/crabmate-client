@@ -21,14 +21,59 @@
 //!
 //! **唯一的语义变化是代际丢弃**（本 issue 的目的）：上一轮的迟到事件不再落进新一轮的
 //! transcript，也不再收掉新一轮的「在跑」—— 旧实现里那条 `TurnDone` 会把
-//! `running` / `cancel_sent` 一起清掉。代价：被顶掉那一轮的 `on_turn_done` 记账
-//! （resume 点 / `fold_after_turn` / 排队消息 / 澄清问卷）不再跑，见 §4.19 的 follow-up。
+//! `running` / `cancel_sent` 一起清掉。
+//!
+//! 被顶掉那一轮的**记账**不随之丢弃（#907，见 `turn_done`）：`dispatch_turn` 覆盖
+//! `sent_turn` / `cancel_sent` / 用量诊断之前，把那一轮的那几格存成一份底稿
+//! （[`SupersededTurn`]）；迟到的 `TurnDone` 按代际认领它，**只记账、不碰状态**。
 
 use crabmate_client_api::turn_lifecycle::{
     StreamControlEvent, TurnLifecycleEvent, apply_turn_lifecycle, turn_lifecycle_coarse_busy,
 };
 
+use super::resume::TurnEcho;
 use super::state::UiState;
+use super::usage_diag::TurnUsageDiag;
+
+/// 被新一轮顶掉、`TurnDone` 还没到的那一轮的**记账底稿**（#907）。
+///
+/// 新一轮的 `dispatch_turn` 会覆盖三格属于**上一轮**的东西 —— `sent_turn`（断点原文）、
+/// `cancel_sent`、用量诊断状态。迟到的 `TurnDone` 只剩事件载荷，靠这份底稿才记得上那一轮
+/// 自己的账；[`UiState::take_superseded_turn`] 按代际认领它，认不上就仍然丢弃。
+#[derive(Debug)]
+pub struct SupersededTurn {
+    /// 那一轮自己的代际（`begin_turn` 抬过的那个）。
+    generation: u64,
+    /// 那一轮发出的原文：断点要能把同一轮原样重发。
+    pub(super) echo: TurnEcho,
+    /// 那一轮有没有按过取消（折叠的收尾词、排队消息的去向都读它）。
+    pub(super) cancel_sent: bool,
+    /// 那一轮的用量诊断状态（轮次序号 / 是否实测过）。
+    pub(super) diag: TurnUsageDiag,
+}
+
+impl UiState {
+    /// 起新一轮前，把**还没收到 `TurnDone`** 的那一轮留一份底稿（`dispatch_turn` 唯一调用）。
+    ///
+    /// 代际取的是**覆盖前**的 `attach_generation`，也就是那一轮的代际 —— `begin_turn`
+    /// 随后会把它 +1。
+    pub fn stash_superseded_turn(&mut self, echo: TurnEcho, cancel_sent: bool) {
+        self.superseded_turn = Some(SupersededTurn {
+            generation: self.attach_generation,
+            echo,
+            cancel_sent,
+            diag: self.turn_usage_diag.clone(),
+        });
+    }
+
+    /// 按代际认领底稿；`None` = 对不上（那一轮没有可记的事实了，仍然丢弃）。
+    pub(super) fn take_superseded_turn(&mut self, generation: u64) -> Option<SupersededTurn> {
+        if self.superseded_turn.as_ref()?.generation != generation {
+            return None;
+        }
+        self.superseded_turn.take()
+    }
+}
 
 impl UiState {
     /// 「这一轮还在跑吗」：共享的**粗 busy**（Attaching / Streaming / Draining）。

@@ -283,6 +283,11 @@ pub struct UiState {
     /// 随 `TurnRequest` 发给 worker、再贴到它发的每条出站事件上；与它不等的上一轮事件
     /// 直接丢弃（`lane_route::on_turn_event`），不靠时间戳。
     pub attach_generation: u64,
+    /// 被新一轮顶掉、`TurnDone` 还没到的那一轮的记账底稿（#907，见 `turn_state`）。
+    ///
+    /// 放在 `UiState` 是因为它随**会话**走：停泊槽整体换进换出，那一轮的迟到 `TurnDone`
+    /// 可能在它停泊时到达（`parked::apply_to_parked`）。
+    pub superseded_turn: Option<super::turn_state::SupersededTurn>,
     /// 当前回合是否已发过取消（第二次 Ctrl+C = 强退）。
     pub cancel_sent: bool,
     /// 回合进行中按 Enter 排队的下一句（回合**正常**结束后自动发出；Esc 清队）。

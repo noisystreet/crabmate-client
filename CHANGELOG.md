@@ -11,6 +11,8 @@ On release: move `[Unreleased]` entries into a new version section and tag (e.g.
 
 ## [Unreleased]
 
+- **TUI: a superseded turn's TurnDone still books its own facts, not the live state.** (#907)
+
 - **TUI external-link check reuses the shared scheme parse; its allow-set stays http/https.** (#899)
 
 - **TUI's turn lifecycle now comes from the shared state machine and attach generations.** (#898)

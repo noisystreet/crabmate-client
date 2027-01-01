@@ -88,6 +88,9 @@ pub(crate) mod term_image;
 mod test_support;
 mod text;
 pub(crate) mod tool_summary;
+// `TurnDone` 的两半（松开状态 / 记账，#907）：`mod.rs` 贴着 920 行门禁，且这一块
+// 自带「正常收尾 vs 被代际丢弃」两套入口，单独成文件也便于对照。
+mod turn_done;
 mod turn_send;
 mod turn_state;
 mod usage_hydrate;
@@ -107,7 +110,7 @@ use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 use std::borrow::Cow;
 use std::sync::mpsc::{Receiver, Sender};
 
-use crate::serve::{ApprovalDecision, ChatStreamOutcome, ServeClient, StreamCancel, StreamResume};
+use crate::serve::{ApprovalDecision, ServeClient, StreamCancel};
 
 use self::approve::decision_summary;
 use self::controls::{Control, clear_word, parse_control, set_mode_field, set_override_field};
@@ -650,67 +653,6 @@ impl LaneApp<'_> {
                 "回合仍在跑：再按一次 Ctrl+C 可取消当前回合",
             );
         }
-    }
-
-    fn on_turn_done(
-        &mut self,
-        outcome: ChatStreamOutcome,
-        error: Option<String>,
-        interrupted: Option<StreamResume>,
-    ) {
-        // 排队处置取决于这一轮怎么结束：先记标志（下面会复位 / move 走 error）；中断也算非正常。
-        let cancelled = self.st.cancel_sent;
-        let failed = error.is_some() || interrupted.is_some();
-        self.st.release_turn();
-        self.st.cancel_sent = false;
-        self.cancel = None;
-        self.turn_started = None;
-        // 断点：只有「serve 侧 job 可能仍在跑」才留（规则与 repl 同源，见 `resume`）。
-        self.record_turn_outcome(&outcome, interrupted);
-        // 诊断（#472）：本轮有没有收到用量快照。必须在下面 `if let Some(cid)` **之前**取 ——
-        // 那里会把 `outcome.conversation_id` move 走。每轮一条，供「状态行冻住」时对照。
-        self.st.turn_usage_diag.record_turn_end(
-            outcome.conversation_id.as_deref(),
-            self.st.has_usage_snapshot(),
-        );
-        // 只读的设置面板随回合结束自动解锁（保留面板，不需重开）。
-        if let Some(panel) = self.panel.as_mut() {
-            panel.unlock_after_turn();
-        }
-        if let Some(cid) = outcome.conversation_id {
-            // 收下 id；换了会话就顺带带新 id 重拉权限投影（理由见 `adopt_turn_conversation`）。
-            self.adopt_turn_conversation(&cid);
-            // `/conv new` 建的本地行还没有服务端 id：首轮结束就补上（左栏 `>` 与
-            // `/conv use`、Web 端续聊都靠它）。
-            self.bind_new_session(&cid);
-            // 没有待认领的行时（典型：重启后没按 `/conv new` 直接发消息），
-            // 按 cid 反查左栏行补标题；有认领行的路径已在 `start_turn` 起过名。
-            self.retitle_by_conversation(&cid);
-            // cid 一到，新会话的 `~` 基线就不再适用（`UiState::context_text` 只认「无 cid」）：
-            // 这一轮若没带实测，补一次用量水合，否则状态行会从 `~12k` 掉回占位 `—`。
-            self.hydrate_usage_if_unmeasured(&cid);
-        }
-        if let Some(msg) = error {
-            self.st
-                .push_line(LineKind::System, &format!("回合出错：{msg}"));
-        }
-        // 回合后会话列表可能变化（新会话绑定 id / 标题）。只置意图位，由外壳按窗口
-        // 合并后统一发（issue #349）。
-        self.session_refresh_pending = true;
-        if self.quit_pending {
-            self.exit = true;
-            return;
-        }
-        // 忙时排队的下一句：正常结束才自动发出（取消 / 出错退回输入框，见 `drafts`）。
-        // 一轮结束：把这轮的执行过程折成一条摘要（issue #369）。放在排队消息之前 ——
-        // 那条消息若立刻发出，新一轮的过程行应当接在这条摘要之后。
-        self.st.fold_after_turn(cancelled, failed);
-        self.flush_queued_after_turn(failed, cancelled);
-        // 澄清问卷（issue #424）：到达时没弹（会挡住正在写的 transcript），此刻才展开。
-        // **排在排队消息之后**：那一句会立刻开一个新回合（`running` 又为真），
-        // `open_clarify_after_turn` 会因此让位 —— 否则浮层盖住新一段 transcript，
-        // 而 Enter 还会在没有守卫的路径上再发一轮。
-        self.open_clarify_after_turn();
     }
 
     fn on_msg(&mut self, msg: UiEvent) {

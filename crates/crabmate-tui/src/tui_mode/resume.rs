@@ -79,12 +79,17 @@ pub fn resume_after_turn(
 
 impl LaneApp<'_> {
     /// 回合结束后更新断点，并在可续时把 `/resume` 这条路告诉用户。
+    ///
+    /// `sent` 是**那一轮**发出的原文：正常收尾传当前这格（顺带取走）；被代际丢弃的那一轮
+    /// 只能传它自己的底稿 —— `sent_turn` 此时已经属于新一轮，取走就把这一轮的续传点弄丢了
+    /// （#907）。`self.resume` 是会话级的断点，谁后收尾谁覆写，先写的那次只影响 `/resume`
+    /// 的即时可用性。
     pub(super) fn record_turn_outcome(
         &mut self,
         outcome: &ChatStreamOutcome,
+        sent: Option<TurnEcho>,
         interrupted: Option<StreamResume>,
     ) {
-        let sent = self.sent_turn.take();
         let point = resume_after_turn(outcome, sent.as_ref(), interrupted);
         if let Some(point) = &point {
             // 两种来源的说法不同：传输中断已经由「回合出错」那行给出 job/seq，
