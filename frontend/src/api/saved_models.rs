@@ -1,5 +1,6 @@
 //! 侧栏「已保存模型」：非机密字段在 **`llm_overrides.saved_models`**；密钥在本机钥匙串/Keystore。
 
+use crabmate_client_api::client_llm_presets::select_id_for_url;
 use leptos::prelude::*;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
@@ -29,6 +30,11 @@ fn default_preset_enabled() -> bool {
 pub struct SavedModelPreset {
     pub label: String,
     pub api_base: String,
+    /// `api_base` 在下拉里的投影（`select_id_for_url(api_base)`），**不是独立身份**。
+    ///
+    /// 匹配只看 `api_base` + `model`（见 [`matching_saved_preset_index`]）：把派生值存一份再
+    /// 逐字比，两份必然分叉（`+` 弹窗写空串、草稿按 `api_base` 算出 `custom`）。字段留下来
+    /// 只为兼容仍按它比较的老读者，写盘前一律按 `api_base` 重算。
     pub api_base_preset_select: String,
     pub model: String,
     pub temperature: String,
@@ -65,6 +71,8 @@ pub async fn migrate_saved_models_secrets_to_local(mut saved: Vec<Value>) -> Vec
         // 思考模式本机两态：清洗旧版遗留的 `server` 值。
         preset.llm_thinking_mode =
             normalize_llm_thinking_mode(&preset.llm_thinking_mode).to_string();
+        // 下拉投影按 `api_base` 重算：旧条目里是 `+` 弹窗写死的空串（或别处的旧值）。
+        preset.api_base_preset_select = select_id_for_url(&preset.api_base).to_string();
         if let Ok(cleaned) = serde_json::to_value(&preset) {
             *v = cleaned;
         }
@@ -78,7 +86,8 @@ fn preset_for_server_put(p: &SavedModelPreset) -> SavedModelPreset {
     SavedModelPreset {
         label: p.label.clone(),
         api_base: p.api_base.clone(),
-        api_base_preset_select: p.api_base_preset_select.clone(),
+        // 派生字段：一律按 `api_base` 重算（也顺带把老条目里的空串修好）。
+        api_base_preset_select: select_id_for_url(&p.api_base).to_string(),
         model: p.model.clone(),
         temperature: p.temperature.clone(),
         llm_context_tokens: p.llm_context_tokens.clone(),
@@ -203,7 +212,7 @@ pub fn apply_saved_model_preset_to_main_fields(
         llm_thinking_mode_draft,
     } = drafts;
     llm_api_base_draft.set(preset.api_base.clone());
-    llm_api_base_preset_select.set(preset.api_base_preset_select.clone());
+    llm_api_base_preset_select.set(select_id_for_url(&preset.api_base).to_string());
     llm_model_draft.set(preset.model.clone());
     llm_temperature_draft.set(preset.temperature.clone());
     llm_context_tokens_draft.set(preset.llm_context_tokens.clone());
@@ -237,7 +246,7 @@ pub fn apply_saved_model_preset_to_executor_fields(
         executor_llm_model_draft,
     } = drafts;
     executor_llm_api_base_draft.set(preset.api_base.clone());
-    executor_llm_api_base_preset_select.set(preset.api_base_preset_select.clone());
+    executor_llm_api_base_preset_select.set(select_id_for_url(&preset.api_base).to_string());
     executor_llm_model_draft.set(preset.model.clone());
 
     let key = api_key_for_preset_apply(preset);
@@ -254,18 +263,82 @@ pub struct ExecutorLlmDraftSignals {
     pub executor_llm_model_draft: RwSignal<String>,
 }
 
-/// 查找与给定 `api_base` / `api_base_preset_select` / `model` 完全一致的首条已保存预设下标。
+/// 查找与给定 `api_base` / `model` 一致（且启用）的首条已保存预设下标。
+///
+/// 只比这两项：`api_base_preset_select` 是 `api_base` 的投影（`select_id_for_url`），拿它当
+/// 身份就等着两份分叉 —— `+` 弹窗写的是空串，而草稿按 `api_base` 算出来的是 `custom`。
 #[must_use]
 pub fn matching_saved_preset_index(
     presets: &[SavedModelPreset],
     api_base: &str,
-    api_base_preset_select: &str,
     model: &str,
 ) -> Option<usize> {
     presets.iter().position(|p| {
-        p.enabled
-            && p.api_base.trim() == api_base.trim()
-            && p.api_base_preset_select.trim() == api_base_preset_select.trim()
-            && p.model.trim() == model.trim()
+        p.enabled && p.api_base.trim() == api_base.trim() && p.model.trim() == model.trim()
     })
+}
+
+#[cfg(test)]
+mod matching_tests {
+    use super::*;
+
+    fn preset(
+        label: &str,
+        api_base: &str,
+        model: &str,
+        select: &str,
+        enabled: bool,
+    ) -> SavedModelPreset {
+        SavedModelPreset {
+            label: label.to_string(),
+            api_base: api_base.to_string(),
+            api_base_preset_select: select.to_string(),
+            model: model.to_string(),
+            temperature: String::new(),
+            llm_context_tokens: String::new(),
+            llm_thinking_mode: "off".to_string(),
+            api_key: String::new(),
+            has_api_key: false,
+            enabled,
+        }
+    }
+
+    /// `+` 弹窗建的条目 `api_base_preset_select` 是空串，而草稿给 `https://api.deepseek.com`
+    /// 算出来的是 `custom`（预设表里 deepseek 是 `.../v1`）—— 仍然要能选中（#914）。
+    #[test]
+    fn matches_regardless_of_the_stored_select_projection() {
+        let presets = vec![preset(
+            "deepseek-flash",
+            "https://api.deepseek.com",
+            "deepseek-flash",
+            "",
+            true,
+        )];
+        assert_eq!(
+            matching_saved_preset_index(&presets, "https://api.deepseek.com", "deepseek-flash"),
+            Some(0)
+        );
+    }
+
+    #[test]
+    fn skips_disabled_and_needs_both_api_base_and_model() {
+        let presets = vec![
+            preset("off", "https://a.example/v1", "m1", "custom", false),
+            preset("on", "https://a.example/v1", "m2", "custom", true),
+        ];
+        assert_eq!(
+            matching_saved_preset_index(&presets, "https://a.example/v1", "m1"),
+            None,
+            "停用的条目不算命中"
+        );
+        assert_eq!(
+            matching_saved_preset_index(&presets, "https://a.example/v1", "m2"),
+            Some(1)
+        );
+        assert_eq!(
+            matching_saved_preset_index(&presets, "https://b.example/v1", "m2"),
+            None,
+            "api_base 不同不算命中"
+        );
+    }
 }

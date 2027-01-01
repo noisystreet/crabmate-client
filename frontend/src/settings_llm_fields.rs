@@ -71,16 +71,12 @@ pub(crate) fn llm_drafts_match_saved_preset(
         LlmSavedPresetApplyTarget::Main(d, ..) => matching_saved_preset_index(
             std::slice::from_ref(preset),
             d.llm_api_base_draft.get_untracked().as_str(),
-            d.llm_api_base_preset_select.get_untracked().as_str(),
             d.llm_model_draft.get_untracked().as_str(),
         )
         .is_some(),
         LlmSavedPresetApplyTarget::Executor(d, ..) => matching_saved_preset_index(
             std::slice::from_ref(preset),
             d.executor_llm_api_base_draft.get_untracked().as_str(),
-            d.executor_llm_api_base_preset_select
-                .get_untracked()
-                .as_str(),
             d.executor_llm_model_draft.get_untracked().as_str(),
         )
         .is_some(),
@@ -115,15 +111,11 @@ fn saved_preset_select_value(
         LlmSavedPresetApplyTarget::Main(d, ..) => matching_saved_preset_index(
             presets,
             d.llm_api_base_draft.get_untracked().as_str(),
-            d.llm_api_base_preset_select.get_untracked().as_str(),
             d.llm_model_draft.get_untracked().as_str(),
         ),
         LlmSavedPresetApplyTarget::Executor(d, ..) => matching_saved_preset_index(
             presets,
             d.executor_llm_api_base_draft.get_untracked().as_str(),
-            d.executor_llm_api_base_preset_select
-                .get_untracked()
-                .as_str(),
             d.executor_llm_model_draft.get_untracked().as_str(),
         ),
     };

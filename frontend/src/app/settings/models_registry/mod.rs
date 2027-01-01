@@ -151,7 +151,8 @@ pub(super) fn try_build_manual_saved_preset(
     Ok(SavedModelPreset {
         label: lab.to_string(),
         api_base: base.to_string(),
-        api_base_preset_select: String::new(),
+        api_base_preset_select: crabmate_client_api::client_llm_presets::select_id_for_url(base)
+            .to_string(),
         model,
         temperature,
         llm_context_tokens: d.ctx_tokens.trim().to_string(),
