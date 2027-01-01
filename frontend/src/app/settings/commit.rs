@@ -1,5 +1,6 @@
 //! 设置「保存全部」：将外观草稿与 LLM 草稿一次性写入本机存储，并同步全局信号。
 
+use crabmate_client_api::{NumberField, context_tokens_input, temperature_input};
 use leptos::prelude::*;
 
 use crate::api::client_llm_storage::{
@@ -10,32 +11,30 @@ use crate::api::client_llm_storage::{
 use crate::api::{PersistKind, persist_saved_model_presets_to_storage_async};
 use crate::i18n::{self, Locale, store_locale_slug};
 
+/// 温度：边界与分类在共享层（`settings_input::temperature_input`），这里只挑文案。
 pub(crate) fn validate_temperature_override(raw: &str, loc: Locale) -> Result<(), String> {
-    let t = raw.trim();
-    if t.is_empty() {
-        return Ok(());
+    match temperature_input(raw) {
+        NumberField::Empty | NumberField::Valid => Ok(()),
+        NumberField::Unparsable => {
+            Err(crate::i18n::settings_err_temperature_invalid(loc).to_string())
+        }
+        NumberField::OutOfRange => {
+            Err(crate::i18n::settings_err_temperature_range(loc).to_string())
+        }
     }
-    let parsed = t
-        .parse::<f64>()
-        .map_err(|_| crate::i18n::settings_err_temperature_invalid(loc).to_string())?;
-    if !parsed.is_finite() || !(0.0..=2.0).contains(&parsed) {
-        return Err(crate::i18n::settings_err_temperature_range(loc).to_string());
-    }
-    Ok(())
 }
 
+/// 上下文长度：上限在共享层（`settings_input::context_tokens_input`），这里只挑文案。
 pub(crate) fn validate_llm_context_tokens_override(raw: &str, loc: Locale) -> Result<(), String> {
-    let t = raw.trim();
-    if t.is_empty() {
-        return Ok(());
+    match context_tokens_input(raw) {
+        NumberField::Empty | NumberField::Valid => Ok(()),
+        NumberField::Unparsable => {
+            Err(crate::i18n::settings_err_context_tokens_invalid(loc).to_string())
+        }
+        NumberField::OutOfRange => {
+            Err(crate::i18n::settings_err_context_tokens_range(loc).to_string())
+        }
     }
-    let parsed = t
-        .parse::<u64>()
-        .map_err(|_| crate::i18n::settings_err_context_tokens_invalid(loc).to_string())?;
-    if parsed > 10_000_000 {
-        return Err(crate::i18n::settings_err_context_tokens_range(loc).to_string());
-    }
-    Ok(())
 }
 
 fn validate_llm_thinking_mode_override(raw: &str, loc: Locale) -> Result<(), String> {

@@ -1,7 +1,9 @@
 //! `/workspace/projects` 与项目池相关 API。
 
 use crabmate_client_api::{
-    WorkspaceSetErrorKind, classify_workspace_set_failure, parse_workspace_set_ok_body, paths,
+    WorkspaceSetError, WorkspaceSetErrorKind, WorkspaceSwitch, WorkspaceSwitchError,
+    WorkspaceSwitchStep, classify_workspace_set_failure, parse_workspace_set_ok_body, paths,
+    workspace_switch_step,
 };
 use serde::{Deserialize, Serialize};
 use wasm_bindgen::JsCast;
@@ -98,15 +100,10 @@ async fn post_workspace_raw(body: &str, loc: Locale) -> Result<(bool, u16, Strin
     Ok((resp.ok(), status, s))
 }
 
-/// `POST /workspace` 的失败，带 `kind`。
-///
-/// `AlreadySet`（一实例一工作区：实例已绑在别的路径）**必须**与普通失败分开：显式切换据此
-/// 自动复位（[`post_workspace_set_rebind`]），后台回放据此安静放弃（它不该改实例的绑定）。
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct WorkspaceSetFailure {
-    pub kind: WorkspaceSetErrorKind,
-    pub message: String,
-}
+// `WorkspaceSetError`（`kind` + `message`）来自共享层 —— 本地那份 `WorkspaceSetFailure`
+// 与它逐字段同形，已删。`AlreadySet`（一实例一工作区：实例已绑在别的路径）**必须**与
+// 普通失败分开：显式切换据此自动复位（[`post_workspace_set_rebind`]），后台回放据此
+// 安静放弃（它不该改实例的绑定）。
 
 /// 响应判定：2xx 看 `ok`/`path`；非 2xx 走共享分类器（`status` + **顶层** `code`，
 /// 不看文案 —— 与 TUI 同一份口径，`classify_workspace_set_failure`）。
@@ -115,9 +112,9 @@ fn parse_workspace_set_classified(
     status: u16,
     body: &str,
     loc: Locale,
-) -> Result<String, WorkspaceSetFailure> {
+) -> Result<String, WorkspaceSetError> {
     let Ok(v) = serde_json::from_str::<serde_json::Value>(body) else {
-        return Err(WorkspaceSetFailure {
+        return Err(WorkspaceSetError {
             kind: WorkspaceSetErrorKind::Failed,
             message: crate::i18n::api_err_request_failed(loc).to_string(),
         });
@@ -134,14 +131,14 @@ fn parse_workspace_set_classified(
                 | WorkspaceSetErrorKind::AlreadySet
                 | WorkspaceSetErrorKind::Failed => e.message,
             };
-            WorkspaceSetFailure {
+            WorkspaceSetError {
                 kind: e.kind,
                 message,
             }
         });
     }
     let e = classify_workspace_set_failure(status, &v);
-    Err(WorkspaceSetFailure {
+    Err(WorkspaceSetError {
         kind: e.kind,
         message: e.message,
     })
@@ -151,15 +148,15 @@ fn parse_workspace_set_classified(
 async fn post_workspace_set_body(
     body: &WorkspaceSetBody,
     loc: Locale,
-) -> Result<String, WorkspaceSetFailure> {
-    let text = serde_json::to_string(body).map_err(|e| WorkspaceSetFailure {
+) -> Result<String, WorkspaceSetError> {
+    let text = serde_json::to_string(body).map_err(|e| WorkspaceSetError {
         kind: WorkspaceSetErrorKind::Failed,
         message: e.to_string(),
     })?;
     let (resp_ok, status, s) =
         post_workspace_raw(&text, loc)
             .await
-            .map_err(|message| WorkspaceSetFailure {
+            .map_err(|message| WorkspaceSetError {
                 kind: WorkspaceSetErrorKind::Failed,
                 message,
             })?;
@@ -190,53 +187,51 @@ pub async fn post_workspace_set_inner(
 pub async fn post_workspace_set_checked(
     path: String,
     loc: Locale,
-) -> Result<String, WorkspaceSetFailure> {
+) -> Result<String, WorkspaceSetError> {
     post_workspace_set_body(&workspace_set_path_body(Some(&path)), loc).await
 }
 
-/// 一次显式切换的结果：`path` 是 serve 规范化后的根，`reset` 说明走过「先复位再设」。
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct WorkspaceSwitch {
-    pub path: String,
-    /// 途中是否先发过一次空路径复位（实例原本绑在别的路径上）。
-    pub reset: bool,
-}
+// `WorkspaceSwitch` / `WorkspaceSwitchError` 的形状同样在共享层（与 TUI 同一份）：成功带
+// `reset`，**失败也带** `reset` —— 少了后者，「复位已生效、新设失败」就被压成一句裸文案，
+// 界面停在旧根上（本端早先正是如此）。
 
 /// 显式切换（用户动作：根输入框 / 文件夹选择 / `/workspace <path>`）：遇
 /// `409 WORKSPACE_ALREADY_SET` 自动「复位（空路径）→ 再设」。
 ///
+/// 编排的判定在共享层（`workspace_switch_step`）—— 与 TUI 同一份；这里只做 IO。
 /// 一实例一工作区，原地换根的唯一合法路径就是这两步（server 对空路径永远放行）。两步
 /// **不是原子的**：之间实例根是 serve 默认根，同实例的其它 client（另一个窗口 / 另一条
-/// lane）看得见那一刻 —— 所以只有用户的显式切换走这条，后台回放不走，且返回值里的 `reset`
-/// 让调用方把这件事说出来。
+/// lane）看得见那一刻 —— 所以只有用户的显式切换走这条，后台回放不走（
+/// `post_workspace_set_checked`），且返回值里的 `reset` 让调用方把这件事说出来。
 pub async fn post_workspace_set_rebind(
     path: String,
     loc: Locale,
-) -> Result<WorkspaceSwitch, String> {
-    match post_workspace_set_body(&workspace_set_path_body(Some(&path)), loc).await {
-        Ok(p) => Ok(WorkspaceSwitch {
-            path: p,
-            reset: false,
-        }),
-        Err(f) if f.kind == WorkspaceSetErrorKind::AlreadySet => {
-            post_workspace_set_body(&workspace_set_path_body(None), loc)
-                .await
-                .map_err(|e| e.message)?;
-            post_workspace_set_body(&workspace_set_path_body(Some(&path)), loc)
-                .await
-                .map(|p| WorkspaceSwitch {
-                    path: p,
-                    reset: true,
-                })
-                .map_err(|e| e.message)
+) -> Result<WorkspaceSwitch, WorkspaceSwitchError> {
+    let mut reset = false;
+    loop {
+        let outcome = post_workspace_set_body(&workspace_set_path_body(Some(&path)), loc).await;
+        match workspace_switch_step(reset, outcome) {
+            WorkspaceSwitchStep::Switched(sw) => return Ok(sw),
+            WorkspaceSwitchStep::Failed(e) => return Err(e),
+            WorkspaceSwitchStep::ResetThenRetry => {
+                if let Err(cause) =
+                    post_workspace_set_body(&workspace_set_path_body(None), loc).await
+                {
+                    // 复位这一步就失败：原绑定没动。
+                    return Err(WorkspaceSwitchError {
+                        reset: false,
+                        cause,
+                    });
+                }
+                reset = true;
+            }
         }
-        Err(f) => Err(f.message),
     }
 }
 
 #[cfg(test)]
 mod tests {
-    use super::{WorkspaceSetFailure, parse_workspace_set_classified};
+    use super::{WorkspaceSetError, parse_workspace_set_classified};
     use crate::i18n::Locale;
     use crabmate_client_api::WorkspaceSetErrorKind;
 
@@ -303,7 +298,7 @@ mod tests {
     /// 体不是 JSON：旧行为是一句 i18n 的「请求失败」，`kind` 为 `Failed`（不回退出 2xx 路径）。
     #[test]
     fn workspace_set_non_json_body_is_a_plain_failure() {
-        let err: WorkspaceSetFailure =
+        let err: WorkspaceSetError =
             parse_workspace_set_classified(false, 502, "<html>bad gateway</html>", Locale::En)
                 .unwrap_err();
         assert_eq!(err.kind, WorkspaceSetErrorKind::Failed);

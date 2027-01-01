@@ -57,7 +57,9 @@ fn api_base_validation_accepts_empty_and_http_schemes() {
     assert!(validate_api_base("   "));
     assert!(validate_api_base("http://127.0.0.1:8080"));
     assert!(validate_api_base("https://api.example.com/v1"));
-    assert!(validate_api_base("HTTPS://example.com"), "前缀大小写不敏感");
+    // scheme 大小写：判据与 `normalize_api_base` 同一份（大小写敏感）。保存时放行、
+    // 出站时被规范化丢掉是静默失败，所以这里必须比「看起来像 URL」更严。
+    assert!(!validate_api_base("HTTPS://example.com"));
     assert!(!validate_api_base("ftp://x"));
     assert!(!validate_api_base("example.com/v1"), "缺少 http(s):// 前缀");
     assert!(!validate_api_base("localhost:8080"));

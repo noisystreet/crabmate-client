@@ -377,3 +377,17 @@ fn theme_action(code: KeyCode) -> Option<EditAction> {
         other => cycle_action(other, EditAction::CommitTheme),
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// 文案里写死的上限必须等于共享常量 —— 只改一边就红在这里。
+    #[test]
+    fn context_tokens_message_quotes_the_shared_bound() {
+        let over = (crabmate_client_api::CONTEXT_TOKENS_MAX + 1).to_string();
+        let msg = text_validation_error(FieldId::ContextTokens, &over).expect("越界必须被拒");
+        assert!(msg.contains("10_000_000"), "{msg}");
+        assert_eq!(crabmate_client_api::CONTEXT_TOKENS_MAX, 10_000_000);
+    }
+}

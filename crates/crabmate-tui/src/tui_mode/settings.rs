@@ -6,8 +6,8 @@
 //! 所需的 DTO 合并函数。UI 状态机见 [`super::settings_panel`]。
 
 use crabmate_client_api::{
-    llm_context_tokens_for_chat_body, readonly_tool_ttl_cache_secs_for_chat_body,
-    temperature_for_chat_body,
+    NumberField, api_base_is_valid, context_tokens_input, llm_context_tokens_for_chat_body,
+    readonly_tool_ttl_cache_secs_for_chat_body, temperature_for_chat_body, temperature_input,
 };
 
 use crate::serve::{ClientLlmFields, LlmOverridesDto, McpServersFileDto, UserPrefsDto};
@@ -23,8 +23,9 @@ pub const THINKING_SERVER: &str = "server";
 /// 思考模式除 `server`（跟随）外的显式取值（对齐 Desktop `client_llm.llm_thinking_mode`）。
 pub const THINKING_MODES: [&str; 2] = ["on", "off"];
 
-/// 上下文长度上限（对齐前端 `settings_commit.rs` 的 `validate_llm_context_tokens_override`）。
-pub const CONTEXT_TOKENS_MAX: u64 = 10_000_000;
+// 上下文长度上限不在本文件定义：与 Desktop 同一份，见
+// `crabmate_client_api::settings_input::CONTEXT_TOKENS_MAX`（本文件已无消费者，
+// 需要时从共享层引，别在这里再抄一个 `10_000_000`）。
 
 /// 只读工具缓存"禁用"的 staged 值（写 prefs `disable_readonly_tool_ttl_cache = true`，
 /// 随轮发 `readonly_tool_ttl_cache_secs: 0`）；空 / 其它值 = 清除键 = 跟随 server。
@@ -298,15 +299,13 @@ fn apply_tool_cache_action(slot: &mut Option<bool>, action: &FieldAction) {
     }
 }
 
-/// API Base 校验（对齐 Desktop URL 校验）：空 = 清除（合法）；非空需 `http(s)://` 前缀。
+/// API Base 校验：空 = 清除（合法）；非空需是**绝对 `http(s)` 基址**。
+///
+/// 判据在共享层（`crabmate_client_api::api_base_is_valid`），与 `normalize_api_base`
+/// 同一口径 —— 保存时放行的值出站时不会被规范化悄悄丢掉。
 #[must_use]
 pub fn validate_api_base(v: &str) -> bool {
-    let t = v.trim();
-    if t.is_empty() {
-        return true;
-    }
-    let lower = t.to_ascii_lowercase();
-    lower.starts_with("http://") || lower.starts_with("https://")
+    api_base_is_valid(v)
 }
 
 /// 会话模式是否合法取值（ask / plan / act；与 `/mode` 一致）。
@@ -315,15 +314,14 @@ pub fn is_valid_session_mode(v: &str) -> bool {
     SESSION_MODES.contains(&v)
 }
 
-/// 温度是否合法（对齐 Desktop）：trim 后空 = 合法（未设置）；非空需 `parse::<f64>`
-/// 成功、`is_finite` 且在 `0.0..=2.0` 区间内。
+/// 温度是否合法：边界与分类在共享层（`settings_input::temperature_input`），
+/// 这里只回答「能不能存」。
 #[must_use]
 pub fn is_valid_temperature(v: &str) -> bool {
-    let t = v.trim();
-    if t.is_empty() {
-        return true;
-    }
-    matches!(t.parse::<f64>(), Ok(n) if n.is_finite() && (0.0..=2.0).contains(&n))
+    matches!(
+        temperature_input(v),
+        NumberField::Empty | NumberField::Valid
+    )
 }
 
 /// 思考模式是否合法取值（对齐 Desktop）：空（未设置）/ `server` / `on` / `off`。
@@ -333,15 +331,14 @@ pub fn is_valid_thinking_mode(v: &str) -> bool {
     t.is_empty() || t == THINKING_SERVER || THINKING_MODES.contains(&t)
 }
 
-/// 上下文长度是否合法（对齐 Desktop `settings_commit.rs`）：trim 后空 = 合法（未设置）；
-/// 非空需解析为 `u64` 且 ≤ [`CONTEXT_TOKENS_MAX`]（`0` 可存但不随轮发送，同 Desktop）。
+/// 上下文长度是否合法：边界在共享层（`settings_input::context_tokens_input`，
+/// `<= CONTEXT_TOKENS_MAX`）；`0` 可存但不随轮发送。
 #[must_use]
 pub fn is_valid_context_tokens(v: &str) -> bool {
-    let t = v.trim();
-    if t.is_empty() {
-        return true;
-    }
-    matches!(t.parse::<u64>(), Ok(n) if n <= CONTEXT_TOKENS_MAX)
+    matches!(
+        context_tokens_input(v),
+        NumberField::Empty | NumberField::Valid
+    )
 }
 
 /// 单字段生效值的来源层（面板行显示用）。
