@@ -11,6 +11,8 @@ On release: move `[Unreleased]` entries into a new version section and tag (e.g.
 
 ## [Unreleased]
 
+- **Dependencies: zbus 5.19.3 clears RUSTSEC-2026-0752 (a D-Bus service deadlock).**
+
 - **Settings input bounds (temperature / context tokens / api base) share one rule.** (#892)
 
 - **Workspace 409 reset-then-set is one shared rule; Desktop refetches after a reset.** (#893)
