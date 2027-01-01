@@ -24,8 +24,6 @@ fn base_info(api_base: &str) -> StatusInfo {
         search_total: 0,
         context: "—".to_string(),
         permission: None,
-        permission_intent: None,
-        permission_pending: false,
     }
 }
 
@@ -655,9 +653,10 @@ fn think_cols_is_none_when_the_mode_is_unknown() {
 #[test]
 fn perm_segment_shows_intent_and_effective_when_they_differ() {
     // 服务端允许意图高于生效（min 链钳制）：两个值都要出现，否则用户以为切换没生效。
+    // **合成规则**（何时并列、何时只给意图、何时加 `~`）在共享层 `permission::perm_display_with`，
+    // 由 client-api 的单测钉住；这里只钉「合成出来的文本被原样画进 `perm` 段」。
     let mut info = base_info("http://127.0.0.1:8080");
-    info.permission = Some("read".into());
-    info.permission_intent = Some("unrestricted".into());
+    info.permission = Some("unrestricted→read".into());
     let text = status_text(&info, 200);
     assert!(text.contains("perm unrestricted→read"), "{text}");
 }

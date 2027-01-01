@@ -61,7 +61,7 @@ pub fn ordered_clamped_axes(clamped_by: &[String]) -> Vec<&'static str> {
 /// 权限等级**显示形态**（纯逻辑，不含文案）：TUI 状态行的 `perm` 段与桌面底栏那颗 chip
 /// 显示的是同一件事，规则各写一遍就会分叉。
 ///
-/// 取值照 TUI 的实测结论（`tui_mode/permission_intent.rs` 的 `status_values` + `perm_value`）：
+/// 取值照 TUI 状态行的实测结论（`perm` 段显示什么，见 §4.29 那次下沉）：
 ///
 /// - **有已持久化会话**（`bound`）：`GET /permission` 带 `conversation_id`，回答的是「这个会话
 ///   此刻是哪一档」，所以意图与生效可以并列成 `意图 → 生效`（服务端允许意图高于生效，两个都

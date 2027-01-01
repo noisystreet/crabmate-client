@@ -89,8 +89,9 @@
 现在把「意图已提交、尚未确认」建成共享层的正式状态（`permission::perm_display_with` 的
 `pending`）：pending 期间只显示 `~<意图>`（与「无会话 + 有意图」同一含义 —— 随下一次提交
 生效），成功写回才清；写失败时同时折掉那份过期投影。**两端同一口径**：TUI 状态行
-（`tui_mode/status_info.rs::perm_value`）与 Desktop chip（`status_permission_chip::chip_text`）
-都传这个标记。Desktop 另把**读 / 写代数拆开**（`LevelSelect::generation` vs `read_generation`）：
+（`tui_mode/permission_intent.rs::perm_status_text` —— 内部就一次
+`permission::perm_display_with`，原先那份手写的 `status_values` + `perm_value` 已删）
+与 Desktop chip（`status_permission_chip::chip_text`）都传这个标记。Desktop 另把**读 / 写代数拆开**（`LevelSelect::generation` vs `read_generation`）：
 `selected` 变化会触发一次读请求，两者共用一个代数时会把在途的写回包判成 stale，`done()` 与
 `pending` 清理都跟着失效 —— 只能靠读请求兜底纠正。
 

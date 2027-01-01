@@ -31,23 +31,20 @@ pub struct StatusInfo {
     /// 搜索命中逻辑行数。
     pub search_total: usize,
     pub context: String,
-    /// 当前生效权限等级（线格式：`chat` / `read` / `workspace` / `approved` / `unrestricted`）。
+    /// `perm` 段的**显示文本**，已由共享层 `permission::perm_display_with` 合成（线格式、无
+    /// 本地化）：`workspace` / `unrestricted→read` / `~approved` 都是它的输出。
     ///
-    /// `None` = 不知道（老 serve 没有 `/permission`，或还没拉到）。**不要**回落到
-    /// `permission_level_default` 之类的配置值来填这个空：那是"没会话意图时会落到哪"，不是
-    /// "此刻是哪"，两者在角色上限收窄时并不相同。
+    /// `None` = 意图与生效都不知道（老 serve 没有 `/permission`、这次读失败、刚切会话还没重
+    /// 拉）。**不要**回落到 `permission_level_default` 之类的配置值来填这个空：那是
+    /// 「没会话意图时会落到哪」，不是「此刻是哪」，两者在角色上限收窄时并不相同。
     ///
     /// `None` 时 `perm` 段**仍常驻**，值是占位 `—`（`status::PERM_UNKNOWN_TEXT`）：可见的
     /// 「不知道」好过整段消失（后者既让状态栈跳行，也让档位菜单的入口时隐时现）。
-    pub permission: Option<String>,
-    /// 权限等级**意图**（本地切换选的那一档，尚未被服务端确认时与上面那个不同）。
     ///
-    /// 与 [`Self::permission`] 分开存是为了照 Desktop chip 的口径显示「意图 → 生效」：
-    /// 服务端允许意图高于生效（min 链钳制），只显示生效档会让用户以为切换没生效；
-    /// 而把意图改写成生效值又会让下一条 `/chat` 把被钳制的低档写回会话。
-    pub permission_intent: Option<String>,
-    /// 意图已提交、尚未确认生效：`perm` 段据此不并列（`status_info::perm_value`）。
-    pub permission_pending: bool,
+    /// 为什么只留一个字符串而不是「意图 / 生效 / pending」三个字段：合成是共享层的**一件
+    /// 事**（`perm_display_with` —— 有已持久化会话才并列成 `意图→生效`，意图在途时只显示
+    /// 意图并加 `~`），拆成三个字段就得在每个消费点重算一遍，那正是这次收掉的那份重复。
+    pub permission: Option<String>,
     /// 主区是不是只读文件视图（`st.editor.open`）：`bool` 无「不知道」态，`Default` = 聊天。
     pub editor_open: bool,
     /// 窄屏工作区指示（issue #425）：左右栏一藏，右栏标题里的工作区名就没有第二处可看。

@@ -9,6 +9,7 @@
 > **工具卡输入搬运（#737 ③）已落地**：`crabmate_client_api::tool_card_input`（方向 `client-api → tool-card`，见 §4.25）  
 > **请求错误带结构化 status（`ApiHttpError`，#746）已落地**：`http_error_status_code` 括号反解删除，dir/file 回退链读字段（前端内部，未共享，见 §4.26）  
 > **设置输入的校验边界 `settings_input`（#892）与工作区 409 的「复位 → 再设」编排 `workspace_switch_step`（#893）已落地**（见 §4.27 / §4.28）；TUI ↔ Desktop 的盘点索引是 #900（子 issue #892–#899）  
+> **权限意图的写入守卫 `permission_intent`（#894）已落地**（见 §4.29）：TUI 那份手写的 `status_values` 删掉，`perm` 段显示文本由 `permission::perm_display_with` 一次合成  
 > **范围**：`frontend`（WASM）、`crabmate-connect`（Desktop/Android 壳）、`crabmate-tui`（远程终端）之间的重复逻辑（原 `crabmate-tui-core` 已并入 `crabmate-tui` `src/serve/`，见 §2 注记）  
 > **关联**：[remote_cli_tui.md](./remote_cli_tui.md)、[tauri_gui_mvp_design.md](./tauri_gui_mvp_design.md)、[contract_pin.md](./contract_pin.md)、产品面对照 [client_capability_matrix.md](./client_capability_matrix.md)；Server [`client_shell_split.md`](https://github.com/noisystreet/CrabMate/blob/main/docs/design/client_shell_split.md)
 
@@ -812,6 +813,38 @@ TUI `settings_tests.rs` 那条「前缀大小写不敏感」断言随之改写�
 **留端**：文案（TUI 中文行 / Desktop i18n）、后台回放那条**刻意不**自动复位的路径
 （`post_workspace_set_checked` / `session/workspace_bind.rs`）、`/workspace/projects` 的 409。
 
+### 4.29 权限意图的写入守卫（`permission_intent`，#894 已落地）
+
+同一套守卫写过三遍 —— TUI `tui_mode/permission_intent.rs::apply_permission_level`、Desktop
+底栏 chip（`app/shell/status/permission_chip.rs::apply_permission_level`）与 Desktop 设置页
+权限块（`app/settings/permission_block.rs::apply_level_selection`）—— 注释里互相指认
+「与 TUI 是同一条守卫」。展示配对（`意图 → 生效`）此前也是两份：共享层已有
+`permission::perm_display_with`，TUI 又在 `status_values` 里重写了它的 `bound = false` 分支，
+再把 `bound` 硬编码成 `true` 去调一次 `perm_value`。
+
+共享实现（`crabmate_client_api::permission_intent`）：
+
+| 项 | 规则 |
+|----|------|
+| `plan_level_write(turn_in_flight, bound_conversation)` | 唯一决策点 → `LevelWritePlan`：`RefusedTurnRunning`（**且不改意图** —— 改了就把「被拒」变成「悄悄延后到下一轮生效」）/ `IntentOnly`（没有已持久化会话，服务端不做 upsert）/ `PersistNow` |
+| `permission_level_patch(conversation_id, level)` | 落盘体**只发等级这一列**（回传 `session_mode` / `agent_role` 会把过期值写回去，或送一个未确认的角色吃 400） |
+| `confirms_intent(outcome)` | 只有 `Ok(view)` 算「意图已被服务端确认」（清 pending + 用写后投影刷新生效档）；`NotFound` / `Unsupported` / `Failed` 与传输错误都不算 ⇒ 折掉生效投影、`pending` 留着 |
+
+**顺手删掉的那份**：TUI 的 `status_values`（连 `status_info::perm_value` 一起）—— 它重写的正是
+`perm_display_with` 的 `bound = false` 分支；现在 `perm_status_text` 直接调共享函数一次算完。
+`StatusInfo` 的 `permission` / `permission_intent` / `permission_pending` 三个字段随之并成
+**一个**已合成的文本字段（合成是共享层的一件事，拆成三个字段就得在每个消费点重算一遍）。
+随函数一起作废的 5 条 TUI 矩阵用例由 `permission::tests` 接手；**接线**另有 2 条端内用例
+（`tui_mode/permission_pending_tests.rs`：无已绑定会话 + 有意图 → 只显示意图；无会话无意图 →
+`~approved`）—— 规则用例在共享层，`bound` 有没有传对只有端内能钉（改前 `perm_value` 里
+硬编码过 `true`）。
+
+**留端**：文案（i18n / 终端中文常量）、信号（`RwSignal` / 终端状态）、IO，以及「意图归属本地
+会话、切会话清空」（Desktop 的 `permission_intent_owner` + 壳层 effect；TUI 在切会话处直接清
+override —— 效果等价，但只有一端需要 owner 记录，按「无第二消费者不下沉」留着）。**词表校验
+也留端**：Desktop 先 `normalize_level` 再谈守卫（选择器只列 `available`），TUI 刻意不校验
+（可选集由服务端 `available` 决定，本地写死会在服务端新增档位时误拒）。
+
 ## 5. 明确不共享
 
 | 类别 | 原因 | 代表 |
@@ -860,6 +893,7 @@ TUI `settings_tests.rs` 那条「前缀大小写不敏感」断言随之改写�
 | **#737 低优先** ✅ | `slash_menu::builtin_insert(head, Surface)`：内置命令的菜单插入文本单源（三处两端口径差异显式化：`/settings` 尾随空格、`/config reload`、`/agent list`）；端内 `builtin_item` 只剩文案 match | 2 条守卫用例（每个 head 的首词 = 正名 / 三处差异逐条）；两端既有菜单用例全绿 |
 | **#892** ✅ | `settings_input`：设置输入的校验边界下沉（`temperature_input` / `context_tokens_input` / `api_base_is_valid` + 三个常量）；TUI `is_valid_*` 与 Desktop `validate_*` 退化成「映射到文案」的薄壳，`api_base` 改吃 `normalize_api_base` 的口径（见 §4.27） | 共享层 11 条新用例；client-api 516 / tui 1620 / frontend 1088 全绿；`api_base` 的大小写分叉消掉（TUI 不再放行 `HTTPS://x`） |
 | **#893** ✅ | `workspace_switch_step` + `WorkspaceSwitch` / `WorkspaceSwitchError` / `WorkspaceSwitchStep` 下沉；两端各留 IO 循环，Desktop 删本地 `WorkspaceSetFailure` 并补 `reset: true` 分支（见 §4.28） | 共享层 6 条新用例；tui 1620 / frontend 1088 全绿；`check.sh` ok |
+| **#894** ✅ | `permission_intent`：写入守卫（`plan_level_write`）、落盘体（`permission_level_patch`）与「算不算确认」（`confirms_intent`）下沉；TUI 删 `status_values` / `perm_value`，`StatusInfo` 三个权限字段并成一个合成文本（见 §4.29） | 共享层 4 条新用例 + TUI 侧 2 条 `bound` 接线用例；client-api 520 / tui 1618 / frontend 1088 全绿；`check.sh` ok |
 
 **建议开工顺序**：S0 → S1–S4 → S5a / S5 health → S5 slash / paths / messages（均已完成）→ **S6a → S6b → S6c → S6d**（均已完成；S6e 亦已落地，见 §4.22）→ **S7a**（已完成）→ **S8 / S9 / S10**（均已完成）→ **S7b**（已完成，见 §4.22）→ **S15**（`turn_lifecycle` 归约，已完成，见 §4.19）。
 

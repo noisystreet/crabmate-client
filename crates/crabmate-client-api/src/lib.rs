@@ -37,6 +37,7 @@ pub mod message_card;
 pub mod messages;
 pub mod paths;
 pub mod permission;
+pub mod permission_intent;
 pub mod prompt_tokens;
 pub mod secrets;
 pub mod serve_identity;
@@ -110,6 +111,9 @@ pub use markdown_normalize::normalize_markdown_for_render;
 pub use messages::{api_error_code, http_error_message, http_error_text, top_level_error_code};
 pub use permission::{
     CLAMP_ORDER, DEFAULT_LEVEL, LEVELS, is_known_level, normalize_level, ordered_clamped_axes,
+};
+pub use permission_intent::{
+    LevelWritePlan, confirms_intent, permission_level_patch, plan_level_write,
 };
 pub use prompt_tokens::{
     TiktokenPromptTokensSnapshot, parse_tiktoken_prompt_tokens_value, tiktoken_from_ag_ui_object,

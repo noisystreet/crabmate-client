@@ -14,9 +14,10 @@
 use leptos::prelude::*;
 use leptos::task::spawn_local;
 
-use crabmate_client_api::conversation_state::{ConversationStateOutcome, ConversationStatePatch};
+use crabmate_client_api::conversation_state::ConversationStateOutcome;
 use crabmate_client_api::ordered_clamped_axes;
 use crabmate_client_api::permission::{PermissionLevelSource, PermissionView, normalize_level};
+use crabmate_client_api::{LevelWritePlan, permission_level_patch, plan_level_write};
 
 use crate::api::{PermissionFetch, fetch_permission, post_conversation_state};
 use crate::app::shell::runtime_context::try_chat_shell_ctx;
@@ -110,22 +111,28 @@ fn apply_level_selection(level: &str, ctx: LevelSelectCtx) {
         ));
         return;
     };
-    // 回合进行中一律不换档（与底栏 chip、TUI `apply_permission_level` 同一条守卫）：
-    // 本轮 `/chat` 早已带着开跑时的档位发出去了。**不改意图信号**——那会让「被拒」
-    // 变成「悄悄延后到下一轮生效」，而用户以为自己已经切好了。
-    if ctx.turn_in_flight.is_some_and(|m| m.get_untracked()) {
+    // 守卫顺序与请求形状在共享层（`plan_level_write` / `permission_level_patch`）—— 与底栏
+    // chip、TUI 的 `apply_permission_level` 同一份判定。
+    //
+    // 回合进行中一律不换档，且**不改意图信号**——那会让「被拒」变成「悄悄延后到下一轮
+    // 生效」，而用户以为自己已经切好了。
+    let cid = ctx
+        .chat
+        .and_then(|c| c.session_sync.with(|s| s.stream_conversation_id()));
+    let plan = plan_level_write(
+        ctx.turn_in_flight.is_some_and(|m| m.get_untracked()),
+        cid.is_some(),
+    );
+    let loc = ctx.locale.get_untracked();
+    if plan == LevelWritePlan::RefusedTurnRunning {
         ctx.note.set(Some(
-            i18n::settings_permission_turn_running(ctx.locale.get_untracked()).to_string(),
+            i18n::settings_permission_turn_running(loc).to_string(),
         ));
         return;
     }
     ctx.selected.set(Some(level.to_string()));
     // 归属记在**选择这一刻**的会话上：之后切走就该清掉，而不是跟着跑到别的会话。
     ctx.owner.set(ctx.chat.map(|c| c.active_id.get_untracked()));
-    let loc = ctx.locale.get_untracked();
-    let cid = ctx
-        .chat
-        .and_then(|c| c.session_sync.with(|s| s.stream_conversation_id()));
     let Some(cid) = cid else {
         // 没有已持久化会话：服务端不做 upsert，只能在下一句话里带上意图。
         ctx.note.set(Some(
@@ -134,14 +141,7 @@ fn apply_level_selection(level: &str, ctx: LevelSelectCtx) {
         return;
     };
     ctx.note.set(None);
-    let patch = ConversationStatePatch {
-        conversation_id: Some(cid),
-        permission_level: Some(level.to_string()),
-        // **只发改的这一列**：服务端是部分更新，回传 `session_mode` / `agent_role`
-        // 会把过期值写回去，或送一个未确认的角色直接吃 400。
-        session_mode: None,
-        agent_role: None,
-    };
+    let patch = permission_level_patch(&cid, level);
     let mine = ctx.generation.get_untracked().wrapping_add(1);
     ctx.generation.set(mine);
     spawn_local(async move {
