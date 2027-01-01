@@ -105,21 +105,44 @@ pub fn load_saved_model_presets_from_storage() -> Vec<SavedModelPreset> {
     })
 }
 
-pub fn persist_saved_model_presets_to_storage(
-    presets: &[SavedModelPreset],
-    loc: crate::i18n::Locale,
-) -> Result<(), String> {
-    // 同步路径：先更新非机密列表；密钥走后台异步（设置页应使用 async 变体）。
-    let vals: Vec<Value> = presets
+/// 「已保存模型」是**整表替换**：本地列表还没与服务端对齐过就写，等于拿一张空列表把
+/// 盘上那份抹掉（Server #1689）。水合成功之前一律拒绝写。
+fn require_overrides_hydrated(loc: crate::i18n::Locale) -> Result<(), String> {
+    if super::client_llm_cache::llm_overrides_hydrated() {
+        Ok(())
+    } else {
+        Err(crate::i18n::settings_models_presets_not_synced(loc).to_string())
+    }
+}
+
+fn saved_models_values(presets: &[SavedModelPreset]) -> Vec<Value> {
+    presets
         .iter()
         .map(preset_for_server_put)
         .filter_map(|p| serde_json::to_value(p).ok())
-        .collect();
-    with_mem_mut(|m| m.saved_models = vals);
-    client_llm_storage::flush_llm_overrides_to_server(loc);
+        .collect()
+}
+
+/// 让进程内缓存跟上本地列表：`load_saved_model_presets_from_storage()`（设置页与 tick 刷新读
+/// 的是它）才不会在 `await` 期间还返回上一版。
+fn stage_saved_models_in_cache(presets: &[SavedModelPreset]) {
+    with_mem_mut(|m| m.saved_models = saved_models_values(presets));
+}
+
+/// 模型配置页的即时保存：未水合时**同步**返回 `Err`（调用方当场显示），写入在后台跑，
+/// 网络 / 落盘失败经 `feedback` 回显（此前是 `let _ =` 吞掉）。
+pub fn persist_saved_model_presets_with_feedback(
+    presets: &[SavedModelPreset],
+    loc: crate::i18n::Locale,
+    feedback: RwSignal<Option<String>>,
+) -> Result<(), String> {
+    require_overrides_hydrated(loc)?;
+    stage_saved_models_in_cache(presets);
     let owned = presets.to_vec();
     leptos::task::spawn_local(async move {
-        let _ = persist_saved_model_preset_secrets_async(&owned).await;
+        if let Err(e) = persist_saved_model_presets_to_storage_async(&owned, loc).await {
+            feedback.set(Some(e));
+        }
     });
     Ok(())
 }
@@ -150,19 +173,19 @@ async fn persist_saved_model_preset_secrets_async(
     Ok(kind_acc)
 }
 
-/// 设置保存：同步写 llm-overrides，并等待本机密钥落盘结果。
+/// 设置保存：写非机密列表（`GET` → 只覆盖 `saved_models` → `PUT`）并等待本机密钥落盘结果。
 pub async fn persist_saved_model_presets_to_storage_async(
     presets: &[SavedModelPreset],
     loc: crate::i18n::Locale,
 ) -> Result<Option<PersistKind>, String> {
+    require_overrides_hydrated(loc)?;
+    stage_saved_models_in_cache(presets);
     let kind = persist_saved_model_preset_secrets_async(presets).await?;
-    let vals: Vec<Value> = presets
-        .iter()
-        .map(preset_for_server_put)
-        .filter_map(|p| serde_json::to_value(p).ok())
-        .collect();
-    with_mem_mut(|m| m.saved_models = vals);
-    client_llm_storage::flush_llm_overrides_to_server(loc);
+    client_llm_storage::put_llm_overrides_scoped(
+        client_llm_storage::LlmOverridesScope::SavedModels,
+        loc,
+    )
+    .await?;
     Ok(kind)
 }
 

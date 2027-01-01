@@ -14,7 +14,7 @@ use super::llm_secrets_local::{
     PersistKind, client_llm_api_key_is_set, executor_llm_api_key_is_set,
     set_client_llm_api_key_async, set_executor_llm_api_key_async,
 };
-use super::user_data::{LlmOverridesDto, put_llm_overrides};
+use super::user_data::{LlmOverridesDto, fetch_llm_overrides, put_llm_overrides};
 
 pub async fn hydrate_client_llm_from_server(loc: Locale) {
     client_llm_cache::hydrate_from_server(loc).await;
@@ -29,36 +29,57 @@ fn opt_trim(s: &str) -> Option<String> {
     }
 }
 
-/// 将当前进程内 LLM 缓存写入 `/user-data/llm-overrides`。
-pub fn flush_llm_overrides_to_server(loc: Locale) {
-    sync_llm_to_server_async(loc);
+/// 本次写者**拥有** `llm-overrides` 的哪一块。
+///
+/// `PUT /user-data/llm-overrides` 在服务端是**整文件替换**（没有 `revision`、没有合并，
+/// Server #1689），所以写前必须 `GET` 现状当基线、只覆盖自己那块。否则「缓存里
+/// `saved_models` 还空着」的一次保存，就能把盘上那份已保存模型整份抹掉。
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum LlmOverridesScope {
+    /// 主模型扁平字段（设置页「保存全部」/ `/model` / `/api-base` / 底栏思考开关）。
+    ClientLlm,
+    /// 执行器端点。
+    ExecutorLlm,
+    /// 「已保存模型」注册表（整表由模型配置页拥有）。
+    SavedModels,
 }
 
-fn sync_llm_to_server_async(loc: Locale) {
+/// 把缓存里本作用域拥有的字段盖到服务端基线上；其余字段与基线逐字一致。
+fn merge_scope_into_server_dto(dto: &mut LlmOverridesDto, scope: LlmOverridesScope) {
+    with_mem(|m| match scope {
+        LlmOverridesScope::ClientLlm => {
+            dto.client_llm.api_base = opt_trim(&m.api_base);
+            dto.client_llm.model = opt_trim(&m.model);
+            dto.client_llm.temperature = opt_trim(&m.temperature);
+            dto.client_llm.llm_context_tokens = opt_trim(&m.llm_context_tokens);
+        }
+        LlmOverridesScope::ExecutorLlm => {
+            dto.executor_llm.api_base = opt_trim(&m.executor_api_base);
+            dto.executor_llm.model = opt_trim(&m.executor_model);
+        }
+        LlmOverridesScope::SavedModels => dto.saved_models = m.saved_models.clone(),
+    });
+}
+
+/// `GET` 现状 → 只覆盖本作用域 → `PUT`；任一步失败都**往上抛**（调用方决定怎么显示）。
+///
+/// `execution_mode` 不在任何作用域里：前端没有它的编辑入口，于是它只跟着基线来回。
+pub(crate) async fn put_llm_overrides_scoped(
+    scope: LlmOverridesScope,
+    loc: Locale,
+) -> Result<(), String> {
+    let mut file = fetch_llm_overrides(loc).await?;
+    merge_scope_into_server_dto(&mut file, scope);
+    put_llm_overrides(&file, loc).await
+}
+
+/// 同步入口（底栏等不知道 `async` 的调用方）：spawn 出去。
+///
+/// 失败在这里**看不到** —— 需要把失败显示给用户的路径请直接 `await`
+/// [`put_llm_overrides_scoped`]。
+pub(crate) fn flush_llm_overrides_to_server(scope: LlmOverridesScope, loc: Locale) {
     leptos::task::spawn_local(async move {
-        let snap = with_mem(|m| {
-            (
-                m.api_base.clone(),
-                m.model.clone(),
-                m.temperature.clone(),
-                m.llm_context_tokens.clone(),
-                m.executor_api_base.clone(),
-                m.executor_model.clone(),
-                m.execution_mode.clone(),
-                m.saved_models.clone(),
-            )
-        });
-        let mut file = LlmOverridesDto::default();
-        file.client_llm.api_base = opt_trim(&snap.0);
-        file.client_llm.model = opt_trim(&snap.1);
-        file.client_llm.temperature = opt_trim(&snap.2);
-        file.client_llm.llm_context_tokens = opt_trim(&snap.3);
-        // `llm_thinking_mode` 本机两态，服务端不再存储，PUT 不携带。
-        file.executor_llm.api_base = opt_trim(&snap.4);
-        file.executor_llm.model = opt_trim(&snap.5);
-        file.execution_mode = opt_trim(&snap.6);
-        file.saved_models = snap.7;
-        let _ = put_llm_overrides(&file, loc).await;
+        let _ = put_llm_overrides_scoped(scope, loc).await;
     });
 }
 
@@ -90,7 +111,8 @@ fn merge_persist_kind(acc: &mut Option<PersistKind>, kind: PersistKind) {
     }
 }
 
-/// 持久化非机密字段 + 可选密钥；密钥写入失败时返回 Err（不假装已保存）。
+/// 持久化非机密字段 + 可选密钥；写回服务端（`GET` → 只覆盖 `client_llm` → `PUT`）
+/// 或密钥写入失败时返回 Err（不假装已保存）。
 pub async fn persist_client_llm_to_storage_async(
     api_base: &str,
     model: &str,
@@ -109,7 +131,7 @@ pub async fn persist_client_llm_to_storage_async(
     });
     // 思考模式本机两态：同步写 webview `localStorage`（非机密偏好，不经服务端）。
     client_llm_cache::persist_llm_thinking_mode_local(llm_thinking_mode);
-    sync_llm_to_server_async(loc);
+    put_llm_overrides_scoped(LlmOverridesScope::ClientLlm, loc).await?;
     if let Some(k) = api_key_update {
         let kind = set_client_llm_api_key_async(k).await?;
         with_mem_mut(|m| m.api_key = k.trim().to_string());
@@ -118,7 +140,7 @@ pub async fn persist_client_llm_to_storage_async(
     Ok(None)
 }
 
-/// 同步入口（slash 等）：密钥路径内部 spawn；非密钥字段立即写入。
+/// 同步入口（底栏思考开关等）：缓存立即写入，服务端写回在后台 spawn —— 失败在这里看不到。
 pub fn persist_client_llm_to_storage(
     api_base: &str,
     model: &str,
@@ -140,7 +162,7 @@ pub fn persist_client_llm_to_storage(
     });
     // 思考模式本机两态：同步写 webview `localStorage`（非机密偏好，不经服务端）。
     client_llm_cache::persist_llm_thinking_mode_local(llm_thinking_mode);
-    sync_llm_to_server_async(loc);
+    flush_llm_overrides_to_server(LlmOverridesScope::ClientLlm, loc);
     if let Some(k) = api_key_update {
         let key = k.to_string();
         leptos::task::spawn_local(async move {
@@ -239,7 +261,7 @@ pub async fn persist_executor_llm_to_storage_async(
         m.executor_api_base = api_base.trim().to_string();
         m.executor_model = model.trim().to_string();
     });
-    sync_llm_to_server_async(loc);
+    put_llm_overrides_scoped(LlmOverridesScope::ExecutorLlm, loc).await?;
     if let Some(k) = api_key_update {
         let kind = set_executor_llm_api_key_async(k).await?;
         with_mem_mut(|m| m.executor_api_key = k.trim().to_string());
@@ -262,7 +284,7 @@ pub fn persist_executor_llm_to_storage(
             m.executor_api_key = k.trim().to_string();
         }
     });
-    sync_llm_to_server_async(loc);
+    flush_llm_overrides_to_server(LlmOverridesScope::ExecutorLlm, loc);
     if let Some(k) = api_key_update {
         let key = k.to_string();
         leptos::task::spawn_local(async move {
@@ -388,5 +410,92 @@ mod tests {
         assert_eq!(body["api_key"], "sk-primary");
         assert!(!body.to_string().contains("stale"));
         with_mem_mut(|m| *m = Default::default());
+    }
+
+    /// 服务端现状（`GET` 回来的基线）：三块都非空。
+    fn server_baseline() -> LlmOverridesDto {
+        serde_json::from_str(
+            r#"{"client_llm":{"api_base":"https://srv.example/v1","model":"srv-model"},
+                "executor_llm":{"api_base":"https://exec.example/v1","model":"exec-model"},
+                "execution_mode":"parallel",
+                "saved_models":[{"label":"srv-preset"}]}"#,
+        )
+        .expect("baseline dto")
+    }
+
+    /// 写 `client_llm` 的作用域**只**覆盖那一块：缓存里 `saved_models` 是空的（冷启动没水合），
+    /// 也不能把服务端那份抹掉（Server #1689）。
+    #[test]
+    fn client_scope_keeps_saved_models_and_executor_from_the_baseline() {
+        with_mem_mut(|m| {
+            *m = Default::default();
+            m.api_base = "https://new.example/v1".to_string();
+            m.model = "new-model".to_string();
+        });
+
+        let mut dto = server_baseline();
+        merge_scope_into_server_dto(&mut dto, LlmOverridesScope::ClientLlm);
+
+        assert_eq!(dto.client_llm.model.as_deref(), Some("new-model"));
+        assert_eq!(
+            dto.client_llm.api_base.as_deref(),
+            Some("https://new.example/v1")
+        );
+        assert_eq!(dto.saved_models.len(), 1, "saved_models 是别人的字段");
+        assert_eq!(dto.executor_llm.model.as_deref(), Some("exec-model"));
+        assert_eq!(dto.execution_mode.as_deref(), Some("parallel"));
+        with_mem_mut(|m| *m = Default::default());
+    }
+
+    /// 反之亦然：写「已保存模型」不动 `client_llm` / `executor_llm` / `execution_mode`。
+    #[test]
+    fn saved_models_scope_keeps_the_other_blocks_from_the_baseline() {
+        with_mem_mut(|m| {
+            *m = Default::default();
+            m.api_base = "https://stale-cache.example/v1".to_string();
+            m.saved_models = vec![serde_json::json!({"label": "mine"})];
+        });
+
+        let mut dto = server_baseline();
+        merge_scope_into_server_dto(&mut dto, LlmOverridesScope::SavedModels);
+
+        assert_eq!(dto.saved_models.len(), 1);
+        assert_eq!(dto.saved_models[0]["label"], "mine");
+        assert_eq!(
+            dto.client_llm.api_base.as_deref(),
+            Some("https://srv.example/v1"),
+            "缓存里的 client_llm 不归这个作用域"
+        );
+        assert_eq!(dto.executor_llm.model.as_deref(), Some("exec-model"));
+        with_mem_mut(|m| *m = Default::default());
+    }
+
+    #[test]
+    fn executor_scope_only_touches_executor_fields() {
+        with_mem_mut(|m| {
+            *m = Default::default();
+            m.executor_api_base = "https://exec2.example/v1".to_string();
+            m.executor_model = "exec2".to_string();
+        });
+
+        let mut dto = server_baseline();
+        merge_scope_into_server_dto(&mut dto, LlmOverridesScope::ExecutorLlm);
+
+        assert_eq!(dto.executor_llm.model.as_deref(), Some("exec2"));
+        assert_eq!(dto.client_llm.model.as_deref(), Some("srv-model"));
+        assert_eq!(dto.saved_models.len(), 1);
+        with_mem_mut(|m| *m = Default::default());
+    }
+
+    /// 空白值回写成「无」（`None`），不是空串 —— 服务端 `api_base: ""` 会被当成显式值。
+    #[test]
+    fn blank_cache_fields_merge_as_absent() {
+        with_mem_mut(|m| *m = Default::default());
+
+        let mut dto = server_baseline();
+        merge_scope_into_server_dto(&mut dto, LlmOverridesScope::ClientLlm);
+
+        assert_eq!(dto.client_llm.api_base, None);
+        assert_eq!(dto.client_llm.model, None);
     }
 }

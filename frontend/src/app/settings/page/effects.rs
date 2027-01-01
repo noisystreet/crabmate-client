@@ -88,6 +88,29 @@ pub(super) fn wire_settings_page_open_snapshot_effect(
     });
 }
 
+/// 「已保存模型」列表随 `client_llm_storage_tick`（水合完成 / 保存完成）重读，**并把同一份
+/// baseline 一起刷新**：列表被水合刷新而 baseline 还停在打开那一刻，设置页会把这个
+/// 「刚从服务端读到的列表」显示成未保存更改（`is_settings_dirty` 拿草稿比 baseline）。
+pub(super) fn wire_settings_page_saved_presets_tick_effect(
+    settings_page: RwSignal<bool>,
+    client_llm_storage_tick: RwSignal<u64>,
+    drafts: SettingsPageDraftSignals,
+    baselines: SettingsDirtyBaselines,
+) {
+    Effect::new(move |_| {
+        let _tick = client_llm_storage_tick.get();
+        if !settings_page.get() {
+            return;
+        }
+        let list = crate::api::load_saved_model_presets_from_storage();
+        // 先落 baseline 再落草稿：两者一致的那一刻它就算「已保存」。
+        let _ = baselines
+            .saved_model_presets
+            .try_update_value(|v| *v = list.clone());
+        drafts.saved_model_presets.set(list);
+    });
+}
+
 pub(super) fn wire_settings_page_dom_preview_effect(
     settings_page: RwSignal<bool>,
     theme: RwSignal<String>,

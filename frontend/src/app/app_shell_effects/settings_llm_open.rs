@@ -1,11 +1,13 @@
 //! 设置页面打开时，用 **`localStorage`** 与 **`/status`** 快照填充 LLM 草稿（高频订阅 `settings_page`，**不**订阅 `sessions`）。
 
 use leptos::prelude::*;
+use leptos::task::spawn_local;
 
 use crate::api::{
     StatusData, client_llm_storage_has_api_key, load_client_llm_text_fields_from_storage,
     load_saved_model_presets_from_storage,
 };
+use crate::i18n::Locale;
 
 use crate::app::app_signals::LLMSettingsSignals;
 use crate::app::shell::status::tasks_state::StatusTasksSignals;
@@ -22,6 +24,7 @@ pub struct WireSettingsLlmDraftsSignals {
     pub settings_page: RwSignal<bool>,
     pub status_tasks: StatusTasksSignals,
     pub llm: LLMSettingsSignals,
+    pub locale: RwSignal<Locale>,
 }
 
 /// 打开设置页面时，用 **`localStorage`** 与 **`/status`** 快照填充 LLM 草稿区。
@@ -29,6 +32,7 @@ pub fn wire_settings_llm_drafts_on_open(s: WireSettingsLlmDraftsSignals) {
     let WireSettingsLlmDraftsSignals {
         settings_page,
         status_tasks,
+        locale,
         llm:
             LLMSettingsSignals {
                 llm_api_base_draft,
@@ -47,6 +51,7 @@ pub fn wire_settings_llm_drafts_on_open(s: WireSettingsLlmDraftsSignals) {
                 executor_llm_has_saved_key,
                 executor_llm_settings_feedback,
                 saved_model_presets,
+                client_llm_storage_tick,
                 ..
             },
     } = s;
@@ -113,5 +118,20 @@ pub fn wire_settings_llm_drafts_on_open(s: WireSettingsLlmDraftsSignals) {
         executor_llm_has_saved_key.set(crate::api::executor_llm_storage_has_api_key());
         executor_llm_settings_feedback.set(None);
         saved_model_presets.set(load_saved_model_presets_from_storage());
+    });
+
+    // 打开设置页时若还没成功水合过（启动那一发失败 / serve 后起），补一发再刷新列表：
+    // 否则列表看着是空的，而保存会被 `require_overrides_hydrated` 挡下（Server #1689）。
+    // 列表本身的「水合后重读」在设置页一侧带 baseline 一起做
+    // （`wire_settings_page_saved_presets_tick_effect`，那边才拿得到 baseline）。
+    Effect::new(move |_| {
+        if !settings_page.get() || crate::api::llm_overrides_hydrated() {
+            return;
+        }
+        let loc = locale.get_untracked();
+        spawn_local(async move {
+            crate::api::client_llm_storage::hydrate_client_llm_from_server(loc).await;
+            client_llm_storage_tick.update(|t| *t = t.saturating_add(1));
+        });
     });
 }

@@ -179,6 +179,7 @@ fn wire_phase2_persisted_prefs_dom_and_settings_hooks(app: &AppSignals) {
         settings_page: app.modal.settings_page,
         status_tasks: app.to_status_tasks(),
         llm: app.llm_settings,
+        locale: app.shell_ui.locale,
     });
 }
 

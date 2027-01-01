@@ -8,6 +8,7 @@ use super::chrome::{SettingsPageChrome, SettingsPageChromeCtx};
 use super::effects::{
     SettingsPageOpenBaselineWire, wire_settings_page_dom_preview_effect,
     wire_settings_page_hash_section_effect, wire_settings_page_open_snapshot_effect,
+    wire_settings_page_saved_presets_tick_effect,
 };
 use super::form_signals::SettingsPageFormSignals;
 use super::form_snapshot::{SettingsPageDraftSignals, form_current_untracked};
@@ -104,6 +105,12 @@ pub fn SettingsPageView(input: SettingsPageViewInput) -> impl IntoView {
             llm_settings_feedback: form.llm_settings_feedback,
             executor_llm_settings_feedback: form.executor_llm_settings_feedback,
         },
+        baselines,
+    );
+    wire_settings_page_saved_presets_tick_effect(
+        settings_page,
+        form.client_llm_storage_tick,
+        drafts,
         baselines,
     );
     wire_settings_page_dom_preview_effect(
