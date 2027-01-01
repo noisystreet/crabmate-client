@@ -5,6 +5,7 @@ use std::collections::BTreeMap;
 
 use crabmate_client_api::context_axis::new_session_baseline_prompt_tokens;
 use crabmate_client_api::permission::PermissionView;
+use crabmate_client_api::status_shell::project_status_shell;
 use serde_json::Value;
 
 /// serve 默认偏好（`GET /status?view=shell`），override 未设置时状态行回退显示。
@@ -70,33 +71,27 @@ pub struct ServeDefaults {
 }
 
 impl ServeDefaults {
-    /// 从 `/status?view=shell` 的 JSON 提取默认 model/role/mode。
+    /// 从 `/status?view=shell` 的 JSON 提取默认 model/role/mode 等。
+    ///
+    /// 键名与「缺字段 = 没给（不是给了空值）」的口径都在共享层
+    /// `crabmate_client_api::status_shell`（契约字段改名时那边转红；本文件只把投影摆到
+    /// TUI 的字段上）。
     #[must_use]
     pub fn from_status(v: &Value) -> Self {
-        let field = |k: &str| {
-            v.get(k)
-                .and_then(Value::as_str)
-                .map(str::trim)
-                .filter(|s| !s.is_empty())
-                .map(str::to_string)
-        };
+        let p = project_status_shell(v);
         Self {
-            model: field("model"),
-            role: field("default_agent_role_id"),
-            mode: field("default_session_mode"),
-            baseline_prompt_tokens_by_role: baseline_by_role(v),
+            model: p.model,
+            role: p.default_agent_role_id,
+            mode: p.default_session_mode,
+            baseline_prompt_tokens_by_role: p.baseline_prompt_tokens_by_role,
             // `/status` 不提供生效等级；由 worker 另拉 `/permission` 后回填。
             permission_view: None,
             // 同理：`/status` 没有任何 git 信息，由 worker 另拉 `/workspace/git` 后回填。
             git_branch: None,
             git_dirty: None,
-            conversation_store_sqlite_active: v
-                .get("conversation_store_sqlite_active")
-                .and_then(Value::as_bool),
-            conversation_store_sqlite_path_configured: v
-                .get("conversation_store_sqlite_path_configured")
-                .and_then(Value::as_bool),
-            agent_role_ids: string_list(v, "agent_role_ids"),
+            conversation_store_sqlite_active: p.conversation_store_sqlite_active,
+            conversation_store_sqlite_path_configured: p.conversation_store_sqlite_path_configured,
+            agent_role_ids: p.agent_role_ids,
         }
     }
 
@@ -168,41 +163,6 @@ pub(super) fn keep_known_view(
     }
     fresh
 }
-
-/// 解析字符串数组字段（`agent_role_ids` 之类）；缺失 / 非数组 / 非字符串项一律跳过。
-///
-/// 老 serve 没有这个字段时返回空 vec，而不是报错：`/agent list` 会据此说
-/// 「该 serve 未提供 role 列表」，比「拉取失败」准确 —— 请求其实是成功的。
-fn string_list(v: &Value, key: &str) -> Vec<String> {
-    v.get(key)
-        .and_then(Value::as_array)
-        .map(|a| {
-            a.iter()
-                .filter_map(Value::as_str)
-                .map(str::trim)
-                .filter(|s| !s.is_empty())
-                .map(str::to_string)
-                .collect()
-        })
-        .unwrap_or_default()
-}
-
-/// 解析 `tiktoken_new_session_baseline_by_agent_role`（role → tokens）；非对象 / 非数字项跳过。
-fn baseline_by_role(v: &Value) -> BTreeMap<String, u32> {
-    v.get("tiktoken_new_session_baseline_by_agent_role")
-        .and_then(Value::as_object)
-        .map(|m| {
-            m.iter()
-                .filter_map(|(k, val)| {
-                    val.as_u64()
-                        .and_then(|n| u32::try_from(n).ok())
-                        .map(|n| (k.clone(), n))
-                })
-                .collect()
-        })
-        .unwrap_or_default()
-}
-
 #[cfg(test)]
 mod tests {
     use super::ServeDefaults;

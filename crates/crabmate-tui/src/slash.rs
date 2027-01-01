@@ -8,6 +8,7 @@ use crate::serve::{
     set_workspace_auto_reset,
 };
 use anyhow::Result;
+use crabmate::cm_api_contract::StatusShellView;
 use crabmate_client_api::chat_export::{ExportFormat, export_messages};
 use crabmate_client_api::paths;
 use crabmate_client_api::slash_caps::{self, Surface};
@@ -136,35 +137,58 @@ fn print_version() {
 }
 
 /// `GET /status?view=shell`：打印 serve 当前模型 / 端点 / 会话模式等。
+///
+/// 读的是**契约类型** `StatusShellView`，不是手写 key：契约字段改名时这里编译报错，而不是
+/// 静默打一行 `-`（`serve_defaults` 那份投影见 `crabmate_client_api::status_shell`）。
 async fn handle_status(client: &ServeClient) -> Result<()> {
     let v: Value = client.get_json(paths::STATUS_SHELL).await?;
-    let str_field = |k: &str| {
-        v.get(k)
-            .and_then(Value::as_str)
-            .filter(|s| !s.is_empty())
-            .unwrap_or("-")
-            .to_string()
-    };
-    let num_field = |k: &str| {
-        v.get(k)
-            .and_then(Value::as_u64)
-            .map_or_else(|| "-".to_string(), |n| n.to_string())
-    };
-    println!("status:               {}", str_field("status"));
-    println!("model:                {}", str_field("model"));
-    println!("api_base:             {}", str_field("api_base"));
-    println!(
-        "default_agent_role:   {}",
-        str_field("default_agent_role_id")
-    );
-    println!(
-        "default_session_mode: {}",
-        str_field("default_session_mode")
-    );
-    println!("executor_model:       {}", str_field("executor_model"));
-    println!("llm_context_tokens:   {}", num_field("llm_context_tokens"));
-    println!("context_char_budget:  {}", num_field("context_char_budget"));
+    let view: StatusShellView =
+        serde_json::from_value(v).map_err(|e| anyhow::anyhow!("status: 响应解析失败：{e}"))?;
+    for line in status_dump_lines(&view) {
+        println!("{line}");
+    }
     Ok(())
+}
+
+/// `/status` 打印的那 8 行（纯函数，便于单测）。
+///
+/// 空串 / `0` 一律打 `-`：这几个槽在契约里是非 `Option` 的 `String` / 数字（缺省即空值），
+/// 原样印出来会让「没有」看着像「有但为空」。
+fn status_dump_lines(view: &StatusShellView) -> Vec<String> {
+    let text = |s: &str| {
+        let t = s.trim();
+        if t.is_empty() {
+            "-".to_string()
+        } else {
+            t.to_string()
+        }
+    };
+    let nonzero = |n: u64| {
+        if n == 0 {
+            "-".to_string()
+        } else {
+            n.to_string()
+        }
+    };
+    vec![
+        format!("status:               {}", text(&view.status)),
+        format!("model:                {}", text(&view.model)),
+        format!("api_base:             {}", text(&view.api_base)),
+        format!(
+            "default_agent_role:   {}",
+            text(view.default_agent_role_id.as_deref().unwrap_or(""))
+        ),
+        format!("default_session_mode: {}", text(&view.default_session_mode)),
+        format!("executor_model:       {}", text(&view.executor_model)),
+        format!(
+            "llm_context_tokens:   {}",
+            nonzero(u64::from(view.llm_context_tokens))
+        ),
+        format!(
+            "context_char_budget:  {}",
+            nonzero(u64::try_from(view.context_char_budget).unwrap_or(0))
+        ),
+    ]
 }
 
 fn slash_head(trimmed: &str) -> Option<String> {
@@ -535,5 +559,35 @@ mod tests {
         assert_eq!(workspace_set_payload("/data/proj"), Ok("/data/proj".into()));
         // 近似词照旧当路径：`defaults` 不是清除词。
         assert_eq!(workspace_set_payload("defaults"), Ok("defaults".into()));
+    }
+
+    /// `/status` 那 8 行：契约里非 `Option` 的槽缺省是空串 / `0` → 打 `-`。
+    ///
+    /// 顺带钉住「`default_session_mode` 缺省打的是契约默认 `act` 而不是 `-`」—— 那是换成
+    /// 契约类型后与手写 key 时代唯一可见的差别（见 `client_shared_logic.md` §4.31）。
+    #[test]
+    fn status_dump_renders_dashes_for_empty_and_zero() {
+        let view: StatusShellView = serde_json::from_value(serde_json::json!({
+            "status": "ok",
+            "model": "",
+            "api_base": "http://127.0.0.1:8080",
+            "executor_model": "",
+            "llm_context_tokens": 0,
+            "context_char_budget": 2048
+        }))
+        .expect("契约必填字段齐全即可解析");
+        let lines = status_dump_lines(&view);
+        assert_eq!(lines.len(), 8, "固定 8 行：{lines:?}");
+        assert!(lines[0].ends_with("ok"), "{lines:?}");
+        assert!(lines[1].ends_with('-'), "空 model 打 `-`：{lines:?}");
+        assert!(lines[2].ends_with("http://127.0.0.1:8080"), "{lines:?}");
+        assert!(lines[3].ends_with('-'), "没给默认角色打 `-`：{lines:?}");
+        assert!(lines[4].ends_with("act"), "契约默认档打在值位上：{lines:?}");
+        assert!(
+            lines[5].ends_with('-'),
+            "空 executor_model 打 `-`：{lines:?}"
+        );
+        assert!(lines[6].ends_with('-'), "0 打 `-`：{lines:?}");
+        assert!(lines[7].ends_with("2048"), "{lines:?}");
     }
 }
