@@ -23,8 +23,11 @@ use leptos::task::spawn_local;
 use leptos_dom::helpers::request_animation_frame;
 use wasm_bindgen::JsCast;
 
-use crabmate_client_api::conversation_state::{ConversationStateOutcome, ConversationStatePatch};
+use crabmate_client_api::conversation_state::ConversationStateOutcome;
 use crabmate_client_api::permission::{PermissionView, normalize_level};
+use crabmate_client_api::{
+    LevelWritePlan, confirms_intent, permission_level_patch, plan_level_write,
+};
 
 use crate::api::{PermissionFetch, fetch_permission, post_conversation_state};
 use crate::app::shell::runtime_context::try_chat_shell_ctx;
@@ -259,7 +262,16 @@ pub(crate) fn apply_permission_level(
         done(LevelOutcome::UnknownLevel);
         return;
     };
-    if target.turn_in_flight.is_some_and(|m| m.get_untracked()) {
+    // 守卫顺序与请求形状在共享层（`plan_level_write` / `permission_level_patch`）—— 与 TUI
+    // 的 `apply_permission_level`、设置页 `apply_level_selection` 同一份判定。
+    let bound = target
+        .chat
+        .and_then(|c| c.session_sync.with(|s| s.stream_conversation_id()));
+    let plan = plan_level_write(
+        target.turn_in_flight.is_some_and(|m| m.get_untracked()),
+        bound.is_some(),
+    );
+    if plan == LevelWritePlan::RefusedTurnRunning {
         done(LevelOutcome::TurnRunning);
         return;
     }
@@ -268,22 +280,12 @@ pub(crate) fn apply_permission_level(
     target
         .owner
         .set(target.chat.map(|c| c.active_id.get_untracked()));
-    let Some(chat) = target.chat else {
+    let Some(cid) = bound else {
+        // 没有已持久化会话（也没有壳层 ctx）：服务端不做 upsert，意图随下一条消息生效。
         done(LevelOutcome::IntentOnly);
         return;
     };
-    let Some(cid) = chat.session_sync.with(|s| s.stream_conversation_id()) else {
-        // 没有已持久化会话：服务端不做 upsert，意图随下一条消息生效。
-        done(LevelOutcome::IntentOnly);
-        return;
-    };
-    let patch = ConversationStatePatch {
-        conversation_id: Some(cid),
-        permission_level: Some(level.to_string()),
-        // 只发改的这一列（部分更新）。
-        session_mode: None,
-        agent_role: None,
-    };
+    let patch = permission_level_patch(&cid, level);
     if let Some(p) = target.pending {
         p.set(true);
     }
@@ -300,8 +302,9 @@ pub(crate) fn apply_permission_level(
             return;
         }
         if let Some(p) = target.pending {
-            // 只有成功写回才算「确认」；失败时意图仍未被服务端确认，标记保留。
-            p.set(!matches!(outcome, Ok(ConversationStateOutcome::Ok(_))));
+            // 只有共享层判定的「确认」才清标记（`confirms_intent`）—— `NotFound` / `Unsupported`
+            // / `Failed` 与传输错误都还没被服务端确认。
+            p.set(!outcome.as_ref().is_ok_and(confirms_intent));
         }
         done(match outcome {
             Ok(ConversationStateOutcome::Ok(view)) => LevelOutcome::Applied(view.permission),

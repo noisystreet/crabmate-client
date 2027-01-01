@@ -10,7 +10,6 @@
 use std::sync::mpsc;
 
 use super::super::serve_defaults::ServeDefaults;
-use super::super::status_info::perm_value;
 use super::super::test_support::{test_app, test_client, test_prefs};
 use super::super::worker::WorkerJob;
 use super::LaneApp;
@@ -41,14 +40,10 @@ fn app<'a>(
     test_app(client, prefs, ui_rx, ui_tx, job_tx)
 }
 
-/// 状态行 `perm` 段的最终文本（与渲染同一条路径：`status_info` + 共享层 `perm_value`）。
+/// 状态行 `perm` 段的最终文本（与渲染同一条路径：`status_info` 已用共享层
+/// `perm_display_with` 合成好）。
 fn perm_text(app: &LaneApp<'_>) -> Option<String> {
-    let info = app.status_info();
-    perm_value(
-        info.permission_intent.as_deref(),
-        info.permission.as_deref(),
-        info.permission_pending,
-    )
+    app.status_info().permission
 }
 
 /// 写请求在途：只显示意图并标 `~`，**不**并列。
@@ -164,4 +159,41 @@ fn a_failed_status_read_is_not_a_confirmation() {
     app.on_serve_status(Some("A".to_string()), Ok(ServeDefaults::default()));
     assert!(app.st.permission_pending);
     assert_eq!(perm_text(&app), Some("~unrestricted".to_string()));
+}
+
+/// 没有已持久化会话：裸 `/permission` 的档位不是「此刻生效」，**不与意图并列**。
+///
+/// 回归：曾经在「切到新会话后 `/perm unrestricted`」时显示 `unrestricted→approved` ——
+/// 左侧是刚选的意图，右侧是配置默认档。规则本身由共享层 `perm_display_with` 的用例钉住
+/// （`bound` 那一维），这条钉的是 **TUI 侧接线**：`perm_status_text` 真的把
+/// `bound = conversation_id.is_some()` 传下去了（改前 `perm_value` 里硬编码 `true`）。
+#[test]
+fn an_unbound_session_never_pairs_intent_with_the_config_default() {
+    let client = test_client();
+    let mut prefs = test_prefs();
+    let (job_tx, job_rx) = mpsc::channel();
+    let mut app = app(&client, &mut prefs, job_tx);
+
+    // 注意：`conversation_id` 仍是 `None`。
+    app.st.serve_defaults = Some(defaults_with_permission("approved"));
+    app.apply_permission_level("unrestricted");
+
+    assert!(job_rx.try_recv().is_err(), "无会话时不发写请求");
+    assert_eq!(
+        perm_text(&app),
+        Some("unrestricted".to_string()),
+        "无已绑定会话时不得并列成 `unrestricted→approved`"
+    );
+}
+
+/// 没有会话也没有意图：读数标成估算 `~`（「下一条消息会落到哪」），不是「此刻生效」。
+#[test]
+fn an_unbound_session_without_intent_marks_the_level_as_estimated() {
+    let client = test_client();
+    let mut prefs = test_prefs();
+    let (job_tx, _job_rx) = mpsc::channel();
+    let mut app = app(&client, &mut prefs, job_tx);
+
+    app.st.serve_defaults = Some(defaults_with_permission("approved"));
+    assert_eq!(perm_text(&app), Some("~approved".to_string()));
 }

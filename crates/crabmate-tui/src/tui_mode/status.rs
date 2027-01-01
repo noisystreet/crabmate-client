@@ -86,7 +86,8 @@ pub(super) const PERM_LABEL: &str = "perm";
 ///
 /// 占位**不是**猜档位：`—` 明说「不知道」，仍然不拿 `permission_level_default` 顶替 ——
 /// 那是「没有会话意图时会落到哪」，不是「此刻是哪」。语义照旧由
-/// [`super::status_info::perm_value`] 给（它仍返回 `None` 表达未知），占位只在这一层加。
+/// `permission_intent::perm_status_text` 给（共享层 `perm_display_with`，`None` = 未知），
+/// 占位只在这一层加。
 pub(super) const PERM_UNKNOWN_TEXT: &str = "—";
 
 /// `mode` 段的文案标签（`ask` / `plan` / `act` 的会话模式）。
@@ -308,19 +309,19 @@ pub(super) fn environment_segments(info: &StatusInfo, budget: usize) -> Vec<Segm
         value: view_text(info.editor_open),
         priority: priority::VIEW_MODE,
     });
-    // 第 2 段是 `perm`，**恒在**：`status_info::perm_value` 拿不到值（老 serve 没有
+    // 第 2 段是 `perm`，**恒在**：`info.permission` 为 `None`（老 serve 没有
     // `/permission`、这次读失败、刚切会话还没重拉）时画占位 `—`，而不是整段消失 ——
     // 与 `ctx`（无实测画 `—`）、`role`（缺值画 `默认`）同一条规矩。段消失的两种后果：
     // 状态栈第二行随刷新跳动（`serve` 上下挪一格），以及「想点的时候找不到」那个入口
     // （点这一段才开得出档位菜单）。占位不是猜档位，理由见 [`PERM_UNKNOWN_TEXT`]。
     out.push(Segment {
         label: PERM_LABEL,
-        value: super::status_info::perm_value(
-            info.permission_intent.as_deref(),
-            info.permission.as_deref(),
-            info.permission_pending,
-        )
-        .unwrap_or_else(|| PERM_UNKNOWN_TEXT.to_string()),
+        // 显示文本已由共享层 `perm_display_with` 合成（见 `permission_intent::perm_status_text`，
+        // 与 Desktop chip 同一份）；`None` = 意图与生效都不知道 —— 画占位而不是整段消失。
+        value: info
+            .permission
+            .clone()
+            .unwrap_or_else(|| PERM_UNKNOWN_TEXT.to_string()),
         priority: priority::PERM,
     });
     out.push(Segment {

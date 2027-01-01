@@ -10,6 +10,7 @@ use crabmate_client_api::conversation_state::{
     ConversationStateOutcome, ConversationStatePatch, classify_conversation_state_response,
 };
 use crabmate_client_api::paths;
+use crabmate_client_api::permission_level_patch;
 use reqwest::header::{CONTENT_TYPE, HeaderValue};
 
 pub use crabmate_client_api::ConversationMessagesResponse;
@@ -117,12 +118,7 @@ pub async fn write_permission_level(
     conversation_id: &str,
     level: &str,
 ) -> Result<ConversationStateOutcome, TermError> {
-    let patch = ConversationStatePatch {
-        conversation_id: Some(conversation_id.to_string()),
-        permission_level: Some(level.to_string()),
-        session_mode: None,
-        agent_role: None,
-    };
+    let patch = permission_level_patch(conversation_id, level);
     let (status, body) = post_conversation_state(client, &patch).await?;
     Ok(classify_conversation_state_response(status, &body))
 }

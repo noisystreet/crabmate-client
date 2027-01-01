@@ -18,6 +18,8 @@
 //! 的 chip 也没有「清除」这一档 —— 那等于要求服务端支持删除意图列，属于契约变更。
 
 use crabmate_client_api::conversation_state::ConversationStateOutcome;
+use crabmate_client_api::permission::perm_display_with;
+use crabmate_client_api::{LevelWritePlan, confirms_intent, plan_level_write};
 use crossterm::event::{KeyCode, KeyEvent};
 use ratatui::layout::Rect;
 
@@ -27,54 +29,28 @@ use super::worker::WorkerJob;
 use crate::tui_mode::controls::clear_word;
 use crate::tui_mode::state::LineKind;
 
-/// 状态行 `perm` 段两个字段的取值：`(生效侧, 意图侧)`，交给 `status_info::perm_value` 组合。
-///
-/// `bound` = 有没有已持久化 `conversation_id`。这件事**必须**参与判断，因为同一句
-/// `GET /permission` 在两种状态下回答的是两个问题：
-/// - 有会话：`conversation_id=…` → 「这个会话此刻是哪一档」（会话意图 + min 链），
-///   所以两侧可以并列成 `意图→生效`；
-/// - 没有会话：裸请求 → 「配置默认档 + 无会话意图」（`level_source: config`）。把它摆在
-///   `意图→生效` 的右侧，就把「这条意图随下一条消息生效」读成了「服务端把我钳制到了
-///   approved」—— 完全不同的结论，而且那个档位与当前会话毫无关系（会话还不存在）。
-///
-/// 所以无会话时：有意图就只给意图；没有意图就把读数标成估算 `~approved`（与状态行
-/// `~12k` 的上下文基线同一套记号：**不是**「此刻生效」），既不出现箭头，也不让该段
-/// 消失 —— 它还得可点，否则新会话里唯一的选档入口就没了（菜单的 `available` 仍来自
-/// 同一份裸投影，那是新会话唯一能拿到选项的地方）。
-#[must_use]
-pub(super) fn status_values(
-    bound: bool,
-    intent: Option<&str>,
-    level: Option<&str>,
-) -> (Option<String>, Option<String>) {
-    let intent = intent
-        .map(str::trim)
-        .filter(|s| !s.is_empty())
-        .map(str::to_string);
-    let level = level.map(str::trim).filter(|s| !s.is_empty());
-    if bound {
-        return (level.map(str::to_string), intent);
-    }
-    match intent {
-        Some(i) => (None, Some(i)),
-        None => (level.map(|l| format!("~{l}")), None),
-    }
-}
-
 impl LaneApp<'_> {
-    /// 状态行 `perm` 段的两侧值；口径见 [`status_values`]。
+    /// 状态行 `perm` 段显示什么（已合成的文本；`None` = 意图与生效都拿不到）。
     ///
-    /// 单独一个方法而不是在 `status_info` 里就地算：`status_info` 已贴着 `mod.rs` 的
-    /// 920 行门禁，把「有没有已绑定会话」这条判断留在本模块也更好找。
-    pub(super) fn perm_status_values(&self) -> (Option<String>, Option<String>) {
-        status_values(
+    /// 判定在共享层 [`perm_display_with`]（与 Desktop chip 同一份）。`bound` = 有没有已持久化
+    /// `conversation_id` —— 这件事**必须**参与判断，因为同一句 `GET /permission` 在两种状态下
+    /// 回答的是两个问题：有会话是「这个会话此刻是哪一档」，没有会话是「配置默认档 + 无会话
+    /// 意图」。把后者摆到 `意图→生效` 的右侧，就把「这条意图随下一条消息生效」读成了「服务端
+    /// 把我钳制到了某档」。
+    ///
+    /// 单独一个方法而不是在 `status_info` 里就地算：`status_info` 已贴着 `mod.rs` 的 920 行
+    /// 门禁，把「有没有已绑定会话 / 意图是否在途」这条判断留在本模块也更好找。
+    pub(super) fn perm_status_text(&self) -> Option<String> {
+        perm_display_with(
             self.st.conversation_id.is_some(),
             self.overrides.permission_level.as_deref(),
             self.st
                 .serve_defaults
                 .as_ref()
                 .and_then(|d| d.effective_level()),
+            self.st.permission_pending,
         )
+        .map(|d| d.plain())
     }
 
     /// `/perm [<level>]`：查询 / 设置 / 清除。
@@ -113,14 +89,14 @@ impl LaneApp<'_> {
                 .push_line(LineKind::System, "permission level: (empty, ignored)");
             return;
         }
-        // 回合进行中一律不换档，与 `/workspace <路径>` / 项目池切换同一条守卫
-        // （`workspace_cmd::switch_ws_project`）：本轮 `/chat` 早已带着开跑时的档位发出，
-        // 飞行中的工具按哪一档判定不该在一轮内前后不一致。
+        // 守卫顺序在共享层（[`plan_level_write`]）：**先看回合**（回合中拒绝，且连意图都不写），
+        // 再看有没有已持久化会话 —— 与 Desktop 底栏 chip / 设置页权限块同一份判定。
         //
         // 不做「先改意图、等回合结束再落盘」：那正是中间态的来源 —— 意图立刻变、生效投影
         // 要等写回包（而 worker 串行，写权限排在回合后面），状态行于是挂着
         // `意图→生效`，读起来像「服务端把我钳制了」，实际只是还没发出去。
-        if self.st.running {
+        let plan = plan_level_write(self.st.running, self.st.conversation_id.is_some());
+        if plan == LevelWritePlan::RefusedTurnRunning {
             self.st.push_line(
                 LineKind::System,
                 concat!(
@@ -137,12 +113,16 @@ impl LaneApp<'_> {
             LineKind::System,
             &format!("permission level intent: {level}"),
         );
-        let Some(cid) = self.st.conversation_id.clone() else {
+        if plan == LevelWritePlan::IntentOnly {
+            // 没有已持久化会话：服务端不做 upsert，意图随下一条消息生效。
             self.st.push_line(
                 LineKind::System,
                 "permission level: no persisted conversation yet — the intent applies with the next message",
             );
             return;
+        }
+        let Some(cid) = self.st.conversation_id.clone() else {
+            return; // `PersistNow` 已保证有已持久化会话
         };
         self.st.permission_pending = true;
         self.st.permission_generation = self.st.permission_generation.wrapping_add(1);
@@ -165,12 +145,15 @@ impl LaneApp<'_> {
         if generation != self.st.permission_generation {
             return;
         }
-        if matches!(outcome, Ok(ConversationStateOutcome::Ok(_))) {
+        // 「这份回包算不算确认」在共享层（[`confirms_intent`]）：只有 `Ok` 算 —— 那时用回包
+        // 自带的写后投影刷新生效档并清掉 `pending`。其余（会话不在 / 老 serve / 写失败 /
+        // 传输错误）都**不算**：那份「生效档」已不代表此刻生效，折掉它 —— 否则状态行会一直
+        // 挂着 `意图→旧档`，读起来像「服务端把我钳制了」；`pending` **不**清：这条意图确实
+        // 还没被确认，状态行继续显示 `~<意图>`。
+        let confirmed = outcome.as_ref().is_ok_and(confirms_intent);
+        if confirmed {
             self.st.permission_pending = false;
         } else if let Some(d) = self.st.serve_defaults.as_mut() {
-            // 写没成功：那份「生效档」已不代表此刻生效（请求没落地 / 会话不在 / 老 serve），
-            // 折掉它 —— 否则状态行会一直挂着 `意图→旧档`，读起来像「服务端把我钳制了」。
-            // pending **不**清：这条意图确实还没被确认，状态行继续显示 `~<意图>`。
             d.permission_view = None;
         }
         match outcome {
@@ -224,103 +207,6 @@ mod read_failure_tests;
 #[cfg(test)]
 #[path = "permission_pending_tests.rs"]
 mod pending_tests;
-
-#[cfg(test)]
-mod tests {
-    use super::super::status_info::perm_value;
-    use super::status_values;
-
-    #[test]
-    fn same_intent_and_effective_collapse_to_one_value() {
-        assert_eq!(
-            perm_value(Some("workspace"), Some("workspace"), false),
-            Some("workspace".to_string())
-        );
-    }
-
-    #[test]
-    fn higher_intent_shows_both_sides() {
-        // 意图被 ceiling 钳制：两个值都要出现，否则用户以为切换没生效。
-        assert_eq!(
-            perm_value(Some("unrestricted"), Some("read"), false),
-            Some("unrestricted→read".to_string())
-        );
-    }
-
-    #[test]
-    fn no_intent_shows_effective_and_unknown_shows_nothing() {
-        assert_eq!(
-            perm_value(None, Some("approved"), false),
-            Some("approved".to_string())
-        );
-        // 两者都不知道 → 整段不显示（不猜默认档）。
-        assert_eq!(perm_value(None, None, false), None);
-        // 空白意图等同没有。
-        assert_eq!(
-            perm_value(Some("  "), Some("read"), false),
-            Some("read".to_string())
-        );
-        // 只有意图、投影还没回来：仍显示意图，别让状态行闪没一次。
-        assert_eq!(
-            perm_value(Some("read"), None, false),
-            Some("read".to_string())
-        );
-    }
-
-    /// 没有已绑定会话：裸 `/permission` 的档位不是「此刻生效」，绝不与意图并列。
-    ///
-    /// 回归用例：曾经在「切到新会话后 `/perm unrestricted`」时显示
-    /// `unrestricted→approved` —— 左侧是用户刚选的意图，右侧是配置默认档，读起来像
-    /// 「服务端把我钳制了」，实际只是「随下一条消息生效」（会话都还不存在）。
-    #[test]
-    fn no_bound_conversation_never_pairs_intent_with_a_default() {
-        // 有意图：只显示意图；生效侧为空 → 不出现箭头。
-        let (effective, intent) = status_values(false, Some("unrestricted"), Some("approved"));
-        assert_eq!(effective, None);
-        assert_eq!(intent.as_deref(), Some("unrestricted"));
-        assert_eq!(
-            perm_value(intent.as_deref(), effective.as_deref(), false),
-            Some("unrestricted".to_string())
-        );
-        // 没意图：读数标成估算（同一个 `~` 记号，说明「下一条消息会落到哪」而不是
-        // 「此刻生效」）；段不能消失——它还得可点开菜单。
-        let (effective, intent) = status_values(false, None, Some("approved"));
-        assert_eq!(intent, None);
-        assert_eq!(
-            perm_value(intent.as_deref(), effective.as_deref(), false),
-            Some("~approved".to_string())
-        );
-        // 读数都没有：整段不显示。
-        let (effective, intent) = status_values(false, Some("  "), None);
-        assert_eq!(
-            perm_value(intent.as_deref(), effective.as_deref(), false),
-            None
-        );
-    }
-
-    /// 已绑定会话：两侧照旧并列（这是箭头唯一有意义的场合）。
-    #[test]
-    fn bound_conversation_pairs_intent_with_the_effective_level() {
-        let (effective, intent) = status_values(true, Some("unrestricted"), Some(" approved "));
-        assert_eq!(effective.as_deref(), Some("approved"));
-        assert_eq!(
-            perm_value(intent.as_deref(), effective.as_deref(), false),
-            Some("unrestricted→approved".to_string())
-        );
-        // 无意图：只显示生效档，且不带 `~`（会话已存在，这就是此刻的档）。
-        let (effective, intent) = status_values(true, None, Some("approved"));
-        assert_eq!(
-            perm_value(intent.as_deref(), effective.as_deref(), false),
-            Some("approved".to_string())
-        );
-        // 空白读数当未知（老 serve / 解析出空串），不当成一个档位。
-        let (effective, intent) = status_values(true, Some("read"), Some("   "));
-        assert_eq!(
-            perm_value(intent.as_deref(), effective.as_deref(), false),
-            Some("read".to_string())
-        );
-    }
-}
 
 /// 状态行 `perm` 段点开的档位菜单（模态：开着时键盘只在菜单内消费）。
 ///
@@ -387,7 +273,8 @@ impl LaneApp<'_> {
     ///
     /// 为什么必须重拉：没有会话时 `/permission` 是裸请求，回的是「配置默认档 + 无会话意图」；
     /// 有了 id 才是「这个会话此刻哪一档」（会话意图 + min 链）。不重拉，状态行会一直拿裸投影
-    /// 的默认档当这个会话的生效档 —— `status_values` 正是靠「有没有 id」区分这两件事的。
+    /// 的默认档当这个会话的生效档 —— 共享层 `perm_display_with` 的 `bound` 正是靠「有没有
+    /// id」区分这两件事的。
     /// 普通回合 id 不变，因此不额外打这两个请求。
     pub(super) fn adopt_turn_conversation(&mut self, conversation_id: &str) {
         let changed = self.st.conversation_id.as_deref() != Some(conversation_id);
