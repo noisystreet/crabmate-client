@@ -142,8 +142,20 @@
   /*
    * 主题敏感覆层（默认深色；其它预设见 frontend/themes/*.css）。
    */
+  /* 全局选区底（**不透明**混色：Chromium 里被选中的字按 `--selection-color` 重画，观感最实）。
+     需要「半透明」或「可见字形不在自己身上」的表面改用下面的 `--selection-bg-soft`。 */
   --selection-bg: color-mix(in srgb, var(--accent) 22%, var(--surface));
   --selection-color: var(--text);
+  /* 半透明选区底：给需要**透出下层内容**的选区用 —— 聊天区 transcript，以及 composer 里那条
+   * 「文字透明、可见字形在镜像层」的 textarea（`layout-chat.css` 的
+   * `.composer-input--mirror-overlay::selection`）。
+   *
+   * **为什么必须半透明**：WebKit（桌面壳内核）把**不透明**的 `::selection` 底色画成近黑
+   * （实测 #040625 —— 用 `color-mix(accent 22%, surface)` 这类不透明值也是这个色），叠在深色
+   * 面上等于「选中看不见」；半透明才照原意画（实测 accent 54% 叠 `#161727` → #576390）。
+   * Chromium 两种都画得对，所以这条只为桌面壳而设，值取 54% 与聊天区同一档。
+   * 终端里那条同理，见 `--terminal-panel-selection-bg`。 */
+  --selection-bg-soft: color-mix(in srgb, var(--accent) 54%, transparent);
   --page-bg-decor-html:
     radial-gradient(ellipse 120% 80% at 100% -20%, var(--accent-glow), transparent 56%),
     radial-gradient(ellipse 80% 50% at -10% 100%, color-mix(in srgb, var(--accent) 3.5%, transparent), transparent 50%);
