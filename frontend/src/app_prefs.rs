@@ -6,34 +6,16 @@ use crabmate_client_api::context_axis::new_session_baseline_prompt_tokens;
 
 use crate::api::StatusData;
 
-/// 偏好里可选的主题（含 **`system`**＝跟随 OS 明暗；解析到 CSS 见 [`resolve_data_theme_slug`]）。
+/// 主题 slug 的**名字表在共享层**（`crabmate_client_api::theme_slug`）：Web 偏好值与 TUI 的
+/// `THEME_NAMES` 同一份出处（见 `docs/design/client_shared_logic.md` §4.30）——
+/// 命名约定（浅色 `xxx-light` / 深色 `xxx-dark`、深色基线 `crabmate-dark` 由
+/// `styles/tokens.css` 的 `:root` 提供）也写在那里。
 ///
-/// 命名约定：浅色 `xxx-light`、深色 `xxx-dark`；`system` 无深浅之分故不加后缀。
-/// 深色基线为 **`crabmate-dark`**，由 `styles/tokens.css` 的 `:root` 提供（无独立 CSS 文件）。
-pub const THEME_SLUGS: &[&str] = &[
-    "system",
-    "crabmate-dark",
-    "crabmate-light",
-    "material-dark",
-    "high-contrast-dark",
-    "shadcn-dark",
-    "shadcn-light",
-];
-
-/// 可写在 `<html data-theme>` 上的 CSS 预设（**不含** `system`）。
-pub const THEME_CSS_SLUGS: &[&str] = &[
-    "crabmate-dark",
-    "crabmate-light",
-    "material-dark",
-    "high-contrast-dark",
-    "shadcn-dark",
-    "shadcn-light",
-];
-
-/// 默认主题：偏好缺失或非法值（含**已废弃的旧 slug**，如 `light` / `dark` / `shadcn`）时的回退。
-pub const DEFAULT_THEME_SLUG: &str = "shadcn-light";
-
-pub const THEME_SYSTEM: &str = "system";
+/// 本模块只留**要依 OS/浏览器**的两件事：[`resolve_data_theme_slug`]（`system` 解析成
+/// 深/浅）与 [`theme_css_is_light`]（Android 壳按后缀切状态栏图标）。
+pub use crabmate_client_api::theme_slug::{
+    DEFAULT_THEME_SLUG, THEME_CSS_SLUGS, THEME_SLUGS, THEME_SYSTEM, normalize_theme_slug,
+};
 
 /// Tauri 桌面侧 `os_prefers_dark_theme` 提示：`-1` 未知，`0` 浅，`1` 深。
 /// Linux WebKit 的 `matchMedia` 常忽略 GNOME `prefer-dark`，需以此覆盖。
@@ -47,16 +29,6 @@ pub fn set_tauri_os_prefers_dark_hint(dark: Option<bool>) {
         Some(true) => 1,
     };
     TAURI_OS_DARK_HINT.store(v, Ordering::Relaxed);
-}
-
-#[must_use]
-pub fn normalize_theme_slug(raw: &str) -> String {
-    let t = raw.trim();
-    if THEME_SLUGS.contains(&t) {
-        t.to_string()
-    } else {
-        DEFAULT_THEME_SLUG.to_string()
-    }
 }
 
 /// OS 是否偏好深色；无 `window` / `matchMedia` / Tauri 提示时返回 `None`。

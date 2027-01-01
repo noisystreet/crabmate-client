@@ -263,6 +263,35 @@ fn every_listed_theme_name_maps_to_its_own_palette() {
     }
 }
 
+/// 共享的 CSS slug 表（Web 的主题清单，`crabmate_client_api::theme_slug`）必须被
+/// `THEME_NAMES` 全覆盖，且多出来的只能是终端独有的那两个 —— 加主题时漏改 TUI 这一侧就红。
+///
+/// 漏了的表现很轻：`CM_TUI_THEME=<新名>` 被当未知名忽略、面板里也选不到，看着像
+/// 「终端不认这个主题」，不报错。
+#[test]
+fn theme_names_cover_every_shared_css_slug() {
+    use crabmate_client_api::theme_slug::{THEME_CSS_SLUGS, THEME_SYSTEM};
+    for slug in THEME_CSS_SLUGS {
+        assert!(
+            THEME_NAMES.contains(slug),
+            "共享主题 {slug} 不在 THEME_NAMES 里 —— CM_TUI_THEME={slug} 会被忽略"
+        );
+    }
+    assert_eq!(
+        THEME_NAMES.len(),
+        THEME_CSS_SLUGS.len() + TERMINAL_ONLY_THEME_NAMES.len(),
+        "THEME_NAMES 与共享表 + 终端独特有名对不上：多出来的必须是那两个终端独有的"
+    );
+    for name in TERMINAL_ONLY_THEME_NAMES {
+        assert!(
+            !THEME_CSS_SLUGS.contains(&name),
+            "{name} 标成终端独有，却出现在共享 CSS 表里"
+        );
+    }
+    // `system` 不在 THEME_NAMES：终端拿不到 OS 明暗（见 `THEME_OPTIONS` 的说明）。
+    assert!(!THEME_NAMES.contains(&THEME_SYSTEM));
+}
+
 /// 面板可选列表必须与 `THEME_NAMES` 一一对应。
 ///
 /// 两张表是手写的：只加名字忘了加选项，那个主题在面板里就选不到（`from_theme`

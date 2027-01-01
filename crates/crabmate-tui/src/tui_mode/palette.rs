@@ -316,10 +316,21 @@ const SHADCN_DARK: Palette = Palette {
     mono: false,
 };
 
-/// 已知主题名：`from_theme` 的 match 与 `CM_TUI_THEME` 的校验共用一份。
+/// 终端**独有**的两个名字（Web 没有对应的 CSS 文件）：透明底变体与「旧默认深色」。
 ///
-/// 加新预设时两处都要改——`every_listed_theme_name_maps_to_its_own_palette`
-/// 会在漏接 `from_theme` 时变红。
+/// 它们**不在**共享的 `THEME_CSS_SLUGS` 里 —— `theme_names_cover_every_shared_css_slug`
+/// 把两边钉在一起（共享表里的每个 slug 都要在 `THEME_NAMES` 里；这里多出来的只能是这两个）。
+/// 只有测试用它（把「多出来的只能是这两个」变成可断言的），所以带 `cfg(test)`。
+#[cfg(test)]
+const TERMINAL_ONLY_THEME_NAMES: [&str; 2] = ["shadcn-transparent", "default-dark"];
+
+/// 已知主题名 = 共享的 CSS slug（`crabmate_client_api::THEME_CSS_SLUGS`）+ 终端独有的那两个
+/// （即上面 `TERMINAL_ONLY_THEME_NAMES` 的条目；那张表带 `cfg(test)`，只给断言用）。
+///
+/// `from_theme` 的 match 与 `CM_TUI_THEME` 的校验共用一份。
+/// `every_listed_theme_name_maps_to_its_own_palette` 守「这里有名字但 `from_theme` 漏接」；
+/// `theme_names_cover_every_shared_css_slug` 守反向的漂移：**共享表新增一个 CSS slug 而这里
+/// 没跟上**（漏了只是 `CM_TUI_THEME=<新名>` 被当未知名忽略，像「终端不认这个主题」）。
 ///
 /// `crabmate-dark` 对应 `tokens.css` 的 `:root` 深色基线，配色与 [`DEFAULT_DARK`]
 /// 相同但名字独立：列入后 `CM_TUI_THEME=crabmate-dark` 不再被当作未知名忽略。
