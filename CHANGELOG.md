@@ -11,6 +11,8 @@ On release: move `[Unreleased]` entries into a new version section and tag (e.g.
 
 ## [Unreleased]
 
+- **Dependencies: ammonia 4.2.9 clears RUSTSEC-2026-0756 (a deep CSS-style panic).**
+
 - **TUI reads `/status?view=shell` via the contract type and one shared projection.** (#895)
 
 - **Theme slug names come from one shared table; the TUI gained a coverage guard.** (#897)
