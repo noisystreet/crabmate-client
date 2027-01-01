@@ -46,6 +46,7 @@ pub mod session_ensure;
 pub mod session_mode;
 pub mod session_model;
 pub mod sessions;
+pub mod setting_layer;
 pub mod settings_input;
 pub mod slash_args;
 pub mod slash_caps;
@@ -139,6 +140,7 @@ pub use session_model::{
 pub use sessions::{
     SessionListRow, conversation_id_for_resume, session_row_conversation_id_for_resume,
 };
+pub use setting_layer::{Effective, Layer, resolve_layer};
 pub use settings_input::{
     CONTEXT_TOKENS_MAX, NumberField, TEMPERATURE_MAX, TEMPERATURE_MIN, api_base_is_valid,
     context_tokens_input, temperature_input,

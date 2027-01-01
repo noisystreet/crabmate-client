@@ -3,6 +3,7 @@
 use std::sync::atomic::{AtomicI8, Ordering};
 
 use crabmate_client_api::context_axis::new_session_baseline_prompt_tokens;
+use crabmate_client_api::resolve_layer;
 
 use crate::api::StatusData;
 
@@ -130,32 +131,34 @@ pub enum SidePanelView {
 }
 
 /// 状态栏「模型」：本机保存的 `client_llm.model` 非空时优先，否则用 `/status`。
+///
+/// 两层取值的顺序判定在共享层（`setting_layer::resolve_layer`：stored ＞ serve 默认）：
+/// Desktop 没有本进程 override（设置写入的是存储），所以第一层恒为 `None`。
 pub fn status_bar_effective_model(server: Option<&StatusData>, stored_model: &str) -> String {
-    let t = stored_model.trim();
-    if !t.is_empty() {
-        t.to_string()
-    } else {
-        server
-            .map(|d| d.model.clone())
-            .unwrap_or_else(|| "-".to_string())
-    }
+    let stored = stored_model.trim();
+    let stored = (!stored.is_empty()).then_some(stored);
+    resolve_layer(None, stored, server.map(|d| d.model.as_str()))
+        .value
+        .map_or_else(|| "-".to_string(), str::to_string)
 }
 
 /// 状态栏「上下文窗口 token 上限」：本机 `client_llm.llm_context_tokens` 非空且可解析为正数时优先，否则用 `/status`。
+///
+/// 归一化在本端：只有解析得出的**正数**算「存了」（`0` / 非数字与空串一样当未设置），
+/// 顺序判定交共享层 —— 与 TUI 面板行同一个「谁赢」。
 #[must_use]
 pub fn status_bar_effective_llm_context_tokens(
     server: Option<&StatusData>,
     stored_llm_context_tokens: &str,
 ) -> u32 {
-    let t = stored_llm_context_tokens.trim();
-    if !t.is_empty() {
-        if let Ok(n) = t.parse::<u32>() {
-            if n > 0 {
-                return n;
-            }
-        }
-    }
-    server.map(|d| d.llm_context_tokens).unwrap_or(0)
+    let stored = stored_llm_context_tokens
+        .trim()
+        .parse::<u32>()
+        .ok()
+        .filter(|n| *n > 0);
+    resolve_layer(None, stored, server.map(|d| d.llm_context_tokens))
+        .value
+        .unwrap_or(0)
 }
 
 /// 新会话（尚无服务端 `conversation_id`）时状态栏用的 system-only prompt token 粗估。
@@ -470,6 +473,65 @@ mod status_bar_agent_role_tests {
         assert_eq!(
             status_bar_selected_agent_role_from_persisted(Some("coder"), Some("main")).as_deref(),
             Some("coder")
+        );
+    }
+}
+
+/// 状态栏两个「本机存储 ＞ `/status` 默认」的槽：#896 起顺序判定交共享层
+/// （`crabmate_client_api::resolve_layer`），但**归一化留端** —— 这两条钉的不是顺序
+/// （顺序在共享层的 `setting_layer` 用例里），而是各自的「什么算存了」：
+/// `model` 只 trim（空白算没给），`llm_context_tokens` 只认正数（`0` / 非数字和空串一样让位）。
+#[cfg(test)]
+mod status_bar_setting_layer_tests {
+    use super::{status_bar_effective_llm_context_tokens, status_bar_effective_model};
+    use crate::api::StatusData;
+
+    fn server(model: &str, llm_context_tokens: u32) -> StatusData {
+        serde_json::from_value(serde_json::json!({
+            "status": "ok",
+            "model": model,
+            "api_base": "http://127.0.0.1:8080",
+            "llm_context_tokens": llm_context_tokens,
+        }))
+        .expect("契约必填字段齐全时应当解析成功")
+    }
+
+    #[test]
+    fn model_prefers_the_stored_value_then_falls_back_to_status() {
+        let sd = server("server-model", 64000);
+        assert_eq!(
+            status_bar_effective_model(Some(&sd), "  stored-model  "),
+            "stored-model"
+        );
+        assert_eq!(status_bar_effective_model(Some(&sd), "   "), "server-model");
+        assert_eq!(status_bar_effective_model(None, ""), "-");
+        // 没有 `/status` 时本机存的照样生效（不因缺 server 退到占位符）。
+        assert_eq!(
+            status_bar_effective_model(None, "stored-model"),
+            "stored-model"
+        );
+    }
+
+    #[test]
+    fn context_tokens_take_only_a_positive_stored_number() {
+        let sd = server("server-model", 64000);
+        assert_eq!(
+            status_bar_effective_llm_context_tokens(Some(&sd), " 32000 "),
+            32000
+        );
+        // `0` 与解析不出的串都算「没存」→ 让位给 `/status`；没有 server 时是 0。
+        assert_eq!(
+            status_bar_effective_llm_context_tokens(Some(&sd), "0"),
+            64000
+        );
+        assert_eq!(
+            status_bar_effective_llm_context_tokens(Some(&sd), "abc"),
+            64000
+        );
+        assert_eq!(status_bar_effective_llm_context_tokens(None, ""), 0);
+        assert_eq!(
+            status_bar_effective_llm_context_tokens(None, "32000"),
+            32000
         );
     }
 }
