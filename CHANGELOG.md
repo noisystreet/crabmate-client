@@ -11,6 +11,8 @@ On release: move `[Unreleased]` entries into a new version section and tag (e.g.
 
 ## [Unreleased]
 
+- **TUI external-link check reuses the shared scheme parse; its allow-set stays http/https.** (#899)
+
 - **TUI's turn lifecycle now comes from the shared state machine and attach generations.** (#898)
 
 - **Setting layers resolve from one shared ordering (override > stored > status).** (#896)

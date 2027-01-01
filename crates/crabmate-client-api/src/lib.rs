@@ -103,6 +103,7 @@ pub use ctl::{
 };
 pub use external_link::{
     EXTERNAL_LINK_SCHEMES, external_link_scheme, external_link_scheme_allowed,
+    external_link_scheme_in,
 };
 pub use handoff::{
     API_BASE_HASH_KEY, BEARER_HASH_KEY, handoff_hash_fragment, is_handoff_hash_key,

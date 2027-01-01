@@ -20,6 +20,8 @@
 
 use std::process::Command;
 
+use crabmate_client_api::external_link::external_link_scheme_in;
+
 use super::clipboard;
 use super::layout::contains;
 use super::state::{Focus, LineKind};
@@ -49,23 +51,26 @@ pub(crate) fn hit(links: &[RowLink], col: u16) -> Option<&str> {
         .map(|l| l.url.as_str())
 }
 
+/// TUI 的放行集：只开 `http` / `https`。
+///
+/// 比共享的 `crabmate_client_api::EXTERNAL_LINK_SCHEMES` 窄是**有意**的（#899 明确不动这条
+/// 差异）：这里是把地址交给 `xdg-open` / `gio open` 拉起本机程序，`mailto:` / `tel:` 不放开。
+/// 但「什么算 scheme、大小写怎么归一」只有一份，判定走共享层。
+const TUI_LINK_SCHEMES: &[&str] = &["http", "https"];
+
 /// 校验并规范化 URL：只放行 `http` / `https`，去掉首尾空白。
 ///
 /// **拒绝**而不是「清洗后放行」：含控制字符的 URL 打到 transcript 上或交给浏览器，
 /// 都已经不是用户想打开的那条了（控制字符还能伪造后续输出）。
+///
+/// 控制字符与长度门是本端的；scheme 解析与放行集匹配走共享层（#899），不再自写前缀比较。
 #[must_use]
 pub(crate) fn sanitize(raw: &str) -> Option<String> {
     let url = raw.trim();
     if url.is_empty() || url.len() > MAX_URL_LEN || url.chars().any(char::is_control) {
         return None;
     }
-    has_web_scheme(url).then(|| url.to_string())
-}
-
-/// scheme 大小写不敏感（`HTTPS://` 一样是合法地址）。
-fn has_web_scheme(url: &str) -> bool {
-    let lower = url.to_ascii_lowercase();
-    lower.starts_with("http://") || lower.starts_with("https://")
+    external_link_scheme_in(url, TUI_LINK_SCHEMES).then(|| url.to_string())
 }
 
 /// 打开动作的决策结果。
@@ -197,6 +202,9 @@ impl super::LaneApp<'_> {
 
 #[cfg(test)]
 mod tests {
+    use crabmate_client_api::EXTERNAL_LINK_SCHEMES;
+    use crabmate_client_api::external_link::external_link_scheme_allowed;
+
     use super::*;
 
     fn link(start_col: u16, end_col: u16, url: &str) -> RowLink {
@@ -234,6 +242,45 @@ mod tests {
         assert_eq!(sanitize(""), None);
         assert_eq!(sanitize("   "), None);
         assert_eq!(sanitize("example.com"), None, "没有 scheme 不算链接");
+    }
+
+    /// 本端的放行集**有意**比共享清单窄（#899）：`mailto:` / `tel:` 在 TUI 拒、在共享清单放行。
+    ///
+    /// 钉住的是「差异只有放行集」：scheme 解析已经是共享那一份，别处再放宽就撞上这里。
+    #[test]
+    fn sanitize_allow_set_is_narrower_than_the_shared_list() {
+        for opened_elsewhere in ["mailto:dev@example.com", "tel:+8613800000000"] {
+            assert_eq!(
+                sanitize(opened_elsewhere),
+                None,
+                "{opened_elsewhere} 在 TUI 不该放行"
+            );
+            assert!(
+                external_link_scheme_allowed(opened_elsewhere),
+                "{opened_elsewhere} 共享清单仍放行（Desktop / Web 走它）"
+            );
+        }
+        // 本端的集必须落在共享清单里：共享层删掉某个 scheme 时先撞上这里
+        for scheme in TUI_LINK_SCHEMES {
+            assert!(
+                EXTERNAL_LINK_SCHEMES.contains(scheme),
+                "{scheme} 不在共享清单里"
+            );
+        }
+    }
+
+    /// 换成共享解析后 `//` 不再是必要条件：`http:example.com` 的 scheme 也是 `http`。
+    ///
+    /// 旧的自写前缀比较会拒掉它。写下来是为了让这条差异是**选择**而不是回归 —— 交给浏览器的
+    /// 仍是同一个 scheme，危险面没变。
+    #[test]
+    fn scheme_without_double_slash_is_still_a_web_scheme() {
+        assert_eq!(
+            sanitize("http:example.com").as_deref(),
+            Some("http:example.com")
+        );
+        // 相对路径 / 无 scheme 仍不算链接
+        assert_eq!(sanitize("a/b:http"), None);
     }
 
     #[test]

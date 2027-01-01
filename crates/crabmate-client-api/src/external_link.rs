@@ -33,10 +33,21 @@ pub fn external_link_scheme(url: &str) -> Option<String> {
     Some(head.to_ascii_lowercase())
 }
 
+/// `url` 的 scheme 是否在 `allowed` 放行集里。
+///
+/// 「什么算 scheme、大小写怎么归一」只有一份（[`external_link_scheme`]），而**放行哪些**
+/// 按壳分：Desktop 壳与 Web UI 用 [`EXTERNAL_LINK_SCHEMES`]（[`external_link_scheme_allowed`]），
+/// TUI 只开 `http` / `https` —— 它把地址交给 `xdg-open` 一类本机程序，且远端会话会降级成
+/// 剪贴板文本（见 `crates/crabmate-tui/src/tui_mode/links.rs`，issue #899）。
+#[must_use]
+pub fn external_link_scheme_in(url: &str, allowed: &[&str]) -> bool {
+    external_link_scheme(url).is_some_and(|s| allowed.contains(&s.as_str()))
+}
+
 /// `url` 的 scheme 是否在 [`EXTERNAL_LINK_SCHEMES`] 里。
 #[must_use]
 pub fn external_link_scheme_allowed(url: &str) -> bool {
-    external_link_scheme(url).is_some_and(|s| EXTERNAL_LINK_SCHEMES.contains(&s.as_str()))
+    external_link_scheme_in(url, EXTERNAL_LINK_SCHEMES)
 }
 
 #[cfg(test)]
@@ -69,6 +80,22 @@ mod tests {
         ] {
             assert!(!external_link_scheme_allowed(rejected), "{rejected} 应拒绝");
         }
+    }
+
+    /// 更窄的放行集来自**同一份** scheme 解析（#899）：TUI 只开 `http` / `https`，
+    /// 于是 `mailto:` / `tel:` 在两个集里答案不同，但「什么算 scheme、大小写怎么归一」是一致的。
+    #[test]
+    fn a_narrower_allow_set_only_changes_which_schemes_pass() {
+        const WEB_ONLY: &[&str] = &["http", "https"];
+        assert!(external_link_scheme_in("HTTPS://x", WEB_ONLY));
+        assert!(external_link_scheme_in("http://127.0.0.1:8080", WEB_ONLY));
+        assert!(!external_link_scheme_in("mailto:a@b", WEB_ONLY));
+        assert!(!external_link_scheme_in("tel:+8613800000000", WEB_ONLY));
+        assert!(external_link_scheme_allowed("mailto:a@b"));
+        // 解析不受放行集影响：没有 scheme 的写法在两个集里都拒
+        assert!(!external_link_scheme_in("example.com", WEB_ONLY));
+        assert!(!external_link_scheme_in("/x:y", WEB_ONLY));
+        assert!(!external_link_scheme_allowed("/x:y"));
     }
 
     /// 解析只认 RFC 3986 的 scheme 前缀：相对路径里的冒号与协议相对地址都不是 scheme。
