@@ -54,6 +54,7 @@ pub mod slash_menu;
 pub mod slash_render;
 pub mod sse_dispatch;
 pub mod sse_frame;
+pub mod theme_slug;
 pub mod timeline_skill;
 pub mod tool_card_input;
 pub mod tool_display;
@@ -140,6 +141,9 @@ pub use sessions::{
 pub use settings_input::{
     CONTEXT_TOKENS_MAX, NumberField, TEMPERATURE_MAX, TEMPERATURE_MIN, api_base_is_valid,
     context_tokens_input, temperature_input,
+};
+pub use theme_slug::{
+    DEFAULT_THEME_SLUG, THEME_CSS_SLUGS, THEME_SLUGS, THEME_SYSTEM, normalize_theme_slug,
 };
 pub use tool_display::{ToolDisplayInput, is_placeholder_summary, tool_display_line};
 pub use url::normalize_api_base;

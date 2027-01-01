@@ -10,6 +10,7 @@
 > **请求错误带结构化 status（`ApiHttpError`，#746）已落地**：`http_error_status_code` 括号反解删除，dir/file 回退链读字段（前端内部，未共享，见 §4.26）  
 > **设置输入的校验边界 `settings_input`（#892）与工作区 409 的「复位 → 再设」编排 `workspace_switch_step`（#893）已落地**（见 §4.27 / §4.28）；TUI ↔ Desktop 的盘点索引是 #900（子 issue #892–#899）  
 > **权限意图的写入守卫 `permission_intent`（#894）已落地**（见 §4.29）：TUI 那份手写的 `status_values` 删掉，`perm` 段显示文本由 `permission::perm_display_with` 一次合成  
+> **主题 slug 名字表 `theme_slug`（#897）已落地**（见 §4.30）：Web 的 `THEME_SLUGS` / `THEME_CSS_SLUGS` 改 re-export，TUI 加「共享表全覆盖」守卫  
 > **范围**：`frontend`（WASM）、`crabmate-connect`（Desktop/Android 壳）、`crabmate-tui`（远程终端）之间的重复逻辑（原 `crabmate-tui-core` 已并入 `crabmate-tui` `src/serve/`，见 §2 注记）  
 > **关联**：[remote_cli_tui.md](./remote_cli_tui.md)、[tauri_gui_mvp_design.md](./tauri_gui_mvp_design.md)、[contract_pin.md](./contract_pin.md)、产品面对照 [client_capability_matrix.md](./client_capability_matrix.md)；Server [`client_shell_split.md`](https://github.com/noisystreet/CrabMate/blob/main/docs/design/client_shell_split.md)
 
@@ -845,6 +846,33 @@ override —— 效果等价，但只有一端需要 owner 记录，按「无第
 也留端**：Desktop 先 `normalize_level` 再谈守卫（选择器只列 `available`），TUI 刻意不校验
 （可选集由服务端 `available` 决定，本地写死会在服务端新增档位时误拒）。
 
+### 4.30 主题 slug 的名字表（`theme_slug`，#897 已落地）
+
+主题**名字**两端各列了一遍 —— Web `frontend/src/app_prefs.rs` 的 `THEME_SLUGS` /
+`THEME_CSS_SLUGS`，TUI `tui_mode/palette.rs` 的 `THEME_NAMES` / `THEME_OPTIONS`。加一个主题要
+改 `frontend/themes/<slug>.css` **再加两处表**：漏在 Web 那侧只是设置页选不到，漏在 TUI 那侧是
+`CM_TUI_THEME=<新名>` 被当未知名忽略（看起来像「终端不认这个主题」，不报错）。
+
+共享实现（`crabmate_client_api::theme_slug`，纯命名、无 IO）：
+
+| 项 | 规则 |
+|----|------|
+| `THEME_CSS_SLUGS` | 可写进 `data-theme` 的 CSS 预设（**不含** `system`；`crabmate-dark` 由 `styles/tokens.css` 的 `:root` 提供） |
+| `THEME_SYSTEM` / `THEME_SLUGS` | `system` 只存在于偏好层；`THEME_SLUGS` = `system` + `THEME_CSS_SLUGS`（单测钉住两张表只差首项） |
+| `DEFAULT_THEME_SLUG` | `shadcn-light`：偏好缺失 / 非法 / 旧 slug（`light`、`dark`、`material`…）都回退它 |
+| `normalize_theme_slug` | `trim` 后命中才原样返回；**不**折叠大小写、**不**认旧 slug 的同义词 |
+| 命名约定 | 每个 CSS slug 以 `-light` / `-dark` 收尾 —— `theme_css_is_light` 按后缀判明暗（Android 壳据此切状态栏图标），单测钉住 |
+
+**留端**：`resolve_data_theme_slug`（`system` → 深/浅，要 `matchMedia` / Tauri 提示）与
+`theme_css_is_light`（只有 Android 壳一个消费者）；每个 slug 的**本地化标签**
+（`i18n::settings_theme_preset_label`、TUI 面板文案）；**颜色值**（`check-token-mirrors.sh` 已把
+TUI palette 逐槽钉住）。TUI 的两个**终端独有**名字（`shadcn-transparent` / `default-dark`）
+不进共享表：它们没有对应 CSS 文件，而且各自要一个 `Palette` const。
+
+**TUI 侧的接线守卫**（`theme_names_cover_every_shared_css_slug`）：共享表的每个 slug 都必须
+出现在 `THEME_NAMES` 里；`THEME_NAMES` 比共享表多出来的只能是那两个终端独有名字
+（`TERMINAL_ONLY_THEME_NAMES`）；`system` 不得进 `THEME_NAMES`（终端拿不到 OS 明暗）。
+
 ## 5. 明确不共享
 
 | 类别 | 原因 | 代表 |
@@ -894,6 +922,7 @@ override —— 效果等价，但只有一端需要 owner 记录，按「无第
 | **#892** ✅ | `settings_input`：设置输入的校验边界下沉（`temperature_input` / `context_tokens_input` / `api_base_is_valid` + 三个常量）；TUI `is_valid_*` 与 Desktop `validate_*` 退化成「映射到文案」的薄壳，`api_base` 改吃 `normalize_api_base` 的口径（见 §4.27） | 共享层 11 条新用例；client-api 516 / tui 1620 / frontend 1088 全绿；`api_base` 的大小写分叉消掉（TUI 不再放行 `HTTPS://x`） |
 | **#893** ✅ | `workspace_switch_step` + `WorkspaceSwitch` / `WorkspaceSwitchError` / `WorkspaceSwitchStep` 下沉；两端各留 IO 循环，Desktop 删本地 `WorkspaceSetFailure` 并补 `reset: true` 分支（见 §4.28） | 共享层 6 条新用例；tui 1620 / frontend 1088 全绿；`check.sh` ok |
 | **#894** ✅ | `permission_intent`：写入守卫（`plan_level_write`）、落盘体（`permission_level_patch`）与「算不算确认」（`confirms_intent`）下沉；TUI 删 `status_values` / `perm_value`，`StatusInfo` 三个权限字段并成一个合成文本（见 §4.29） | 共享层 4 条新用例 + TUI 侧 2 条 `bound` 接线用例；client-api 520 / tui 1618 / frontend 1088 全绿；`check.sh` ok |
+| **#897** ✅ | `theme_slug`：主题 slug 名字表（`THEME_CSS_SLUGS` / `THEME_SLUGS` / `THEME_SYSTEM` / `DEFAULT_THEME_SLUG` / `normalize_theme_slug`）下沉；Web 改 re-export，TUI 加「共享表全覆盖」守卫（见 §4.30） | 共享层 4 条新用例 + TUI 1 条覆盖守卫；client-api 524 / tui 1619 / frontend 1088 全绿 |
 
 **建议开工顺序**：S0 → S1–S4 → S5a / S5 health → S5 slash / paths / messages（均已完成）→ **S6a → S6b → S6c → S6d**（均已完成；S6e 亦已落地，见 §4.22）→ **S7a**（已完成）→ **S8 / S9 / S10**（均已完成）→ **S7b**（已完成，见 §4.22）→ **S15**（`turn_lifecycle` 归约，已完成，见 §4.19）。
 

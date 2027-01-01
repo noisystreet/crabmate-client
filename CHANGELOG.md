@@ -11,6 +11,8 @@ On release: move `[Unreleased]` entries into a new version section and tag (e.g.
 
 ## [Unreleased]
 
+- **Theme slug names come from one shared table; the TUI gained a coverage guard.** (#897)
+
 - **Permission-level intent guards share one rule (busy turn / no session / confirm).** (#894)
 
 - **Dependencies: zbus 5.19.3 clears RUSTSEC-2026-0752 (a D-Bus service deadlock).**

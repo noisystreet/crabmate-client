@@ -154,7 +154,7 @@ mouse is on by default, so the terminal's native drag-select is taken; `CM_TUI_M
 to the terminal at all; the previous fixed 50 ms poll is still selectable with `CM_TUI_LOOP=interval`.
 
 The default theme is **transparent** (`shadcn-transparent`): it keeps the `shadcn-dark` palette but sets both background slots (`bg` and `chrome_bg`) to `Color::Reset`, so the transcript and the chrome bars draw on whatever the terminal paints behind them — the terminal-native look, with your wallpaper showing through once the terminal itself has opacity enabled. A cell has no alpha, so this is all-or-nothing rather than a half-transparent overlay; on a terminal without its own transparency you simply get the terminal's default background, and the layout reads through characters and borders
-instead of filled bands. An explicit serve-side theme pref still wins; `CM_TUI_THEME` overrides it locally (`crabmate-light` / `shadcn-light` / `shadcn-dark` / `material-dark` / `high-contrast-dark` / `shadcn-transparent` / `default-dark`, unknown names ignored), and `CM_TUI_THEME=default-dark` restores the previous solid dark look.
+instead of filled bands. An explicit serve-side theme pref still wins; `CM_TUI_THEME` overrides it locally (any name in the TUI's `THEME_NAMES` — the shared CSS slug table plus the two terminal-only names; unknown names ignored), and `CM_TUI_THEME=default-dark` restores the previous solid dark look.
 
 Release package (binary only, no menu icon or config files):
 

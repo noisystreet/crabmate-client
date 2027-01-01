@@ -147,8 +147,7 @@ bearer 鉴权但服务端未设模型 `API_KEY` 的 serve 会返回 `LLM_API_KEY
 计）时结果行会明确提示「可能不完整」，而不是谎报成功。`CM_TUI_CLIPBOARD=off|osc52|tool` 可强制路径。鼠标默认开启，终端原生拖选已被占用；想要原生选区可 `CM_TUI_MOUSE=off`。粘贴一整段文本时内容**整段**落进输入框——括号粘贴（bracketed paste）默认开启，所以粘贴里的换行不会被当成提交、夹带的 `Tab` 也不会切走焦点（单次上限 32K 字符，截断时在 transcript 里写一行提示）；`CM_TUI_PASTE=off`
 可关闭，回到逐字符按键的旧路径。重绘默认事件驱动（阻塞等输入，回合生成中按动画帧唤醒，静止时每秒只查一次终端尺寸），空闲时不往终端写字节；改造前的固定 50ms 轮询仍可用 `CM_TUI_LOOP=interval` 切回。
 
-默认主题是**透明**的（`shadcn-transparent`）：沿用 `shadcn-dark` 的配色，但把两块底色（`bg` 与 `chrome_bg`）都设成 `Color::Reset`，于是正文区与各条带都画在终端自己铺的底色上——这是终端原生的观感，终端自身开了透明度时通常就能看到壁纸。终端单元格没有 alpha，所以只有「全透」与「不透」两态，没有半透明遮罩；终端没开透明时就只是终端默认底色，排版靠字符与边框分区而不是色带。serve 的 prefs 里设了主题时仍以它为准；本地可用 `CM_TUI_THEME` 覆盖（`crabmate-light` / `shadcn-light` / `shadcn-dark` / `material-dark` / `high-contrast-dark` / `shadcn-transparent` /
-`default-dark`，未知名忽略），`CM_TUI_THEME=default-dark` 可恢复原来的实底深色。
+默认主题是**透明**的（`shadcn-transparent`）：沿用 `shadcn-dark` 的配色，但把两块底色（`bg` 与 `chrome_bg`）都设成 `Color::Reset`，于是正文区与各条带都画在终端自己铺的底色上——这是终端原生的观感，终端自身开了透明度时通常就能看到壁纸。终端单元格没有 alpha，所以只有「全透」与「不透」两态，没有半透明遮罩；终端没开透明时就只是终端默认底色，排版靠字符与边框分区而不是色带。serve 的 prefs 里设了主题时仍以它为准；本地可用 `CM_TUI_THEME` 覆盖（名字取自 TUI 的 `THEME_NAMES` —— 共享 CSS slug 表 + 两个终端独有名字；未知名忽略），`CM_TUI_THEME=default-dark` 可恢复原来的实底深色。
 
 发版包（仅二进制，无菜单图标、无配置文件）：
 

@@ -88,7 +88,7 @@ Desktop 设置共 8 个分区（`settings_page`）。逐区对齐结论见下表
 
 | 字段 | Desktop 对照键 | 控件 | 空值 / 默认 | 说明 |
 |---|---|---|---|---|
-| 主题 | `prefs.theme` | Enter 展开候选列表，↑/↓ 选择（默认（透明）/ shadcn-transparent / default-dark / crabmate-dark / shadcn-dark / material-dark / high-contrast-dark / crabmate-light / shadcn-light） | 空 = 清除键 = TUI 产品默认透明；保存后立即重解析配色 | 注 1（见文末） |
+| 主题 | `prefs.theme` | Enter 展开候选列表，↑/↓ 选择（**9 项**：首项「默认（透明）」+ `palette.rs::THEME_OPTIONS` 的 8 个名字，顺序见该表 —— 共享 slug 表去掉 `system` 再补两个终端独有名字，逐项钉在 `theme_names_cover_every_shared_css_slug`） | 空 = 清除键 = TUI 产品默认透明；保存后立即重解析配色 | 注 1（见文末） |
 
 **会话（写 `/user-data/prefs`，合并保真）**
 
